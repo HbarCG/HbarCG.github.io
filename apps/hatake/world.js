@@ -1,7 +1,7 @@
 // 畑の勇者：景色（空・地面・草・木・光）と、野外の歩ける場面を作る部分。
 import * as THREE from './three.module.min.js';
-import { Shape, ball, tube, leaf, warp, mix, sceneSkin, makeHouse, makeScarecrow, makeGate, makeChest, makeWell, makeCrop } from './models.js';
-import { CROPS } from './data.js';
+import { Shape, ball, tube, leaf, warp, mix, sceneSkin, makeHouse, makeScarecrow, makeGate, makeChest, makeWell, makeCrop, makeVeggie, disposeModel } from './models.js';
+import { VEGGIES } from './data.js';
 
 // 場所ごとに毎回同じ景色になるよう、種から決まる乱数を使う
 export function seeded(seed) {
@@ -405,10 +405,10 @@ export function refreshPlots(field, state) {
   if (!field.plots) return;
   for (const child of [...field.plots.children]) {
     field.plots.remove(child);
-    child.traverse((mesh) => { if (mesh.isMesh) mesh.geometry.dispose(); });
+    disposeModel(child);
   }
   const soil = new Shape();
-  const rich = (state.farm.soil - 1) / 11;    // 土がよいほど黒く、ふかふかになる
+  const rich = (state.farm.soil - 1) / 19;    // 土がよいほど黒く、ふかふかになる
   villagePlots.forEach(({ x, z }, i) => {
     const open = i < state.farm.plots.length;
     const color = open ? mix('#a8784a', '#4a2c1c', rich) : '#b8a070';
@@ -418,8 +418,16 @@ export function refreshPlots(field, state) {
     }
     const plot = state.farm.plots[i];
     if (!plot) return;
-    for (const [dx, dz] of [[-0.5, -0.56], [0.5, -0.56], [-0.5, 0.56], [0.5, 0.56], [0, 0]]) {
-      const crop = makeCrop(CROPS[plot.crop].color, plot.grow / CROPS[plot.crop].battles);
+    if (plot.grow >= plot.need) {
+      // 育ちきった野菜は、土から顔を出して収穫を待っている
+      const model = makeVeggie(plot.kind);
+      model.position.set(x, -0.15, z);
+      model.rotation.y = -0.35;
+      field.plots.add(model);
+      return;
+    }
+    for (const [dx, dz] of [[-0.5, -0.56], [0.5, -0.56], [-0.5, 0.56], [0.5, 0.56]]) {
+      const crop = makeCrop(VEGGIES[plot.kind].color, plot.grow / plot.need);
       crop.position.set(x + dx, 0.2, z + dz);
       crop.rotation.y = i + dx * 5 + dz;
       field.plots.add(crop);

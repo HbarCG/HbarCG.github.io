@@ -1,6 +1,6 @@
 // 畑の勇者：文字とボタンの画面（野菜・畑・会話など）。3Dは扱わない。
 import * as G from './engine.js';
-import { ELEMENTS, SKILLS, VEGGIES, STAGES, CROPS, RULES } from './data.js';
+import { ELEMENTS, SKILLS, VEGGIES, STAGES, RULES } from './data.js';
 import { cue } from './audio.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -56,6 +56,7 @@ export function ask({ title, body, choices = [{ label: 'つづける', value: tr
 let game = null;       // { state, thumb(kind, stage), changed() }
 let closed = null;
 let sowing = null;     // 種を選んでいる区画の番号
+let fertilizer = null; // 種まきに使う、傷んだ野菜
 
 export function setupSheet(host) { game = host; }
 
@@ -73,6 +74,8 @@ function closeSheet() {
 }
 export const sheetOpen = () => !$('sheet').hidden;
 
+// 外側（暗いところ）をさわっても閉じる
+$('sheet').addEventListener('click', (event) => { if (event.target === $('sheet')) closeSheet(); });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && sheetOpen()) closeSheet(); });
 
 function render(tab) {
@@ -84,7 +87,7 @@ function render(tab) {
   const body = el('div', { class: 'sheet-body', 'data-tab': `${tab}${sowing}` }, ...(tab === 'team' ? teamPage() : sowing === null ? farmPage() : seedPage()));
   $('sheet').replaceChildren(el('div', { class: 'sheet-box' },
     el('div', { class: 'sheet-head' },
-      el('div', { class: 'tabs', role: 'tablist' }, tabButton('team', '野菜', 'すぐ強くなる'), tabButton('farm', '畑', 'ゆっくり長く')),
+      el('div', { class: 'tabs', role: 'tablist' }, tabButton('team', '野菜', 'すぐ強くなる'), tabButton('farm', '畑', '次の野菜を育てる')),
       el('button', { type: 'button', class: 'close', 'aria-label': '閉じる', onclick: closeSheet }, '✕')),
     el('div', { class: 'sheet-purse' }, '使える養分', el('b', {}, String(game.state.points))),
     body));
@@ -98,7 +101,7 @@ function teamPage() {
   const { state } = game;
   const order = [...state.party, ...state.roster.map((_, i) => i).filter((i) => !state.party.includes(i))];
   return [
-    el('p', { class: 'note' }, `旅に出るのは${RULES.partySize}体まで。先頭の野菜が歩きます。`),
+    el('p', { class: 'note' }, `旅に出るのは${RULES.partySize}体まで。先頭の野菜が歩きます。体力が0になると傷んで、もう戻りません。`),
     ...order.map((index) => memberCard(index)),
   ];
 }
@@ -120,7 +123,7 @@ function memberCard(index) {
   return el('section', { class: `member ${inParty ? 'active' : ''}` },
     el('img', { src: game.thumb(member.kind, stage), alt: '' }),
     el('div', {},
-      el('h3', {}, elemMark(info.elem), info.name, el('small', {}, `Lv${member.lv}・${STAGES[stage].name}`)),
+      el('h3', {}, elemMark(info.elem), G.nameOf(member), el('small', {}, `Lv${member.lv}・${STAGES[stage].name}`)),
       el('div', { class: 'stats' }, stat('体力', 'hp'), stat('攻撃', 'atk'), stat('守り', 'def'), stat('素早さ', 'spd')),
       bar(member.hp, now.hp)),
     el('p', { class: 'skills' },
@@ -135,7 +138,7 @@ function memberCard(index) {
           if (!result) return;
           cue(result.evolved ? 'evolve' : 'level');
           const lines = [];
-          if (result.evolved) lines.push(`${info.name}は${result.evolved}の姿に育った！`);
+          if (result.evolved) lines.push(`${G.nameOf(member)}は${result.evolved}の姿に育った！`);
           for (const id of result.learned) lines.push(`「${SKILLS[id].name}」を覚えた！`);
           if (lines.length) toast(lines.join('\n'), 3000);
           render('team');
@@ -161,30 +164,17 @@ function memberCard(index) {
 
 // ── 畑
 
-const unit = (crop) => (CROPS[crop].boon ? '％' : crop === 'dew' ? 'つ' : '養分');
-
-function reap(index) {
-  const got = G.harvest(game.state, index);
-  if (!got) return null;
-  const { boon, name } = CROPS[got.crop];
-  if (boon) return `${name}：全員の${{ hp: '体力', atk: '攻撃', def: '守り' }[boon]} ずっと +${got.amount}％`;
-  return got.crop === 'bean' ? `${name}：養分 +${got.amount}` : `${name}：朝露 +${got.amount}`;
-}
+const dot = (kind) => el('i', { class: 'dot', style: { background: VEGGIES[kind].color } });
 
 function farmPage() {
   const { state } = game;
   const { farm } = state;
   const ripe = farm.plots.map((plot, i) => (G.isRipe(plot) ? i : -1)).filter((i) => i >= 0);
-  const soilFull = farm.soil >= RULES.maxSoil;
-  const reapAll = (again) => {
-    const lines = [];
-    for (const index of ripe) {
-      const { crop } = farm.plots[index];
-      lines.push(reap(index));
-      if (again && !G.sow(state, index, crop)) lines.push('（養分がたりず、まき直せない区画がある）');
-    }
-    cue('heal');
-    toast([...new Set(lines)].slice(0, 5).join('\n'), 3200);
+  const full = farm.soil >= RULES.maxSoil;
+  const reap = (list) => {
+    const names = list.map((i) => G.harvest(state, i)).map((member) => `${G.nameOf(member)}（Lv${member.lv}）`);
+    cue('evolve');
+    toast(`${names.join('・')}\nが仲間に加わった！`, 3000);
     render('farm');
   };
 
@@ -198,57 +188,54 @@ function farmPage() {
       }, 'ひらく', el('br'), `養分 ${cost}`);
     }
     const plot = farm.plots[i];
-    if (!plot) return el('button', { type: 'button', class: 'plot', onclick: () => { cue('tap'); sowing = i; render('farm'); } }, '＋', el('br'), '種をまく');
-    const crop = CROPS[plot.crop];
+    if (!plot) return el('button', { type: 'button', class: 'plot', onclick: () => { cue('tap'); sowing = i; [fertilizer = null] = state.spoiled; render('farm'); } }, '＋', el('br'), '種をまく');
+    const { name } = VEGGIES[plot.kind];
     const ready = G.isRipe(plot);
+    const left = plot.need - plot.grow;
     return el('button', {
       type: 'button', class: `plot ${ready ? 'ripe' : ''}`,
-      onclick: () => {
-        if (ready) { const text = reap(i); cue('heal'); toast(text, 3000); render('farm'); } else toast(`${crop.name}は、あと${crop.battles - plot.grow}回戦うと実る`);
-      },
-    }, el('span', { class: 'dot', style: { background: crop.color } }), crop.name, el('br'),
-    ready ? '実った！' : `あと${crop.battles - plot.grow}戦`, !ready && bar(plot.grow, crop.battles, 'grow'));
+      onclick: () => (ready ? reap([i]) : toast(`${name}は、あと${left}回戦いに勝つと育ちきる`)),
+    }, dot(plot.kind), `${name} Lv${plot.lv}`, el('br'), ready ? '収穫できる！' : `あと${left}勝`, !ready && bar(plot.grow, plot.need, 'grow'));
   });
 
   return [
-    el('div', { class: 'boons' }, ...[['hp', '体力'], ['atk', '攻撃'], ['def', '守り']].map(([key, label]) => el('div', {}, `全員の${label}`, el('b', {}, `+${farm.boons[key]}％`)))),
-    el('p', { class: 'note' }, '畑の恵みは、これから仲間になる野菜にもずっと効きます。'),
+    el('p', { class: 'note' }, '種をまいて育てると、新しい野菜が仲間になります。土を肥やすほど、はじめから強い野菜がとれます。'),
     el('h2', {}, `畑（${farm.plots.length}区画）`),
-    ripe.length ? el('div', { class: 'row', style: { marginBottom: '10px' } },
-      el('button', { type: 'button', class: 'btn btn--farm', style: { flex: 1 }, onclick: () => reapAll(true) }, '収穫して同じ種をまく'),
-      el('button', { type: 'button', class: 'btn', onclick: () => reapAll(false) }, '収穫だけ')) : null,
+    ripe.length > 1 && el('button', { type: 'button', class: 'btn btn--farm btn--full', style: { marginBottom: '10px' }, onclick: () => reap(ripe) }, `${ripe.length}体まとめて収穫`),
     el('div', { class: 'plots' }, ...plots),
     el('p', { class: 'note', style: { marginTop: '6px' } }, `戦いに1回勝つごとに育ちます。遊んでいない間も、${RULES.realMinutesPerTick}分で1回分ずつ（最大${RULES.realTickMax}回分）育ちます。`),
     el('h2', {}, `土の力 ${farm.soil}`),
     el('div', { class: 'soil-box' },
-      el('p', {}, soilFull ? 'これ以上ない、ふかふかの土になった。' : '土を肥やすと、これから収穫するすべての実りがふえる。'),
-      !soilFull && soilPreview(state),
-      !soilFull && el('div', { class: 'row' }, el('button', {
+      el('p', {}, full ? 'これ以上ない、ふかふかの土になった。' : `とれる野菜：Lv${G.birthLevel(state)} → Lv${G.birthLevel({ farm: { soil: farm.soil + 1 } })}`),
+      !full && el('div', { class: 'row' }, el('button', {
         type: 'button', class: 'btn btn--farm', disabled: state.points < G.soilCost(state),
         onclick: () => { if (G.improveSoil(state)) { cue('plant'); toast(`土の力が${farm.soil}になった`); render('farm'); } },
       }, `養分 ${G.soilCost(state)} で土を肥やす`))),
+    el('h2', {}, `傷んだ野菜（${state.spoiled.length}）`),
+    el('p', { class: 'note' }, '肥料にすると、養分なしで種をまけます。育つのも早く、力の一部を次の野菜が受けつぎます。'),
+    ...state.spoiled.map((one) => el('div', { class: 'crop spoiled' }, dot(one.kind),
+      el('span', {}, `${G.nameOf(one)} Lv${one.lv}`),
+      el('button', { type: 'button', class: 'btn', onclick: () => { toast(`養分 +${G.compost(state, one)}`); cue('plant'); render('farm'); } }, `養分 ${G.compostValue(one)} にもどす`))),
   ].filter(Boolean);
-}
-
-function soilPreview(state) {
-  const better = { ...state, farm: { ...state.farm, soil: state.farm.soil + 1 } };
-  return el('p', { class: 'note' }, `恵みの実 +${G.cropYield(state, 'atk')}％ → +${G.cropYield(better, 'atk')}％　養分豆 ${G.cropYield(state, 'bean')} → ${G.cropYield(better, 'bean')}`);
 }
 
 function seedPage() {
   const { state } = game;
+  const cost = G.seedCost(state, fertilizer);
+  const feed = (one, label, note) => el('button', {
+    type: 'button', class: 'crop', 'aria-pressed': String(fertilizer === one), onclick: () => { cue('tap'); fertilizer = one; render('farm'); },
+  }, one ? dot(one.kind) : el('i', { class: 'dot none' }), el('span', {}, label, el('small', {}, note)), el('b', {}, fertilizer === one ? '✓' : ''));
   return [
-    el('h2', {}, 'どの種をまく？'),
-    ...Object.entries(CROPS).map(([id, crop]) => {
-      const cost = G.seedCost(state, id);
-      return el('button', {
-        type: 'button', class: 'crop', disabled: state.points < cost,
-        onclick: () => { if (G.sow(state, sowing, id)) { cue('plant'); sowing = null; render('farm'); } },
-      },
-      el('i', { class: 'dot', style: { background: crop.color } }),
-      el('span', {}, `${crop.name}（${crop.battles}戦で実る）`, el('small', {}, `${crop.desc}　実り：+${G.cropYield(state, id)}${unit(id)}`)),
-      el('b', {}, `養分 ${cost}`));
-    }),
-    el('button', { type: 'button', class: 'btn btn--full', onclick: () => { sowing = null; render('farm'); } }, 'もどる'),
-  ];
+    el('button', { type: 'button', class: 'btn btn--full', style: { marginBottom: '12px' }, onclick: () => { sowing = null; render('farm'); } }, '← 畑にもどる'),
+    el('h2', {}, '1. 肥料を選ぶ'),
+    ...state.spoiled.map((one) => feed(one, `傷んだ${G.nameOf(one)} Lv${one.lv}`, `養分なし・${RULES.growBattlesFed}勝で育つ・Lv${G.birthLevel(state, one)}の野菜がとれる`)),
+    feed(null, `養分だけ（${G.seedCost(state)}）`, `${RULES.growBattles}勝で育つ・Lv${G.birthLevel(state)}の野菜がとれる`),
+    el('h2', {}, '2. まく種を選ぶ'),
+    state.points < cost && el('p', { class: 'loss' }, `養分が足りません（あと${cost - state.points}）。戦いに勝つとたまります。`),
+    ...state.known.map((kind) => el('button', {
+      type: 'button', class: 'crop', disabled: state.points < cost,
+      onclick: () => { if (G.sow(state, sowing, kind, fertilizer)) { cue('plant'); sowing = null; toast(`${VEGGIES[kind].name}の種をまいた`); render('farm'); } },
+    }, dot(kind), el('span', {}, VEGGIES[kind].name, el('small', {}, VEGGIES[kind].line)), elemMark(VEGGIES[kind].elem))),
+    el('p', { class: 'note' }, '野良の野菜を仲間にすると、まける種の種類がふえます。'),
+  ].filter(Boolean);
 }

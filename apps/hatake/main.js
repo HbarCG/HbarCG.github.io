@@ -32,13 +32,26 @@ try {
   $('fade').classList.remove('closed');
   throw new Error('WebGL を使えません');
 }
+// メモリ不足などで3Dの描画が止まることがある。そのときは保存して読み込み直し、続きから遊べるようにする
+$('stage').addEventListener('webglcontextlost', (event) => {
+  event.preventDefault();
+  save();
+  // 読み込み直しをくり返さないよう、すぐにまた止まったときは案内だけ出す
+  if (performance.now() < 20000 && sessionStorage.getItem('hatake-resumed')) {
+    ask({ title: '画面を描けません', body: '記録は保存してあります。ほかのアプリやタブを閉じてから、もう一度開いてください。', choices: [{ label: '読み込み直す', value: true }] }).then(() => location.reload());
+    return;
+  }
+  sessionStorage.setItem('hatake-resume', '1');
+  sessionStorage.setItem('hatake-resumed', '1');
+  setTimeout(() => location.reload(), 300);
+});
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const environment = makeEnvironment(renderer);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 260);
-let pixelRatio = Math.min(2, devicePixelRatio || 1);
+let pixelRatio = Math.min(1.75, devicePixelRatio || 1);
 
 function resize() {
   renderer.setPixelRatio(pixelRatio);
@@ -68,15 +81,34 @@ function thumb(kind, stage = 0) {
   const eye = new THREE.PerspectiveCamera(23, 1, 0.1, 50);
   eye.position.set(0, 1.35, 5);
   eye.lookAt(0, 0.98, 0);
-  renderer.setPixelRatio(1);
-  renderer.setSize(220, 220, false);
+  // 画面とは別の小さな場所に描く。画面の大きさを変えないので、スマホでも重くならない
+  const size = 192;
+  const target = new THREE.WebGLRenderTarget(size, size, { samples: 4 });
+  renderer.setRenderTarget(target);
   renderer.setClearColor(0x000000, 0);
+  renderer.clear();
   renderer.render(scene, eye);
-  // WebGL の絵は背景が消せないので、うすい空色の地の上に撮る
-  thumbs[key] = $('stage').toDataURL('image/png');
+  const pixels = new Uint8Array(size * size * 4);
+  renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+  renderer.setRenderTarget(null);
+  renderer.setClearColor(0xd6ecd8, 1);
+  target.dispose();
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const image = new ImageData(size, size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const from = ((size - 1 - y) * size + x) * 4;   // 上下が逆に読めるので戻す
+      const to = (y * size + x) * 4;
+      const alpha = pixels[from + 3];
+      for (let k = 0; k < 3; k += 1) image.data[to + k] = alpha ? 255 * (Math.min(1, pixels[from + k] / alpha) ** (1 / 2.2)) : 0;
+      image.data[to + 3] = alpha;
+    }
+  }
+  canvas.getContext('2d').putImageData(image, 0, 0);
+  thumbs[key] = canvas.toDataURL('image/png');
   disposeModel(model);
-  resize();
-  if (field) renderer.render(battleView ? battleView.scene : field.scene, camera);
   return thumbs[key];
 }
 renderer.setClearColor(0xd6ecd8, 1);
@@ -91,7 +123,10 @@ function save() {
 function load() {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY));
-    return data && data.version === 1 && data.roster.length ? data : null;
+    if (!data || ![1, 2].includes(data.version)) return null;
+    const upgraded = G.upgradeSave(data);
+    G.rebirth(upgraded);
+    return upgraded;
   } catch { return null; }
 }
 
@@ -365,7 +400,13 @@ async function during(work) {
   busy = true;
   releaseStick();
   lookAround();
-  try { await work(); } finally { busy = false; }
+  try { await work(); } catch (error) {
+    // 思わぬ失敗でも、操作できない画面のまま残さない
+    console.error(error);
+    $('sheet').hidden = true;
+    if (!battleView) $('hud').hidden = false;
+    toast('うまく動かなかったので、元の画面に戻しました');
+  } finally { busy = false; }
 }
 
 const act = (action) => during(async () => {
@@ -383,7 +424,7 @@ const act = (action) => during(async () => {
     const area = AREAS[areaIndex];
     const go = await ask({
       title: `${FOES[area.boss].name}（Lv${area.bossLv}）`,
-      body: 'この場所の主だ。戦いが始まると逃げられない。',
+      body: 'この場所の主だ。戦いが始まると逃げられない。\n傷んだ野菜は、もう戻らない。',
       choices: [{ label: '挑む', value: true, style: 'btn--grow' }, { label: 'まだやめておく', value: false }],
     });
     if (go) await fight([{ kind: area.boss, lv: area.bossLv }], { boss: true });
@@ -391,13 +432,14 @@ const act = (action) => during(async () => {
 });
 
 async function talk() {
-  const name = VEGGIES[leader().kind].name;
+  const name = G.nameOf(leader());
   const lines = [
-    `よう、${name}。戦いで得た「養分」の使い道は2つある。\n野菜に使えば、その場でレベルが上がる。目の前の敵に勝てないなら、こっちだ。`,
-    '畑に使うと、すぐには強くならん。だが「恵みの実」は、全員の力をずっと底上げする。土を肥やすほど、実りもふえる。',
+    `よう、${name}。戦いで得た「養分」の使い道は2つある。\n野菜に使えば、その場でレベルが上がる。だが、その野菜が傷めばそれまでだ。`,
+    '畑に使えば、次の野菜が育つ。土を肥やすほど、はじめから強い野菜がとれる。土の力は、だれが傷んでもなくならん。',
+    '体力が0になった野菜は、傷んで二度と戻らん。だが、畑の肥料になる。養分がなくても、次の1体は必ず育つ。',
     '虫の主を倒すたびに、行ける場所がふえる。最初のうちは野菜に、余裕が出たら畑に。わしなら、そうする。',
     '属性を覚えておけ。日は水に強く、水は土に強く、土は日に強い。',
-    '野良の野菜は、弱らせてからさそうと仲間になりやすい。倒してしまうと去っていくから、ほどほどにな。',
+    '野良の野菜は、弱らせてからさそうと仲間になりやすい。仲間にした種類は、畑でも育てられるようになる。',
     state.cleared >= 4 ? 'クロバネを追い払ったおまえさんには、「底なしの畑」が待っておる。勝つたびに深くなる、終わりのない畑だ。' : 'わしも昔は、カラスどもに恐れられたもんだが……。丘のクロバネだけは、わしを見て笑いおる。',
   ];
   const index = state.talk || 0;
@@ -463,8 +505,6 @@ function startBattle(group, { foe }) {
 }
 
 async function fight(group, { boss = false }) {
-  // 全員しおれているときは、少しだけ元気を戻してから戦う
-  if (state.party.every((i) => state.roster[i].hp <= 0)) G.restAll(state);
   $('hint').hidden = true;
   sound.cue('encounter');
   sound.playMusic(boss ? 'boss' : 'battle');
@@ -476,12 +516,22 @@ async function fight(group, { boss = false }) {
   await uncover();
   const view = battleView;
   const report = await view.run();
+  const reborn = G.rebirth(state);   // だれもいなくなっても、必ず次の1体が育つ
   save();
 
   let next = null;
   if (report.result === 'win') next = await resultDialog(state, report);
   else if (report.result === 'lose') {
-    await ask({ title: '全滅…', body: `みんな、しおれてしまった。\n手持ちの養分を ${report.lost} 落とした。畑とレベルはそのままだ。`, choices: [{ label: '村へ帰る', value: true }] });
+    await ask({ title: '全滅…', body: `${report.fallen.map(G.nameOf).join('・')}は、傷んでもう戻らない。\n土の力と養分は、そのまま残っている。`, choices: [{ label: '村へ帰る', value: true }] });
+    if (reborn) {
+      const { fertilizer, member } = reborn;
+      await ask({
+        title: '次の芽', body: `${fertilizer ? `かかしは、傷んだ${G.nameOf(fertilizer)}を畑にすきこんだ。\n` : ''}幾日かして、土の中から声がした。\n${G.nameOf(member)}（Lv${member.lv}）が育った！`,
+        choices: [{ label: 'もういちど旅に出る', value: true, style: 'btn--farm' }],
+      });
+    }
+  } else if (report.fallen.length) {
+    await ask({ title: '帰らぬ野菜', body: `${report.fallen.map(G.nameOf).join('・')}は、傷んでもう戦えない。\n畑の肥料になる。`, choices: [{ label: 'つづける', value: true }] });
   }
 
   // 勝ったあとの育成は、戦いの場面を背にして行う
@@ -511,7 +561,7 @@ async function fight(group, { boss = false }) {
 async function afterBoss() {
   if (areaIndex === 4) {
     await ask({
-      title: '丘に朝が来た', body: `クロバネは、夜といっしょに飛び去っていった。\n${state.battles}回の戦いと、${state.farm.plots.length}区画の畑。すぐに伸ばした葉も、ゆっくり肥やした土も、ここまで連れてきてくれた。\n\nはじまりの畑では、もう次の芽が出ている。`,
+      title: '丘に朝が来た', body: `クロバネは、夜といっしょに飛び去っていった。\n${state.battles}回の戦いと、${state.farm.plots.length}区画の畑。傷んで土にかえった野菜は${Object.values(state.born).reduce((a, b) => a + b, 0) - state.roster.length}体。その土が、ここまで連れてきてくれた。\n\nはじまりの畑では、もう次の芽が出ている。`,
       choices: [{ label: 'おしまい。そして、つづく', value: true, style: 'btn--farm' }],
     });
     toast('「底なしの畑」へ行けるようになった', 3500);
@@ -539,11 +589,17 @@ function showTitle() {
   if (saved) {
     const top = saved.roster[saved.party[0]];
     $('title-body').replaceChildren(
-      el('button', { type: 'button', class: 'btn btn--grow', onclick: () => begin(saved) }, 'つづきから', el('small', {}, `${VEGGIES[top.kind].name} Lv${top.lv}・${saved.battles}勝`)),
+      el('button', { type: 'button', class: 'btn btn--grow', onclick: () => begin(saved) }, 'つづきから', el('small', {}, `${G.nameOf(top)} Lv${top.lv}・${saved.battles}勝`)),
       el('button', { type: 'button', class: 'btn', onclick: async () => {
         const ok = await ask({ title: 'はじめから遊ぶ？', body: '新しい野菜を選ぶと、いまの記録は消えます。', choices: [{ label: 'はじめから', value: true }, { label: 'やめる', value: false, style: 'btn--grow' }] });
         if (ok) showStarters();
       } }, 'はじめから'));
+    if (sessionStorage.getItem('hatake-resume')) {
+      sessionStorage.removeItem('hatake-resume');
+      pixelRatio = 1;   // 止まったあとは、軽い設定で始める
+      resize();
+      begin(saved);
+    }
   } else showStarters();
 }
 
@@ -580,7 +636,7 @@ async function begin(data, fresh = false) {
   if (fresh) {
     await ask({
       title: 'はじまりの畑',
-      body: `虫やカラスに荒らされた畑を取り戻すため、${VEGGIES[data.starter].name}は旅に出ることにした。\n\n戦いで得た「養分」は、野菜に使えばすぐ強くなり、畑に使えばゆっくり、ずっと強くなる。`,
+      body: `虫やカラスに荒らされた畑を取り戻すため、${VEGGIES[data.starter].name}は旅に出ることにした。\n\n戦いで得た「養分」は、野菜に使えばすぐ強くなり、畑に使えば次の野菜が育つ。\n体力が0になった野菜は傷んで戻らない。けれど肥料になって、次の芽を育てる。`,
       choices: [{ label: '出発する', value: true, style: 'btn--grow' }],
     });
     $('hint').textContent = matchMedia('(pointer: coarse)').matches ? '画面をなぞって歩く。奥の門から旅へ' : 'ドラッグか矢印キーで歩く。奥の門から旅へ';
@@ -599,6 +655,8 @@ function loop(now) {
   const real = (now - last) / 1000;
   last = now;
   const dt = Math.min(0.05, real);
+  // 「野菜」「畑」の画面を開いている間は、うしろの3Dを描かない（スマホの負担を減らす）
+  if (sheetOpen()) return;
   clock += dt;
   windTime.value = clock;
 
@@ -622,9 +680,9 @@ function loop(now) {
   }
 
   // 重い端末では、絵の細かさを自動で下げる
-  if (real < 0.2 && !document.hidden) { slow += real > 0.027 ? 1 : 0; frames += 1; }
-  if (frames >= 90) {
-    if (slow > 50 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.35); resize(); }
+  if (real < 2 && !document.hidden) { slow += real > 0.027 ? 1 : 0; frames += 1; }
+  if (frames >= 45) {
+    if (slow > 25 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.35); resize(); }
     frames = 0;
     slow = 0;
   }

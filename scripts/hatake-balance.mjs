@@ -1,93 +1,92 @@
 // 「畑の勇者」の強さの釣り合いを確かめる。養分の使い方だけを変えて自動で遊ばせ、
-// 各地の主を倒すまでに何回戦ったかを比べる。 使い方: node scripts/hatake-balance.mjs [回数]
+// 各地の主を倒すまでに何回戦い、何体の野菜が傷んだかを比べる。
+// あわせて、どんな遊び方をしても「戦える野菜がいない」まま止まらないことも確かめる。
+// 使い方: node scripts/hatake-balance.mjs [回数]
 import * as G from '../apps/hatake/engine.js';
 import { AREAS, RULES } from '../apps/hatake/data.js';
 
 function fight(state, group, options) {
   const battle = G.createBattle(state, group, options);
-  for (let i = 0; i < 400 && !battle.result; i += 1) {
+  for (let i = 0; i < 600 && !battle.result; i += 1) {
     const unit = G.nextActor(battle);
     let action = unit.side === 'foe' ? G.foeAction(battle, unit) : G.autoAction(battle, unit);
     const wild = G.alive(battle, 'foe').find((foe) => foe.wild);
     if (unit.side === 'ally' && wild && G.recruitChance(wild) > 0.55) action = { type: 'recruit', target: wild };
     G.act(battle, unit, action);
   }
-  if (!battle.result) battle.result = 'lose';
-  return G.finishBattle(battle);
+  if (!battle.result) battle.result = 'flee';
+  const report = G.finishBattle(battle);
+  G.rebirth(state);
+  if (!state.party.length || state.party.some((i) => !state.roster[i] || state.roster[i].hp <= 0)) throw new Error('戦える野菜がいないまま止まった');
+  return report;
 }
 
-// 養分の使い方。farmShare は、手に入った養分のうち畑に回す割合
+// 養分の使い方。farmShare は、手に入った養分のうち畑に回す割合。
+// 肥料（傷んだ野菜）を使った種まきと収穫は、どの遊び方でも行う
 function spend(state, purse, farmShare, gained) {
   purse.farm += gained * farmShare;
+  state.farm.plots.forEach((plot, i) => { if (G.isRipe(plot)) G.harvest(state, i); });
+  state.party = state.roster.map((_, i) => i).sort((a, b) => state.roster[b].lv - state.roster[a].lv).slice(0, RULES.partySize);
+  const seed = () => state.known[Math.floor(Math.random() * state.known.length)];
+  const pay = (cost, run) => { if (purse.farm >= cost && run()) purse.farm -= cost; };
   state.farm.plots.forEach((plot, i) => {
-    if (G.isRipe(plot)) {
-      const got = G.harvest(state, i);
-      if (got.crop === 'bean') purse.farm += got.amount * farmShare;
-    }
+    if (plot) return;
+    if (state.spoiled.length) G.sow(state, i, seed(), [...state.spoiled].sort((a, b) => b.lv - a.lv)[0]);
+    else if (state.roster.length < 5 || G.birthLevel(state) > state.roster[state.party[state.party.length - 1]].lv) pay(G.seedCost(state), () => G.sow(state, i, seed()));
   });
-  purse.farm = Math.min(purse.farm, state.points);
-  const crops = ['atk', 'hp', 'def'];
-  const pay = (cost, run) => {
-    if (purse.farm < cost) return false;
-    if (!run()) return false;
-    purse.farm -= cost;
-    return true;
-  };
-  if (farmShare > 0) {
-    state.farm.plots.forEach((plot, i) => {
-      if (plot) return;
-      const crop = i === 0 ? 'bean' : crops[(purse.turn += 1) % 3];
-      pay(G.seedCost(state, crop), () => G.sow(state, i, crop));
-    });
-    if (G.soilCost(state) < G.plotCost(state) || state.farm.plots.length >= RULES.maxPlots) pay(G.soilCost(state), () => G.improveSoil(state));
-    else pay(G.plotCost(state), () => G.openPlot(state));
-  }
+  pay(G.soilCost(state), () => G.improveSoil(state));
   for (;;) {
     const member = state.party.map((i) => state.roster[i]).sort((a, b) => a.lv - b.lv)[0];
     if (state.points - purse.farm < G.levelCost(member.lv) || !G.levelUp(state, member)) break;
   }
 }
 
-function play(farmShare) {
+function play(farmShare, limit = 200) {
   const state = G.newGame(['tomato', 'eggplant', 'carrot'][Math.floor(Math.random() * 3)]);
-  const purse = { farm: 0, turn: 0 };
+  const purse = { farm: 0 };
   const log = [];
-  let losses = 0;
-  for (let area = 1; area <= 4; area += 1) {
-    let sinceBoss = 0;
-    for (;;) {
-      if (state.battles > 600) return { log, losses, state };
-      const ready = sinceBoss >= 6;
-      const group = ready ? [{ kind: AREAS[area].boss, lv: AREAS[area].bossLv }] : G.rollGroup(state, area, Math.min(1, sinceBoss / 6));
-      if (ready || sinceBoss % 3 === 0) G.restAll(state);
-      const report = fight(state, group, { boss: ready, areaIndex: area });
-      sinceBoss = ready ? 2 : sinceBoss + 1;
-      if (report.result === 'lose') losses += 1;
-      purse.farm = Math.min(purse.farm, state.points);
-      spend(state, purse, farmShare, report.points);
-      if (ready && report.result === 'win') break;
-    }
-    log.push({ battles: state.battles, lv: Math.max(...state.party.map((i) => state.roster[i].lv)), boon: state.farm.boons.atk });
-  }
-  // クリア後：底なしの畑で、合計250戦までにどれだけ深く行けるか
-  while (state.battles < 250 && losses < 400) {
-    G.restAll(state);
-    const report = fight(state, G.rollGroup(state, 5, 0.5), { areaIndex: 5 });
-    if (report.result === 'lose') { losses += 1; state.battles += 1; G.growFarm(state); }
+  let fights = 0;
+  let deaths = 0;
+  let area = 1;
+  let calm = 0;
+  while (fights < limit) {
+    const place = Math.min(area, 5);
+    const average = state.party.reduce((sum, i) => sum + state.roster[i].lv, 0) / RULES.partySize;
+    const ready = place < 5 && average >= AREAS[place].bossLv * 0.72;
+    // 力が足りないうちは、前の場所か入口で戦う
+    const weak = place > 1 && average < AREAS[place].lv?.[0] * 0.75;
+    const at = ready ? place : weak ? place - 1 : place;
+    if (ready || calm % 3 === 0) G.restAll(state);
+    const group = ready ? [{ kind: AREAS[at].boss, lv: AREAS[at].bossLv }] : G.rollGroup(state, at, weak ? 0.6 : 0.4);
+    const report = fight(state, group, { boss: ready, areaIndex: at });
+    fights += 1;
+    calm += 1;
+    deaths += report.fallen.length;
     purse.farm = Math.min(purse.farm, state.points);
     spend(state, purse, farmShare, report.points);
+    if (ready && report.result === 'win') { log.push({ fights, deaths, soil: state.farm.soil }); area += 1; }
   }
-  return { log, losses, state };
+  return { log, deaths, state };
 }
 
 const runs = Number(process.argv[2]) || 60;
 const middle = (list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)];
-console.log('畑に回す割合 | 主1 主2 主3 主4 を倒すまでの戦闘数（そのときのレベル/攻撃の恵み％） | 負け | 250戦での深さ');
-for (const share of [0, 0.3, 0.5, 0.7, 0.9]) {
+console.log('畑に回す割合 | 主1 主2 主3 主4 を倒すまでの戦闘数（それまでに傷んだ数/土の力、達成した割合） | 200戦での傷んだ数と深さ');
+for (const share of [0, 0.3, 0.5, 0.7, 1]) {
   const results = Array.from({ length: runs }, () => play(share));
   const cols = [0, 1, 2, 3].map((i) => {
     const logs = results.map((r) => r.log[i]).filter(Boolean);
-    return logs.length ? `${middle(logs.map((l) => l.battles))}(Lv${middle(logs.map((l) => l.lv))}/${middle(logs.map((l) => l.boon))})` : '×';
+    return logs.length ? `${middle(logs.map((l) => l.fights))}(${middle(logs.map((l) => l.deaths))}/${middle(logs.map((l) => l.soil))},${Math.round(logs.length / runs * 100)}%)` : '×';
   });
-  console.log(`${String(share * 100).padStart(3)}% | ${cols.join('  ')} | ${middle(results.map((r) => r.losses))} | ${middle(results.map((r) => r.state.depth))}`);
+  console.log(`${String(share * 100).padStart(3)}% | ${cols.join('  ')} | ${middle(results.map((r) => r.deaths))}  ${middle(results.map((r) => r.state.depth))}`);
 }
+
+// いちばん不利な状況：養分0・畑も空・毎回強すぎる敵に挑んで全滅、をくり返しても続けられるか
+const worst = G.newGame('tomato');
+worst.farm.plots = [null, null];
+for (let i = 0; i < 300; i += 1) {
+  worst.points = 0;
+  if (i % 7 === 0) worst.spoiled = [];
+  fight(worst, [{ kind: 'crowking', lv: 60 }], { boss: true, areaIndex: 4 });
+}
+console.log(`全滅を300回くり返しても継続：はい（いま ${G.nameOf(worst.roster[0])} Lv${worst.roster[0].lv}、養分 ${worst.points}）`);
