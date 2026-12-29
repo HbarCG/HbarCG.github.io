@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>のっとり鉄道（試作版） | HbarCG</title>
-  <meta name="claude:search" content="スマホ1台を順番に回して2〜4人で遊ぶ、六角形の盤面の陣取りゲーム。数字の駅を建て、となりの小さい駅を乗っ取り、合計点を競う。CPU戦もできる。黄色い地に色つきの路線図のような見た目。">
+  <meta name="claude:search" content="スマホ1台を順番に回して2〜4人で遊ぶ、六角形の盤面の陣取りゲーム。数字の駅を建て、となりの小さい駅を乗っ取り、合計点を競う。点が2倍、守りなどの特殊マスがある。CPU戦もできる。海に浮かぶ3Dのジオラマの上を電車が走る。">
   <meta name="description" content="スマホ1台を回して2〜4人で遊ぶ、駅の陣取り対戦ゲーム。大きい数字の駅で、となりの駅を乗っ取る。CPU戦もできる。">
   <link rel="canonical" href="https://hbarcg.github.io/apps/nottori/">
   <meta property="og:type" content="website">
@@ -48,6 +48,7 @@
       <fieldset><legend>人数</legend><div class="seg" id="count"></div></fieldset>
       <div id="seats"></div>
       <fieldset><legend>長さ</legend><div class="seg" id="size"></div></fieldset>
+      <fieldset><legend>表示</legend><div class="seg" id="gfx"></div></fieldset>
       <button id="start" class="main">出発進行</button>
       <button id="help1" class="plain">遊び方を見る</button>
       <p class="home"><a href="https://hbarcg.github.io/apps/">HbarCGのほかのアプリ</a></p>
@@ -57,7 +58,7 @@
   <!-- 対戦画面 -->
   <main id="play" hidden>
     <div id="scores"></div>
-    <div id="field"><svg id="board" role="group" aria-label="盤面"></svg></div>
+    <div id="field"><canvas id="stage"></canvas><div id="labels" role="group" aria-label="盤面"></div><svg id="board" role="group" aria-label="盤面"></svg></div>
     <div id="panel">
       <p id="msg" aria-live="polite"></p>
       <div id="hand"></div>
@@ -84,13 +85,21 @@
       <li>手札から1枚選び、空きマスをタップ。<b>結果の予告が出るので、もう一度タップで決定。</b></li>
       <li>となりの相手の駅が<b>自分の数字より小さければ、乗っ取り</b>。同じ数字は取れない。</li>
       <li>となりの自分の駅は<b>数字が1ふえる</b>。固めるほど取られにくい。</li>
-      <li><b>「×2」のマス（都心）は点が2倍</b>。山には建てられない。</li>
+      <li>山には建てられない。</li>
       <li>全部埋まったとき、数字の合計が大きい人の勝ち。</li>
       <li>配られる数字は全員同じで、順番だけ違う。後の人ほど有利なので、先に打つ人は少し点を持って始まる。</li>
     </ul>
+    <h3>特殊マス</h3>
+    <dl>
+      <dt style="background:#ffd9de">×2</dt><dd>都心。そこの駅は点が2倍</dd>
+      <dt style="background:#ffdcb0">＋5</dt><dd>温泉。建てた駅の数字が5ふえる</dd>
+      <dt style="background:#dedbd0">守</dt><dd>城下。そこの駅は乗っ取られない</dd>
+      <dt style="background:#cfeaf4">特急</dt><dd>建てたとき、まっすぐ2マス先の駅まで届く（乗っ取りも＋1も）</dd>
+    </dl>
     <button id="closeHelp" class="main">わかった</button>
   </dialog>
   <script src="engine.js"></script>
+  <script src="view3d.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

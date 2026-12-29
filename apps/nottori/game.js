@@ -10,6 +10,13 @@
     { name: '紫線', color: '#7a3aa8', mark: '◆' },
   ];
   const KINDS = { human: '人', easy: 'CPU よわい', hard: 'CPU つよい' };
+  // 特殊マス。text は空きマスの文字、stay は駅が建ったあとも効きめが残るもの
+  const SPECIAL = {
+    center: { name: '都心', text: '×2', note: '点が2倍', stay: true },
+    onsen: { name: '温泉', text: '＋5', note: '数字が5ふえる' },
+    castle: { name: '城下', text: '守', note: '乗っ取られない', stay: true },
+    express: { name: '特急', text: '特急', note: '2マス先まで届く' },
+  };
   const SAVE = 'nottori-v1';
   const esc = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -19,15 +26,17 @@
 
   const saved = load();
   const setup = saved.setup || {
-    count: 2, size: 'short',
+    count: 2, size: 'short', gfx: '3d',
     seats: TEAMS.map((t) => ({ name: t.name, kind: 'human' })),
   };
+  setup.gfx ||= '3d';
   let game = saved.game || null;
   let history = [];
   let card = 0;       // 選んでいる手札
   let target = -1;    // 予告を出しているマス
   let fresh = [];     // 直前に変わったマス（はねる動き用）
   let timer = 0;
+  let deep = false;   // 3Dで表示しているか
 
   /* ---------- はじめの画面 ---------- */
 
@@ -46,6 +55,7 @@
   function drawSetup() {
     segment('count', [[2, '2人'], [3, '3人'], [4, '4人']], 'count');
     segment('size', [['short', 'ふつう（約40手）'], ['long', '長め（約60手）']], 'size');
+    segment('gfx', [['3d', '3D'], ['flat', '軽い（電池にやさしい）']], 'gfx');
     $('seats').innerHTML = TEAMS.slice(0, setup.count).map((t, i) => `
       <div class="seat">
         <span style="color:${t.color};font-size:22px" aria-hidden="true">${t.mark}</span>
@@ -66,7 +76,25 @@
     $('setup').hidden = playing;
     $('play').hidden = !playing;
     clearTimeout(timer);
-    if (playing) { target = -1; fresh = []; next(); } else { drawSetup(); scrollTo(0, 0); }
+    View3D.stop();
+    if (playing) {
+      target = -1;
+      fresh = [];
+      useDeep(setup.gfx === '3d' && View3D.init($('stage'), $('labels'), () => { useDeep(false); draw(); }));
+      next();
+    } else {
+      drawSetup();
+      scrollTo(0, 0);
+    }
+  }
+
+  // 3Dと平面の切り替え
+  function useDeep(on) {
+    deep = on;
+    $('field').classList.toggle('deep', on);
+    $('stage').hidden = !on;
+    $('labels').hidden = !on;
+    $('board').toggleAttribute('hidden', on);
   }
 
   function start(first) {
@@ -91,12 +119,13 @@
     timer = setTimeout(() => {
       const m = Nottori.think(game, game.players[game.turn].kind);
       commit(m.i, m.h);
-    }, 900);
+    }, deep ? 1500 : 900);
   }
 
   function commit(i, h) {
     const before = JSON.stringify(game);
     const human = isHuman();
+    const owner = game.turn;
     const e = Nottori.place(game, i, h);
     if (!e) return;
     if (human) history.push(before);
@@ -105,6 +134,13 @@
     card = 0;
     save();
     next();
+    if (deep) {
+      View3D.play(i, e, JSON.parse(before), owner);
+      if (Nottori.over(game)) {
+        const s = Nottori.scores(game).map((x) => x.points);
+        View3D.finish(s.indexOf(Math.max(...s)));
+      }
+    }
     fresh = [];
   }
 
@@ -130,20 +166,46 @@
     return `<g ${extra}><circle r="30" fill="${t.color}"/><text class="num" y="7">${v}</text><text class="mark" y="23">${t.mark}</text></g>`;
   }
 
+  const cellLabel = (c, i) => {
+    const sp = SPECIAL[c.kind];
+    return `${Math.floor(i / game.cols) + 1}段${(i % game.cols) + 1}番${sp ? ` ${sp.name}（${sp.note}）` : ''} ${c.owner < 0 ? '空き' : `${game.players[c.owner].name} ${c.v}`}`;
+  };
+
+  // 3D：立体は view3d.js が描き、ここでは数字の札だけを並べる
+  function drawDeep() {
+    const human = !Nottori.over(game) && isHuman();
+    const hit = target >= 0 ? Nottori.effect(game, target, game.players[game.turn].hand[card]) : { v: 0, taken: [], linked: [] };
+    $('labels').innerHTML = game.cells.map((c, i) => {
+      if (c.kind === 'hill') return '';
+      const sp = SPECIAL[c.kind], free = human && c.owner < 0;
+      const order = fresh.indexOf(i);
+      let s = '';
+      if (c.owner >= 0) s = `<b style="--c:${TEAMS[c.owner].color}${order > 0 ? `;animation-delay:${0.5 + order * 0.14}s` : ';animation-delay:.4s'}">${c.v}</b>`;
+      else if (i === target) s = `<b style="--c:${TEAMS[game.turn].color}">${hit.v}</b>`;
+      else if (sp) s = `<i class="sign">${sp.text}</i>`;
+      if (c.owner >= 0 && sp?.stay) s += `<i class="note">${sp.text}</i>`;
+      if (hit.taken.includes(i)) s += '<i class="note take">取る</i>';
+      if (hit.linked.includes(i)) s += '<i class="note">＋1</i>';
+      return `<div class="tag${free ? ' free' : ''}${order >= 0 ? ' show' : ''}" data-i="${i}" ${free ? 'tabindex="0" role="button"' : 'role="img"'} aria-label="${esc(cellLabel(c, i))}">${s}</div>`;
+    }).join('');
+    View3D.update({ game, target, hit, turn: game.turn, teams: TEAMS.map((t) => t.color) });
+  }
+
   function drawBoard() {
+    if (deep) { drawDeep(); return; }
     const { cells, cols, rows } = game;
     const human = !Nottori.over(game) && isHuman();
     const v = game.players[game.turn].hand[card];
-    const hit = target >= 0 ? Nottori.effect(game, target, v) : { taken: [], linked: [] };
+    const hit = target >= 0 ? Nottori.effect(game, target, v) : { v, taken: [], linked: [] };
     const ground = cells.map((c, i) => {
       const [x, y] = at(i);
       const pos = `transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"`;
       if (c.kind === 'hill') {
         return `<g ${pos}><path d="M-34 20Q-20 -8 -8 -20Q4 -6 10 2Q16 -8 20 -8Q30 4 34 20Z" fill="#dc9a00"/><path d="M-8 -20Q4 -6 10 2L16 20H0Q2 0 -8 -20Z" fill="#b97e00"/><path d="M-17 -8L-8 -20L1 -9L-5 -11L-9 -5Z" fill="#fff"/></g>`;
       }
+      const sp = SPECIAL[c.kind];
       const free = human && c.owner < 0;
-      const label = `${Math.floor(i / cols) + 1}段${(i % cols) + 1}番${c.kind === 'center' ? ' 都心' : ''} ${c.owner < 0 ? '空き' : `${game.players[c.owner].name} ${c.v}`}`;
-      return `<g ${pos} data-i="${i}" class="cell${free ? ' free' : ''}${c.kind === 'center' ? ' center' : ''}"${free ? ' tabindex="0" role="button"' : ' role="img"'} aria-label="${esc(label)}"><polygon class="hex" points="${HEX}"/>${c.kind === 'center' && c.owner < 0 ? '<text class="x2" y="8">×2</text>' : ''}</g>`;
+      return `<g ${pos} data-i="${i}" class="cell${free ? ' free' : ''}${sp ? ` ${c.kind}` : ''}"${free ? ' tabindex="0" role="button"' : ' role="img"'} aria-label="${esc(cellLabel(c, i))}"><polygon class="hex" points="${HEX}"/>${sp && c.owner < 0 ? `<text class="sp" y="8">${sp.text}</text>` : ''}</g>`;
     }).join('');
 
     // となり合う自分の駅どうしを線路でつなぐ
@@ -161,11 +223,11 @@
       if (c.owner >= 0) {
         if (i === game.last) s += '<circle r="35" fill="none" stroke="#1b1a17" stroke-width="4"/>';
         s += station(c.owner, c.v, fresh.includes(i) ? 'class="pop"' : '');
-        if (c.kind === 'center') s += badge('×2', '#ffe9ec');
+        if (SPECIAL[c.kind]?.stay) s += badge(SPECIAL[c.kind].text, '#fff');
         if (hit.taken.includes(i)) s += `<circle r="33" fill="none" stroke="${TEAMS[game.turn].color}" stroke-width="7" stroke-dasharray="11 7"/>${badge('取る', '#ffd02e')}`;
         if (hit.linked.includes(i)) s += badge('＋1', '#fff');
       } else if (i === target) {
-        s = station(game.turn, v, 'opacity=".72"') + '<circle r="35" fill="none" stroke="#1b1a17" stroke-width="4" stroke-dasharray="7 6"/>';
+        s = station(game.turn, hit.v, 'opacity=".85"') + '<circle r="35" fill="none" stroke="#1b1a17" stroke-width="4" stroke-dasharray="7 6"/>';
       }
       return s && `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" pointer-events="none">${s}</g>`;
     }).join('');
@@ -202,8 +264,9 @@
     else if (target < 0) $('msg').textContent = `${me.name}の番（のこり${me.hand.length + me.deck.length}枚）。数字を選んで、空きマスをタップ`;
     else {
       const e = Nottori.effect(game, target, me.hand[card]);
-      const parts = [e.taken.length && `${e.taken.length}駅のっとり`, e.linked.length && `自分の${e.linked.length}駅に＋1`].filter(Boolean);
-      $('msg').textContent = `${parts.join('、') || '駅を建てるだけ'}。同じマスをもう一度タップで決定`;
+      const sp = SPECIAL[game.cells[target].kind];
+      const parts = [sp && `${sp.name}：${sp.note}`, e.taken.length && `${e.taken.length}駅のっとり`, e.linked.length && `自分の${e.linked.length}駅に＋1`].filter(Boolean);
+      $('msg').textContent = `${parts.join('、') || '駅を建てるだけ'}。もう一度タップで決定`;
     }
   }
 
@@ -213,12 +276,16 @@
     const c = e.target.closest('[data-i]');
     if (c) tap(Number(c.dataset.i));
   });
-  $('board').addEventListener('keydown', (e) => {
+  $('stage').addEventListener('click', (e) => {
+    const i = View3D.pick(e.clientX, e.clientY);
+    if (i >= 0) tap(i);
+  });
+  for (const id of ['board', 'labels']) $(id).addEventListener('keydown', (e) => {
     const c = e.target.closest('[data-i]');
     if (!c || (e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();
     tap(Number(c.dataset.i));
-    $('board').querySelector(`[data-i="${c.dataset.i}"]`).focus();
+    $(id).querySelector(`[data-i="${c.dataset.i}"]`).focus();
   });
   $('hand').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -230,6 +297,7 @@
   $('undo').addEventListener('click', () => {
     if (!history.length) return;
     game = JSON.parse(history.pop());
+    View3D.clear();
     card = 0;
     target = -1;
     save();

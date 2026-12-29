@@ -39,18 +39,42 @@ legend { font-weight: 700; padding: 0; margin-bottom: 4px; }
 .chip span { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip b { font-size: 23px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .chip.now { background: var(--c); color: #fff; }
-#field { flex: 1; min-height: 0; padding: 6px; }
+#field { flex: 1; min-height: 0; padding: 6px; position: relative; overflow: hidden; }
+#field.deep { padding: 0; background: #1d8fae; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: manipulation; }
+
+/* 3Dの盤面に重ねる数字の札 */
+#labels { position: absolute; inset: 0; pointer-events: none; }
+.tag { position: absolute; left: 0; top: 0; width: 0; height: 0; background: none; border: 0; padding: 0; min-height: 0; display: block; }
+.tag b, .tag i { position: absolute; transform: translate(-50%, -50%); font-style: normal; white-space: nowrap; line-height: 1; }
+.tag b { min-width: 29px; height: 25px; padding: 0 4px; border-radius: 13px; border: 2px solid #fff; background: var(--c); color: #fff; font-size: 17px; font-weight: 900; display: grid; place-content: center; font-variant-numeric: tabular-nums; box-shadow: 0 2px 3px rgb(0 0 0 / .35); }
+.tag .sign { font-size: 13px; font-weight: 800; padding: 3px 6px; border-radius: 6px; background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .35); }
+.tag .note { top: -21px; font-size: 13px; font-weight: 800; padding: 2px 4px; border-radius: 5px; background: #fff; color: var(--ink); }
+.tag .note.take { background: #ffd02e; }
+.tag.free:focus-visible { outline: none; }
+.tag.free:focus-visible::after { content: ""; position: absolute; inset: -20px; border: 3px solid #fff; border-radius: 50%; }
+.tag.show b { animation: tag .3s ease-out backwards; }
+@keyframes tag { from { transform: translate(-50%, -50%) scale(0); } 70% { transform: translate(-50%, -50%) scale(1.4); } }
+.float { position: absolute; translate: -50% -50%; pointer-events: none; font-weight: 900; white-space: nowrap; color: #fff; text-shadow: 0 0 3px #1b1a17, 0 2px 0 #1b1a17, 0 0 6px #1b1a17; animation: rise 1s ease-out both; }
+.float.plus { font-size: 20px; }
+.float.take { font-size: 19px; color: #ffd02e; }
+@keyframes rise { 0% { opacity: 0; transform: translateY(6px) scale(.4); } 25% { opacity: 1; transform: translateY(-10px) scale(1.2); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-40px); } }
+.banner { position: absolute; inset: 0 0 auto; padding: 4px; text-align: center; color: #fff; font-size: clamp(26px, 7.5vw, 40px); font-weight: 900; line-height: 1.15; pointer-events: none; border-block: 4px solid #fff; animation: pass 1.5s .75s ease-in-out both; }
+@keyframes pass { 0% { transform: translateX(-105%); } 22%, 72% { transform: none; } 100% { transform: translateX(105%); } }
 #board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .hex { fill: #fff; stroke: var(--ground); stroke-width: 5; stroke-linejoin: round; }
-.center .hex { fill: #ffe9ec; }
+.center .hex { fill: #ffd9de; }
+.onsen .hex { fill: #ffdcb0; }
+.castle .hex { fill: #dedbd0; }
+.express .hex { fill: #cfeaf4; }
 .free { cursor: pointer; }
 .cell:focus-visible { outline: none; }
 .cell:focus-visible .hex { stroke: var(--ink); }
-.x2 { font-size: 24px; font-weight: 800; fill: #a5182c; }
+.sp { font-size: 24px; font-weight: 800; fill: var(--ink); }
 .num { font-size: 34px; font-weight: 900; fill: #fff; }
 .mark { fill: #fff; font-size: 15px; }
 .badge { font-size: 16px; font-weight: 900; fill: var(--ink); }
-.board-text, .x2, .num, .mark, .badge { text-anchor: middle; pointer-events: none; }
+.sp, .num, .mark, .badge { text-anchor: middle; pointer-events: none; }
 .pop { animation: pop .38s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes pop { 0% { transform: scale(.4); } 65% { transform: scale(1.18); } 100% { transform: scale(1); } }
 #panel { background: #fff; border-top: 6px solid var(--who); padding: 8px 16px max(4px, env(safe-area-inset-bottom)); }
@@ -69,6 +93,9 @@ dialog::backdrop { background: rgb(27 26 23 / .6); }
 dialog h2 { margin: 0 0 8px; font-size: 24px; }
 dialog ul { padding-left: 1.2em; margin-block: 8px; }
 dialog li { margin-bottom: 6px; }
+dialog dl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px 10px; align-items: center; margin-block: 10px; }
+dialog dt { padding-block: 4px; border-radius: 6px; text-align: center; font-weight: 800; }
+dialog dd { margin: 0; line-height: 1.4; }
 
 @media (min-width: 700px) and (max-height: 560px) {
   #play { display: grid; grid: auto 1fr / minmax(0, 1fr) 300px; }
