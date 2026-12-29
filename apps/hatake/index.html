@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>畑の勇者（試作版） | HbarCG</title>
+  <meta name="description" content="野菜が主人公の3D育成RPG。戦って得た養分を、野菜に使ってすぐ強くなるか、畑に投資してゆっくり長く強くなるか。スマホのブラウザで遊べる試作版。">
+  <link rel="canonical" href="https://hbarcg.github.io/apps/hatake/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HbarCG">
+  <meta property="og:title" content="畑の勇者（試作版）">
+  <meta property="og:description" content="野菜が主人公の3D育成RPG。養分を野菜に使ってすぐ強くなるか、畑に投資してゆっくり長く強くなるか。">
+  <meta property="og:url" content="https://hbarcg.github.io/apps/hatake/">
+  <meta property="og:image" content="https://hbarcg.github.io/brand/og-image.png">
+  <meta property="og:locale" content="ja_JP">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#74c2f5">
+  <link rel="stylesheet" href="/apps/hatake/style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c3945604e04946f68c8212fdc5cfbfeb"}'></script>
+  <script type="module" src="/apps/hatake/main.js"></script>
+</head>
+<body>
+  <canvas id="stage" aria-label="ゲーム画面"></canvas>
+
+  <!-- 野外の表示 -->
+  <div id="hud" hidden>
+    <div class="hud-left">
+      <p id="area-name"></p>
+      <p class="purse"><span class="chip chip--points">養分 <b id="points">0</b></span><span class="chip">朝露 <b id="dew">0</b></span></p>
+    </div>
+    <div class="hud-right">
+      <button type="button" id="btn-sound" aria-pressed="false">音 切</button>
+      <button type="button" id="btn-team">野菜</button>
+      <button type="button" id="btn-farm">畑<i id="ripe-badge" hidden></i></button>
+    </div>
+  </div>
+  <div id="tags" aria-hidden="true"></div>
+  <div id="stick" hidden><i></i></div>
+  <p id="hint" hidden></p>
+  <button type="button" id="btn-action" hidden></button>
+
+  <!-- 戦闘の表示 -->
+  <div id="battle" hidden>
+    <div id="foe-tags"></div>
+    <div id="battle-panel">
+      <p id="battle-message" role="status"></p>
+      <div id="ally-cards"></div>
+      <div id="commands"></div>
+    </div>
+  </div>
+  <div id="numbers" aria-hidden="true"></div>
+
+  <!-- 野菜と畑の画面・会話 -->
+  <div id="sheet" role="dialog" aria-modal="true" hidden></div>
+  <div id="dialog" role="dialog" aria-modal="true" hidden></div>
+  <div id="toast" role="status"></div>
+  <div id="fade" class="closed"></div>
+
+  <!-- はじめの画面 -->
+  <main id="title">
+    <p class="back"><a href="/apps/">← Apps</a></p>
+    <h1><small>野菜育成RPG</small>畑の勇者</h1>
+    <div id="title-body"><p class="loading">畑をたがやしています…</p></div>
+    <noscript><p>このゲームを遊ぶには JavaScript が必要です。</p></noscript>
+  </main>
+</body>
+</html>
