@@ -1,6 +1,6 @@
 // 畑の勇者：ゲームの計算だけを行う部分。画面や3Dのことは何も知らない。
 // ブラウザでも Node でも動く（scripts/hatake-balance.mjs が強さの釣り合いの確認に使う）。
-import { ELEMENTS, SKILLS, VEGGIES, STAGES, FOES, AREAS, CROPS, RULES } from './data.js';
+import { ELEMENTS, SKILLS, VEGGIES, STAGES, FOES, AREAS, RULES } from './data.js';
 
 let random = Math.random;
 export function setRandom(fn) { random = fn; }
@@ -11,36 +11,70 @@ const between = (a, b) => a + Math.floor(random() * (b - a + 1));
 
 export function newGame(starter) {
   const state = {
-    version: 1,
+    version: 2,
     points: 0,            // 養分（戦闘で得て、野菜か畑に使う）
     dew: 3,               // 朝露（回復の道具）
-    roster: [],           // 仲間になった野菜ぜんぶ
+    roster: [],           // 生きている野菜ぜんぶ
     party: [],            // 戦う野菜（roster の番号。先頭が主人公として歩く）
-    farm: {
-      soil: 1,
-      plots: Array.from({ length: RULES.startPlots }, () => null),
-      boons: { hp: 0, atk: 0, def: 0 },   // 畑の恵み（％）。全員にずっと効く
-    },
+    spoiled: [],          // 傷んだ野菜。もう戦えないが、畑の肥料になる
+    known: [starter],     // 種をまける野菜の種類（仲間にすると増える）
+    born: {},             // 種類ごとに、これまで何代いたか
+    farm: { soil: 1, plots: Array.from({ length: RULES.startPlots }, () => null) },
     starter,
     cleared: 0,           // 主を倒した場所の数
     depth: 0,             // 底なしの畑の深さ
     battles: 0,
     chests: [],
-    seen: {},
     savedAt: Date.now(),
   };
   addMember(state, starter, 1);
+  // 畑には、はじめから1株植わっている
+  state.farm.plots[0] = { kind: starter, lv: 1, grow: 2, need: RULES.growBattles };
+  return state;
+}
+
+// 前の版の記録（畑で全員の強さを上げる仕組みだったころ）を、いまの形に直す
+export function upgradeSave(old) {
+  if (old.version !== 1) return old;
+  const state = { ...newGame(old.starter), ...old, version: 2, spoiled: [], born: {}, known: [old.starter] };
+  const { boons, soil, plots } = old.farm;
+  state.farm = { soil, plots: plots.map(() => null) };
+  // 使えなくなった恵みと作物は、養分にして返す
+  state.points += Math.round((boons.hp + boons.atk + boons.def) * 12) + plots.filter(Boolean).length * 25;
+  for (const member of state.roster) {
+    state.born[member.kind] = 1;
+    member.gen = 1;
+    if (!state.known.includes(member.kind)) state.known.push(member.kind);
+  }
+  restAll(state);   // 傷んだら戻らない仕組みになったので、全員元気な状態から始める
   return state;
 }
 
 export function addMember(state, kind, level) {
-  const member = { kind, lv: level, hp: 0, mp: 0 };
+  state.born[kind] = (state.born[kind] || 0) + 1;
+  const member = { kind, lv: level, gen: state.born[kind], hp: 0, mp: 0 };
+  if (!state.known.includes(kind)) state.known.push(kind);
   state.roster.push(member);
   if (state.party.length < RULES.partySize) state.party.push(state.roster.length - 1);
   const max = memberStats(state, member);
   member.hp = max.hp;
   member.mp = max.mp;
   return member;
+}
+
+export const nameOf = ({ kind, gen }) => VEGGIES[kind].name + (gen > 1 ? `${gen}代目` : '');
+
+// 体力が0になった野菜を、傷んだ野菜へ移す。もう生き返らない
+function spoilFallen(state) {
+  const fallen = state.roster.filter((member) => member.hp <= 0);
+  if (!fallen.length) return fallen;
+  const party = state.party.map((index) => state.roster[index]).filter((member) => member.hp > 0);
+  state.roster = state.roster.filter((member) => member.hp > 0);
+  state.spoiled.push(...fallen.map(({ kind, lv, gen }) => ({ kind, lv, gen })));
+  // あいた席には、ひかえの野菜が入る
+  for (const member of state.roster) if (party.length < RULES.partySize && !party.includes(member)) party.push(member);
+  state.party = party.map((member) => state.roster.indexOf(member));
+  return fallen;
 }
 
 // ─────────────────────────────── 強さ
@@ -54,12 +88,11 @@ export function stageOf(level) {
 export function memberStats(state, member, level = member.lv) {
   const { base } = VEGGIES[member.kind];
   const grow = (1 + RULES.growth * (level - 1)) * STAGES[stageOf(level)].bonus;
-  const boon = state.farm.boons;
   return {
-    hp: Math.round(base.hp * grow * (1 + boon.hp / 100)),
+    hp: Math.round(base.hp * grow),
     mp: Math.round(base.mp * (1 + 0.07 * (level - 1))),
-    atk: Math.round(base.atk * grow * (1 + boon.atk / 100)),
-    def: Math.round(base.def * grow * (1 + boon.def / 100)),
+    atk: Math.round(base.atk * grow),
+    def: Math.round(base.def * grow),
     spd: Math.round(base.spd * (1 + 0.05 * (level - 1))),
   };
 }
@@ -103,24 +136,27 @@ export function levelUp(state, member) {
   };
 }
 
-// ─────────────────────────────── 養分の使い道 2：畑に使う（ゆっくり、ずっと強くなる）
+// ─────────────────────────────── 養分の使い道 2：畑に使う（次の野菜を育てる）
 
-export function soilCost(state) { return Math.round(45 * Math.pow(1.62, state.farm.soil - 1)); }
+export function soilCost(state) { return Math.round(60 * Math.pow(1.65, state.farm.soil - 1)); }
 export function plotCost(state) { return Math.round(40 * Math.pow(1.7, state.farm.plots.length - RULES.startPlots)); }
 
-export function seedCost(state, crop) {
-  const { soil, boons } = state.farm;
-  if (crop === 'bean') return 12 + soil * 8;
-  if (crop === 'dew') return 15;
-  return Math.round(22 + 1.3 * boons[CROPS[crop].boon]);
+// そのレベルまで育てるのにかかる養分の合計
+function totalCost(level) {
+  let sum = 0;
+  for (let lv = 1; lv < level; lv += 1) sum += levelCost(lv);
+  return sum;
 }
 
-// 実ったときにとれる量。土がよいほど多い
-export function cropYield(state, crop) {
-  const { soil } = state.farm;
-  if (crop === 'bean') return Math.round(seedCost(state, 'bean') * (1.5 + soil * 0.12));
-  if (crop === 'dew') return 2;
-  return Math.round((2 + soil * 0.5) * 10) / 10;
+// いま種をまくと、とれる野菜のレベル。土がよいほど高く、肥料にした野菜の力も受けつぐ
+export function birthLevel(state, fertilizer = null) {
+  const level = 1 + (state.farm.soil - 1) * RULES.soilLevel + (fertilizer ? fertilizer.lv * RULES.inherit : 0);
+  return Math.min(RULES.maxLevel, Math.floor(level));
+}
+
+// 種の値段。傷んだ野菜を肥料にすれば、養分はいらない
+export function seedCost(state, fertilizer = null) {
+  return fertilizer ? 0 : Math.round(12 + totalCost(birthLevel(state)) * 0.12);
 }
 
 export function improveSoil(state) {
@@ -139,20 +175,30 @@ export function openPlot(state) {
   return true;
 }
 
-export function sow(state, index, crop) {
-  const cost = seedCost(state, crop);
-  if (state.farm.plots[index] || state.points < cost) return false;
+export function sow(state, index, kind, fertilizer = null) {
+  const cost = seedCost(state, fertilizer);
+  if (state.farm.plots[index] || state.points < cost || !state.known.includes(kind)) return false;
+  if (fertilizer && !state.spoiled.includes(fertilizer)) return false;
   state.points -= cost;
-  state.farm.plots[index] = { crop, grow: 0 };
+  state.farm.plots[index] = { kind, lv: birthLevel(state, fertilizer), grow: 0, need: fertilizer ? RULES.growBattlesFed : RULES.growBattles };
+  if (fertilizer) state.spoiled = state.spoiled.filter((one) => one !== fertilizer);
   return true;
 }
 
-export const isRipe = (plot) => Boolean(plot) && plot.grow >= CROPS[plot.crop].battles;
+// 傷んだ野菜を養分にもどす
+export const compostValue = (spoiled) => Math.round(6 + totalCost(spoiled.lv) * 0.1);
+export function compost(state, spoiled) {
+  if (!state.spoiled.includes(spoiled)) return 0;
+  const value = compostValue(spoiled);
+  state.spoiled = state.spoiled.filter((one) => one !== spoiled);
+  state.points += value;
+  return value;
+}
+
+export const isRipe = (plot) => Boolean(plot) && plot.grow >= plot.need;
 
 export function growFarm(state, ticks = 1) {
-  for (const plot of state.farm.plots) {
-    if (plot) plot.grow = Math.min(CROPS[plot.crop].battles, plot.grow + ticks);
-  }
+  for (const plot of state.farm.plots) if (plot) plot.grow = Math.min(plot.need, plot.grow + ticks);
 }
 
 // 遊んでいなかった時間の分だけ畑を育てる。育った回数を返す
@@ -164,34 +210,39 @@ export function growWhileAway(state, now = Date.now()) {
   return ticks;
 }
 
+// 収穫すると、新しい野菜が仲間になる
 export function harvest(state, index) {
   const plot = state.farm.plots[index];
   if (!isRipe(plot)) return null;
-  const amount = cropYield(state, plot.crop);
-  const { boon } = CROPS[plot.crop];
-  if (plot.crop === 'bean') state.points += amount;
-  else if (plot.crop === 'dew') state.dew += amount;
-  else {
-    const before = state.roster.map((member) => memberStats(state, member).hp);
-    state.farm.boons[boon] = Math.round((state.farm.boons[boon] + amount) * 10) / 10;
-    state.roster.forEach((member, i) => {
-      if (member.hp > 0) member.hp += memberStats(state, member).hp - before[i];
-    });
-  }
   state.farm.plots[index] = null;
-  return { crop: plot.crop, amount };
+  return addMember(state, plot.kind, plot.lv);
+}
+
+// 戦える野菜が1体もいなくなったときの立て直し。養分が0でも必ず次の1体が育つ。
+//   畑に何か植わっていれば、それが実るまで待つ。なければ、いちばん育っていた傷んだ野菜を肥料にしてまく
+export function rebirth(state) {
+  if (state.roster.length) return null;
+  let fertilizer = null;
+  if (!state.farm.plots.some(Boolean)) {
+    fertilizer = [...state.spoiled].sort((a, b) => b.lv - a.lv)[0] || null;
+    if (fertilizer) sow(state, 0, fertilizer.kind, fertilizer);
+    else state.farm.plots[0] = { kind: state.starter, lv: birthLevel(state), grow: 0, need: RULES.growBattles };
+  }
+  const waits = state.farm.plots.map((plot) => (plot ? plot.need - plot.grow : Infinity));
+  const wait = Math.min(...waits);
+  growFarm(state, wait);
+  return { fertilizer, member: harvest(state, waits.indexOf(wait)) };
 }
 
 // ─────────────────────────────── 敵
 
-// この場所で仲間にできる、まだ仲間でない野菜
+// この場所で出会える野良の野菜
 export function wildKinds(state, areaIndex) {
-  const owned = state.roster.map((member) => member.kind);
   const others = ['tomato', 'eggplant', 'carrot'].filter((kind) => kind !== state.starter);
   const kinds = [...(AREAS[areaIndex].wild || [])];
   if (areaIndex === 2) kinds.push(others[0]);
   if (areaIndex === 3) kinds.push(others[1]);
-  return kinds.filter((kind) => !owned.includes(kind));
+  return kinds;
 }
 
 export function areaLevels(state, areaIndex) {
@@ -204,10 +255,13 @@ export function rollGroup(state, areaIndex, near) {
   const area = AREAS[areaIndex];
   const [low, high] = areaLevels(state, areaIndex);
   const lv = Math.max(1, Math.round(low + (high - low) * near));
+  // まだ種を持っていない野菜には、出会いやすい
   const wild = wildKinds(state, areaIndex);
-  if (wild.length && random() < 0.3) return [{ kind: pick(wild), lv, wild: true }];
-  let count = between(area.group[0], area.group[1]);
-  if (state.battles < 2) count = 1;
+  const unknown = wild.filter((kind) => !state.known.includes(kind));
+  if (unknown.length && random() < 0.3) return [{ kind: pick(unknown), lv, wild: true }];
+  if (wild.length && random() < 0.08) return [{ kind: pick(wild), lv, wild: true }];
+  // こちらの数が少ないうちは、敵の組も小さくする
+  const count = Math.min(between(area.group[0], area.group[1]), state.party.length === 1 ? 1 : 3);
   return Array.from({ length: count }, () => ({ kind: pick(area.foes), lv }));
 }
 
@@ -235,7 +289,7 @@ export function createBattle(state, group, { boss = false, areaIndex = 1 } = {})
     const member = state.roster[rosterIndex];
     const max = memberStats(state, member);
     return {
-      id: `ally${i}`, side: 'ally', kind: member.kind, rosterIndex, name: VEGGIES[member.kind].name,
+      id: `ally${i}`, side: 'ally', kind: member.kind, rosterIndex, name: nameOf(member), gen: member.gen,
       elem: VEGGIES[member.kind].elem, lv: member.lv,
       hp: member.hp, maxHp: max.hp, mp: member.mp, maxMp: max.mp, atk: max.atk, def: max.def, spd: max.spd,
       skills: skillsOf(member), buffs: {}, guard: false,
@@ -350,9 +404,6 @@ export function act(battle, user, action) {
     } else if (skill.type === 'heal') {
       const targets = skill.target === 'all' ? alive(battle, user.side) : [action.target];
       targets.forEach((target) => events.push(restore(target, user.maxHp * 0.12 + user.atk * skill.power)));
-    } else if (skill.type === 'revive') {
-      action.target.hp = Math.round(action.target.maxHp * 0.5);
-      events.push({ type: 'revive', target: action.target });
     } else if (skill.type === 'buff') {
       alive(battle, user.side).forEach((target) => {
         target.buffs[skill.stat] = 4;   // 自分の番が来るたびに1へるので、まる3ターン効く
@@ -380,16 +431,12 @@ export function autoAction(battle, user) {
   const usable = user.skills.filter((id) => SKILLS[id].cost <= user.mp);
   const find = (test) => usable.find((id) => test(SKILLS[id]));
 
-  const fallen = battle.units.find((unit) => unit.side === 'ally' && unit.hp <= 0);
-  const revive = find((skill) => skill.type === 'revive');
-  if (fallen && revive) return { type: 'skill', skill: revive, target: fallen };
-
   const weak = friends.filter((unit) => unit.hp < unit.maxHp * 0.5).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
   if (weak.length) {
     const heal = (weak.length > 1 && find((skill) => skill.type === 'heal' && skill.target === 'all')) || find((skill) => skill.type === 'heal');
     if (heal) return { type: 'skill', skill: heal, target: weak[0] };
     const danger = weak.filter((unit) => unit.hp < unit.maxHp * 0.3);
-    if (danger.length && battle.state.dew > 0 && battle.boss) return { type: 'dew' };
+    if (danger.length && battle.state.dew > 0) return { type: 'dew' };
   }
 
   const buff = battle.boss && find((skill) => skill.type === 'buff' && !user.buffs[skill.stat]);
@@ -420,7 +467,7 @@ export function finishBattle(battle) {
     member.hp = unit.hp;
     member.mp = unit.mp;
   }
-  const report = { result: battle.result, points: 0, joined: null, lost: 0, ripe: 0 };
+  const report = { result: battle.result, points: 0, joined: null, ripe: 0, dew: 0, fallen: spoilFallen(state) };
   if (battle.result === 'win') {
     report.points = battle.units.filter((unit) => unit.side === 'foe').reduce((sum, unit) => sum + rewardOf(unit), 0);
     state.points += report.points;
@@ -431,7 +478,7 @@ export function finishBattle(battle) {
     for (const index of state.party) {
       const member = state.roster[index];
       const max = memberStats(state, member);
-      member.hp = Math.min(max.hp, Math.max(1, Math.round(member.hp + max.hp * RULES.battleRecover)));
+      member.hp = Math.min(max.hp, Math.round(member.hp + max.hp * RULES.battleRecover));
       member.mp = Math.min(max.mp, Math.round(member.mp + max.mp * RULES.battleRecover));
     }
     if (battle.joined) {
@@ -441,10 +488,7 @@ export function finishBattle(battle) {
     const area = AREAS[battle.areaIndex];
     if (battle.boss) state.cleared = Math.max(state.cleared, battle.areaIndex);
     if (area.endless) state.depth += 1;
-  } else if (battle.result === 'lose') {
-    report.lost = Math.floor(state.points * RULES.loseRate);
-    state.points -= report.lost;
-    restAll(state);
+    if (random() < RULES.dewChance) { state.dew += 1; report.dew = 1; }
   }
   return report;
 }
