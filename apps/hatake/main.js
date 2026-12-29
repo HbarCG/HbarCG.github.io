@@ -161,6 +161,9 @@ function updateHud() {
   $('area-name').textContent = area.endless ? `${area.name}　深さ${state.depth + 1}` : area.name;
   $('points').textContent = state.points;
   $('dew').textContent = state.dew;
+  const bonus = G.streakBonus(state);
+  $('streak').hidden = bonus <= 1;
+  $('streak').textContent = `連戦 ×${bonus.toFixed(1)}`;
   const ripe = state.farm.plots.filter(G.isRipe).length;
   $('ripe-badge').hidden = !ripe;
   $('ripe-badge').textContent = ripe;
@@ -420,8 +423,9 @@ const act = (action) => during(async () => {
   else if (action === 'talk') await talk();
   else if (action === 'rest') {
     await cover();
-    G.restAll(state);
+    G.goHome(state);
     save();
+    updateHud();
     sound.cue('heal');
     await uncover();
     toast('ぐっすり眠って、みんな元気になった');
@@ -444,6 +448,9 @@ async function talk() {
     '畑に使えば、次の野菜が育つ。土を肥やすほど、はじめから強い野菜がとれる。土の力は、だれが傷んでもなくならん。',
     '体力が0になった野菜は、傷んで二度と戻らん。だが、畑の肥料になる。養分がなくても、次の1体は必ず育つ。',
     '虫の主を倒すたびに、行ける場所がふえる。最初のうちは野菜に、余裕が出たら畑に。わしなら、そうする。',
+    '敵が赤く光ったら、大技をためている合図だ。弱点をつけば崩せる。主は2回つかねばならん。できなければ「まもる」。受けるダメージが大きく減る。',
+    '村に帰らず勝ち続けると、もらえる養分がふえていく。だが、傷んだ体で欲ばりすぎるなよ。引きぎわを決めるのも、強さのうちだ。',
+    '傷んだ野菜は、わざを1つ次の野菜に残せる。回復のわざを覚えたトマト、なんてのもできるぞ。',
     '属性を覚えておけ。日は水に強く、水は土に強く、土は日に強い。',
     '野良の野菜は、弱らせてからさそうと仲間になりやすい。仲間にした種類は、畑でも育てられるようになる。',
     state.cleared >= 4 ? 'クロバネを追い払ったおまえさんには、「底なしの畑」が待っておる。勝つたびに深くなる、終わりのない畑だ。' : 'わしも昔は、カラスどもに恐れられたもんだが……。丘のクロバネだけは、わしを見て笑いおる。',
@@ -460,14 +467,14 @@ async function travel() {
     choices: [
       ...list.map(({ area, index }) => ({
         label: area.name, value: index, style: index === state.cleared + 1 ? 'btn--grow' : '',
-        note: area.safe ? 'ひとやすみして、元気を取り戻せる' : `敵 Lv${G.areaLevels(state, index).join('〜')}`,
+        note: area.safe ? `ひとやすみして、元気を取り戻せる${state.streak ? '（連戦ボーナスは終わる）' : ''}` : `敵 Lv${G.areaLevels(state, index).join('〜')}`,
       })),
       { label: 'やめる', value: -1 },
     ],
   });
   if (picked < 0) return;
   await cover();
-  if (AREAS[picked].safe) G.restAll(state);
+  if (AREAS[picked].safe) G.goHome(state);
   enterArea(picked);
   save();
   await uncover();
@@ -548,7 +555,7 @@ async function fight(group, { boss = false }) {
   resize();
   $('hud').hidden = false;
   $('tags').hidden = false;
-  if (report.result === 'lose') enterArea(0);
+  if (report.result === 'lose') { G.goHome(state); enterArea(0); }
   else {
     const { x, z, heading } = player;
     placePlayer(x, z);

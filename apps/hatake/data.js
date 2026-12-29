@@ -45,6 +45,10 @@ export const SKILLS = {
   grated: { name: 'おろし雪', type: 'attack', target: 'all', power: 1.15, cost: 9, elem: 'water', desc: '水の力で全体を攻撃' },
   soothe: { name: 'ほっこり煮込み', type: 'heal', target: 'all', power: 1.1, cost: 11, desc: '味方全体を回復' },
 
+  // 敵の大技。1度「ためて」から放つ。弱点をつけば崩せて、まもれば大きく減らせる
+  smash: { name: '渾身の一撃', type: 'attack', target: 'one', power: 2.5, cost: 0, elem: null, heavy: true },
+  ravage: { name: '大暴れ', type: 'attack', target: 'all', power: 1.7, cost: 0, elem: null, heavy: true },
+
   // 敵のわざ（敵は水気を使わないので cost は 0）
   bite: { name: 'かじりつく', type: 'attack', target: 'one', power: 1.4, cost: 0, elem: 'soil' },
   slime: { name: 'ぬめりの波', type: 'attack', target: 'all', power: 0.75, cost: 0, elem: 'water' },
@@ -174,5 +178,14 @@ export const RULES = {
   realMinutesPerTick: 20,    // 遊んでいない間も、この分数ごとに戦闘1回分だけ畑が育つ
   realTickMax: 12,           // 1回の留守で育つ上限
   battleRecover: 0.2,        // 戦闘に勝ったあとに戻る体力・水気の割合
+  foePower: 1.15,            // 敵の攻撃の強さ（全体にかかる倍率）
+  foeHp: 1.2,                // 敵の体力（全体にかかる倍率）
+  soilCost: 60,              // 土を肥やす最初の値段と、1段ごとの値上がり
+  soilCostUp: 1.65,
+  chargeRate: 0.22,          // 敵が大技をためはじめる見込み（主は chargeRateBoss）
+  chargeRateBoss: 0.42,
+  guardHeavy: 0.3,           // まもっているとき、大技のダメージがこの割合になる
+  streakStep: 0.1,           // 村に帰らず勝ち続けると、1勝ごとに養分がこの割合ずつふえる
+  streakMax: 10,             // 連戦ボーナスが上がりきる勝ち数
   dewChance: 0.2,            // 勝ったときに朝露を拾う見込み
 };
