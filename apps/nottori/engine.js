@@ -112,8 +112,8 @@ const Nottori = (() => {
     e.linked.forEach((n) => { g.cells[n].v++; });
     e.taken.forEach((n) => { g.cells[n].owner = g.turn; });
     Object.assign(g.cells[i], { owner: g.turn, v: e.v });
-    p.hand.splice(h, 1);
-    if (p.deck.length) p.hand.push(p.deck.shift());
+    // 使った札と同じ場所に新しい札を入れる（残りの札の位置を動かさない）
+    p.hand.splice(h, 1, ...p.deck.splice(0, 1));
     g.last = i;
     g.turn = (g.turn + 1) % g.players.length;
     return e;
