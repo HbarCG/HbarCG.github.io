@@ -57,6 +57,7 @@ let game = null;       // { state, thumb(kind, stage), changed() }
 let closed = null;
 let sowing = null;     // 種を選んでいる区画の番号
 let fertilizer = null; // 種まきに使う、傷んだ野菜
+let gift = null;       // 傷んだ野菜から受けつぐわざ
 
 export function setupSheet(host) { game = host; }
 
@@ -127,6 +128,7 @@ function memberCard(index) {
       el('div', { class: 'stats' }, stat('体力', 'hp'), stat('攻撃', 'atk'), stat('守り', 'def'), stat('素早さ', 'spd')),
       bar(member.hp, now.hp)),
     el('p', { class: 'skills' },
+      member.gift && `受けつぎ「${SKILLS[member.gift].name}」 ／ `,
       `わざ：${G.skillsOf(member).map((id) => SKILLS[id].name).join('・')}`,
       upcoming && ` ／ Lv${upcoming[0]}で「${SKILLS[upcoming[1]].name}」`,
       nextStage && ` ／ Lv${nextStage.from}で${nextStage.name}に育つ`),
@@ -188,7 +190,7 @@ function farmPage() {
       }, 'ひらく', el('br'), `養分 ${cost}`);
     }
     const plot = farm.plots[i];
-    if (!plot) return el('button', { type: 'button', class: 'plot', onclick: () => { cue('tap'); sowing = i; [fertilizer = null] = state.spoiled; render('farm'); } }, '＋', el('br'), '種をまく');
+    if (!plot) return el('button', { type: 'button', class: 'plot', onclick: () => { cue('tap'); sowing = i; choose(state.spoiled[0] || null); render('farm'); } }, '＋', el('br'), '種をまく');
     const { name } = VEGGIES[plot.kind];
     const ready = G.isRipe(plot);
     const left = plot.need - plot.grow;
@@ -212,29 +214,38 @@ function farmPage() {
         onclick: () => { if (G.improveSoil(state)) { cue('plant'); toast(`土の力が${farm.soil}になった`); render('farm'); } },
       }, `養分 ${G.soilCost(state)} で土を肥やす`))),
     el('h2', {}, `傷んだ野菜（${state.spoiled.length}）`),
-    el('p', { class: 'note' }, '肥料にすると、養分なしで種をまけます。育つのも早く、力の一部を次の野菜が受けつぎます。'),
+    el('p', { class: 'note' }, '肥料にすると、養分なしで種をまけます。育つのも早く、レベルの一部と、選んだわざ1つを次の野菜が受けつぎます。'),
     ...state.spoiled.map((one) => el('div', { class: 'crop spoiled' }, dot(one.kind),
       el('span', {}, `${G.nameOf(one)} Lv${one.lv}`),
       el('button', { type: 'button', class: 'btn', onclick: () => { toast(`養分 +${G.compost(state, one)}`); cue('plant'); render('farm'); } }, `養分 ${G.compostValue(one)} にもどす`))),
   ].filter(Boolean);
 }
 
+function choose(one) {
+  fertilizer = one;
+  gift = one ? G.giftsOf(one).slice(-1)[0] : null;
+}
+
 function seedPage() {
   const { state } = game;
   const cost = G.seedCost(state, fertilizer);
   const feed = (one, label, note) => el('button', {
-    type: 'button', class: 'crop', 'aria-pressed': String(fertilizer === one), onclick: () => { cue('tap'); fertilizer = one; render('farm'); },
+    type: 'button', class: 'crop', 'aria-pressed': String(fertilizer === one), onclick: () => { cue('tap'); choose(one); render('farm'); },
   }, one ? dot(one.kind) : el('i', { class: 'dot none' }), el('span', {}, label, el('small', {}, note)), el('b', {}, fertilizer === one ? '✓' : ''));
   return [
     el('button', { type: 'button', class: 'btn btn--full', style: { marginBottom: '12px' }, onclick: () => { sowing = null; render('farm'); } }, '← 畑にもどる'),
     el('h2', {}, '1. 肥料を選ぶ'),
     ...state.spoiled.map((one) => feed(one, `傷んだ${G.nameOf(one)} Lv${one.lv}`, `養分なし・${RULES.growBattlesFed}勝で育つ・Lv${G.birthLevel(state, one)}の野菜がとれる`)),
     feed(null, `養分だけ（${G.seedCost(state)}）`, `${RULES.growBattles}勝で育つ・Lv${G.birthLevel(state)}の野菜がとれる`),
-    el('h2', {}, '2. まく種を選ぶ'),
+    fertilizer && el('h2', {}, '2. 受けつぐわざを選ぶ'),
+    fertilizer && el('div', { class: 'gifts' }, ...G.giftsOf(fertilizer).map((id) => el('button', {
+      type: 'button', class: 'btn', 'aria-pressed': String(gift === id), onclick: () => { cue('tap'); gift = id; render('farm'); },
+    }, SKILLS[id].name, el('small', {}, `水気${SKILLS[id].cost}・${SKILLS[id].desc}`)))),
+    el('h2', {}, `${fertilizer ? 3 : 2}. まく種を選ぶ`),
     state.points < cost && el('p', { class: 'loss' }, `養分が足りません（あと${cost - state.points}）。戦いに勝つとたまります。`),
     ...state.known.map((kind) => el('button', {
       type: 'button', class: 'crop', disabled: state.points < cost,
-      onclick: () => { if (G.sow(state, sowing, kind, fertilizer)) { cue('plant'); sowing = null; toast(`${VEGGIES[kind].name}の種をまいた`); render('farm'); } },
+      onclick: () => { if (G.sow(state, sowing, kind, fertilizer, gift)) { cue('plant'); sowing = null; toast(`${VEGGIES[kind].name}の種をまいた`); render('farm'); } },
     }, dot(kind), el('span', {}, VEGGIES[kind].name, el('small', {}, VEGGIES[kind].line)), elemMark(VEGGIES[kind].elem))),
     el('p', { class: 'note' }, '野良の野菜を仲間にすると、まける種の種類がふえます。'),
   ].filter(Boolean);

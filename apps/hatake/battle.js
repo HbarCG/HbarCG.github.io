@@ -77,7 +77,11 @@ export class BattleView {
         tween.done();
       }
     }
-    for (const { model, down } of this.models.values()) if (!down) animate(model, this.time);
+    for (const [unit, { model, down }] of this.models) {
+      if (down) continue;
+      animate(model, this.time);
+      if (unit.charge) flash(model, 0.4 + Math.sin(this.time * 9) * 0.25, '#ff3a10');   // 大技をためている敵は赤く光る
+    }
     this.particles.update(step);
     this.rings.update(step);
 
@@ -144,10 +148,11 @@ export class BattleView {
       const picking = Boolean(this.targets) && this.targets.list.includes(unit);
       tag.classList.toggle('pick', picking);
       tag.tabIndex = picking ? 0 : -1;
+      if (unit.charge) tag.append(el('span', { class: 'note charge' }, unit.charge.skill === 'ravage' ? '⚠ 大技 → 全員' : `⚠ 大技 → ${unit.charge.target.name}`));
       if (picking && this.targets.recruit) tag.append(el('span', { class: 'note' }, `仲間になる見込み ${Math.round(G.recruitChance(unit) * 100)}％`));
       else if (picking && skill && skill.elem) {
         const match = G.affinity(skill.elem, unit);
-        if (match > 1) tag.append(el('span', { class: 'note' }, '弱点！'));
+        if (match > 1) tag.append(el('span', { class: 'note' }, !unit.charge ? '弱点！' : unit.charge.hits > 1 ? `弱点！ あと${unit.charge.hits}回で崩せる` : '弱点！ 大技を崩せる'));
         if (match < 1) tag.append(el('span', { class: 'note bad' }, '効きにくい'));
       }
     }
@@ -248,12 +253,14 @@ export class BattleView {
     }
     for (;;) {
       if (this.auto) return G.autoAction(this.battle, unit);
-      this.message(`${unit.name}はどうする？`);
+      const aimed = foes().some((foe) => foe.charge && (foe.charge.skill === 'ravage' || foe.charge.target === unit));
+      this.message(aimed ? `${unit.name}が大技にねらわれている！` : `${unit.name}はどうする？`);
       const wild = foes().filter((foe) => foe.wild);
       const picked = await this.menu([
         { label: 'こうげき', value: 'attack', style: 'main' },
         { label: 'わざ', value: 'skill', note: `水気 ${unit.mp}/${unit.maxMp}` },
-        wild.length ? { label: 'さそう', value: 'recruit', style: 'join', note: '弱らせてから' } : { label: 'まもる', value: 'guard', note: '水気が少し戻る' },
+        { label: 'まもる', value: 'guard', style: aimed ? 'warn' : '', note: aimed ? '大技を大きく減らす' : '水気が少し戻る' },
+        ...(wild.length ? [{ label: 'さそう', value: 'recruit', style: 'join wide', note: '弱らせてから' }] : []),
         { label: '朝露', value: 'dew', note: `のこり ${this.state.dew}`, disabled: this.state.dew <= 0 },
         { label: 'おまかせ', value: 'auto', note: '危なくなるまで' },
         { label: 'にげる', value: 'flee', disabled: this.boss },
@@ -358,6 +365,17 @@ export class BattleView {
         }
         await this.wait(0.2);
       }
+    } else if (action.type === 'charge') {
+      this.message(`${name}は大技をためている！`);
+      cue('encounter');
+      this.rings.add(new THREE.Vector3(home.x, 0.06, home.z), '#ff3a10', { size: 2.4, life: 0.8 });
+      this.refresh();
+      for (let i = 0; i < 2; i += 1) this.particles.emit({ at: this.chestOf(user), colors: ['#ff3a10', '#ffb02e'], count: 16, speed: 2.8, up: 0.3, gravity: 0, size: 0.18, life: 0.45, converge: true });
+      await this.wait(0.7);
+    } else if (action.type === 'hold') this.message(`${name}はまだためている…`);
+    else if (action.type === 'stagger') {
+      this.message(`${name}は体勢を立て直している`);
+      await this.tween(0.5, (t) => { model.rotation.z = Math.sin(t * Math.PI * 4) * 0.18 * (1 - t); });
     } else if (action.type === 'guard') this.message(`${name}は身をまもっている`);
     else if (action.type === 'dew') this.message(`${name}は朝露をふりまいた`);
     else if (action.type === 'flee') this.message(events[0].ok ? 'うまく逃げきった！' : '逃げられない！');
@@ -400,7 +418,10 @@ export class BattleView {
     this.shake = strong ? 0.4 : 0.14;
     cue(strong ? 'strong' : 'hit');
     this.number(target, damage, match > 1 || critical ? 'good' : match < 1 ? 'bad' : '');
-    if (critical) this.message('会心の一撃！');
+    if (hit.broken) {
+      this.message('弱点をついて、大技を崩した！');
+      this.rings.add(new THREE.Vector3(home.x, 0.06, home.z), '#ffe27a', { size: 3.4, life: 0.6 });
+    } else if (critical) this.message('会心の一撃！');
     else if (match > 1) this.message('弱点をついた！');
     else if (match < 1) this.message('あまり効いていない…');
     const away = target.side === 'ally' ? 1 : -1;
@@ -503,6 +524,7 @@ export class BattleView {
 // 勝ったあとの窓。ここで「野菜に使う」か「畑に使う」かを選べる
 export function resultDialog(state, report) {
   const lines = [el('p', { class: 'gain' }, `養分 +${report.points}`), el('p', {}, `手持ちの養分：${state.points}`)];
+  lines.push(el('p', { class: 'note' }, `${report.bonus > 1 ? `連戦ボーナス ×${report.bonus.toFixed(1)}。` : ''}このまま村に帰らず勝つと、次の養分は ×${G.streakBonus(state).toFixed(1)}`));
   if (report.joined) lines.push(el('p', {}, `${VEGGIES[report.joined.kind].name}（Lv${report.joined.lv}）が仲間に加わった！`));
   if (report.dew) lines.push(el('p', {}, '朝露を1つ拾った'));
   if (report.fallen.length) lines.push(el('p', { class: 'loss' }, `${report.fallen.map(G.nameOf).join('・')}は傷んで、もう戦えない。畑の肥料になる`));
