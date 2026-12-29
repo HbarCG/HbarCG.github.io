@@ -8,7 +8,7 @@ export const ELEMENTS = {
 };
 
 // わざ。
-//   type … attack（攻撃） / heal（回復） / buff（強化） / revive（復活）
+//   type … attack（攻撃） / heal（回復） / buff（強化）
 //   target … one（1体） / all（全体） / random（ランダムに hits 回） / self（自分）
 export const SKILLS = {
   attack: { name: 'こうげき', type: 'attack', target: 'one', power: 1, cost: 0, elem: null },
@@ -31,7 +31,7 @@ export const SKILLS = {
   care: { name: '森の手当て', type: 'heal', target: 'one', power: 1.9, cost: 5, desc: '味方1体を回復' },
   canopy: { name: '木もれ日', type: 'heal', target: 'all', power: 1.35, cost: 11, desc: '味方全体を回復' },
   forestFist: { name: 'こぶしの森', type: 'attack', target: 'one', power: 1.9, cost: 7, elem: 'soil', desc: '土の力で1体を攻撃' },
-  sprout: { name: '芽吹き', type: 'revive', target: 'one', cost: 16, desc: 'しおれた味方を1体よみがえらせる' },
+  sprout: { name: '森の息吹', type: 'heal', target: 'all', power: 2.4, cost: 18, desc: '味方全体を大きく回復' },
 
   kernels: { name: 'つぶ連射', type: 'attack', target: 'random', hits: 4, power: 0.5, cost: 5, elem: 'sun', desc: 'ランダムに4回攻撃' },
   popcorn: { name: 'はじける黄金', type: 'attack', target: 'all', power: 1.3, cost: 10, elem: 'sun', desc: '日の力で全体を攻撃' },
@@ -60,37 +60,37 @@ export const SKILLS = {
 // 野菜。base はレベル1の強さ。skills は「覚えるレベル: わざ」
 export const VEGGIES = {
   tomato: {
-    name: 'トマト', elem: 'sun', base: { hp: 44, mp: 18, atk: 15, def: 10, spd: 11 },
+    name: 'トマト', color: '#f0502e', elem: 'sun', base: { hp: 44, mp: 18, atk: 15, def: 10, spd: 11 },
     skills: { 1: 'sunPunch', 5: 'splash', 10: 'redSpirit', 16: 'sunDrop' },
     line: '攻めが得意。日の力で水の敵を焼く',
   },
   eggplant: {
-    name: 'ナス', elem: 'water', base: { hp: 42, mp: 20, atk: 14, def: 10, spd: 14 },
+    name: 'ナス', color: '#7a4fc0', elem: 'water', base: { hp: 42, mp: 20, atk: 14, def: 10, spd: 14 },
     skills: { 1: 'dewBlade', 5: 'gloss', 10: 'rain', 16: 'flash' },
     line: 'すばやい。水の力で土の敵を流す',
   },
   carrot: {
-    name: 'ニンジン', elem: 'soil', base: { hp: 48, mp: 17, atk: 14, def: 12, spd: 9 },
+    name: 'ニンジン', color: '#ff8a2c', elem: 'soil', base: { hp: 48, mp: 17, atk: 14, def: 12, spd: 9 },
     skills: { 1: 'rootJab', 5: 'soilWall', 10: 'quake', 16: 'deepRoot' },
     line: '打たれ強い。土の力で日の敵をさえぎる',
   },
   daikon: {
-    name: 'ダイコン', elem: 'water', base: { hp: 50, mp: 19, atk: 13, def: 11, spd: 9 },
+    name: 'ダイコン', color: '#cfe3a4', elem: 'water', base: { hp: 50, mp: 19, atk: 13, def: 11, spd: 9 },
     skills: { 1: 'crisp', 8: 'grated', 13: 'soothe', 18: 'flash' },
     line: '体力があり、あとで回復も覚える',
   },
   broccoli: {
-    name: 'ブロッコリー', elem: 'soil', base: { hp: 45, mp: 26, atk: 11, def: 11, spd: 10 },
+    name: 'ブロッコリー', color: '#5cb84c', elem: 'soil', base: { hp: 45, mp: 26, atk: 11, def: 11, spd: 10 },
     skills: { 1: 'care', 6: 'forestFist', 9: 'canopy', 15: 'sprout' },
     line: '仲間の手当てが得意な森の医者',
   },
   pumpkin: {
-    name: 'カボチャ', elem: 'soil', base: { hp: 60, mp: 15, atk: 13, def: 15, spd: 6 },
+    name: 'カボチャ', color: '#f09028', elem: 'soil', base: { hp: 60, mp: 15, atk: 13, def: 15, spd: 6 },
     skills: { 1: 'slam', 8: 'shell', 13: 'lantern', 18: 'deepRoot' },
     line: 'とにかくかたい。足はおそい',
   },
   corn: {
-    name: 'トウモロコシ', elem: 'sun', base: { hp: 43, mp: 22, atk: 15, def: 9, spd: 13 },
+    name: 'トウモロコシ', color: '#ffd84a', elem: 'sun', base: { hp: 43, mp: 22, atk: 15, def: 9, spd: 13 },
     skills: { 1: 'kernels', 8: 'popcorn', 13: 'redSpirit', 18: 'goldRain' },
     line: 'つぶの連射で手数をかせぐ',
   },
@@ -160,24 +160,19 @@ export const AREAS = [
   },
 ];
 
-// 畑にまける種。battles は実るまでの戦闘回数
-export const CROPS = {
-  bean: { name: '養分豆', color: '#f2d34a', battles: 4, desc: '実ると養分がふえて戻ってくる' },
-  hp: { name: 'いのちの実', color: '#ff6f8a', battles: 7, desc: '全員の体力がずっと上がる', boon: 'hp' },
-  atk: { name: 'ちからの実', color: '#ff8a3c', battles: 7, desc: '全員の攻撃がずっと上がる', boon: 'atk' },
-  def: { name: 'まもりの実', color: '#5aa8ff', battles: 7, desc: '全員の守りがずっと上がる', boon: 'def' },
-  dew: { name: '朝露草', color: '#9fe8e0', battles: 5, desc: '朝露（回復の道具）が2つとれる' },
-};
-
 export const RULES = {
-  maxLevel: 60,
+  maxLevel: 99,
   maxPlots: 9,
   startPlots: 2,
-  maxSoil: 12,
+  maxSoil: 20,
   partySize: 3,
   growth: 0.14,              // レベルが1上がるごとの強さの伸び
+  growBattles: 5,            // 種が育ちきるまでの戦闘回数
+  growBattlesFed: 3,         // 傷んだ野菜を肥料にしたときの戦闘回数
+  soilLevel: 1.8,            // 土の力が1上がるごとに、とれる野菜のレベルがどれだけ上がるか
+  inherit: 0.4,              // 肥料にした野菜のレベルを、次の野菜がどれだけ受けつぐか
   realMinutesPerTick: 20,    // 遊んでいない間も、この分数ごとに戦闘1回分だけ畑が育つ
   realTickMax: 12,           // 1回の留守で育つ上限
-  loseRate: 0.2,             // 全滅したときに落とす、手持ちの養分の割合
-  battleRecover: 0.12,       // 戦闘に勝ったあとに戻る体力・水気の割合
+  battleRecover: 0.2,        // 戦闘に勝ったあとに戻る体力・水気の割合
+  dewChance: 0.2,            // 勝ったときに朝露を拾う見込み
 };

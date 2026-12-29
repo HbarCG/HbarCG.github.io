@@ -28,6 +28,7 @@ export class BattleView {
     this.time = 0;
     this.shake = 0;
     this.auto = false;
+    this.warned = new Set();   // 「危ない」と知らせた味方
     this.targets = null;
     this.eye = new THREE.Vector3(6, 3, 14);
     this.look = new THREE.Vector3(0, 1, 0);
@@ -47,7 +48,6 @@ export class BattleView {
         model.rotation.y = facing;
         this.scene.add(model);
         this.models.set(unit, { model, home, facing, down: false });
-        if (unit.hp <= 0) this.lieDown(unit);
       });
     }
     this.buildPanel();
@@ -236,6 +236,16 @@ export class BattleView {
   // 味方の行動を人に選んでもらう
   async command(unit) {
     const foes = () => G.alive(this.battle, 'foe');
+    // 傷んだら戻らないので、おまかせの途中でも、弱った味方がいれば一度止めて知らせる
+    const danger = G.alive(this.battle, 'ally').find((one) => one.hp < one.maxHp * 0.3 && !this.warned.has(one));
+    if (danger) {
+      this.warned.add(danger);
+      if (this.auto) {
+        this.setAuto(false);
+        this.message(`${danger.name}が危ない！ おまかせを止めた`);
+        await this.wait(1.2);
+      }
+    }
     for (;;) {
       if (this.auto) return G.autoAction(this.battle, unit);
       this.message(`${unit.name}はどうする？`);
@@ -245,7 +255,7 @@ export class BattleView {
         { label: 'わざ', value: 'skill', note: `水気 ${unit.mp}/${unit.maxMp}` },
         wild.length ? { label: 'さそう', value: 'recruit', style: 'join', note: '弱らせてから' } : { label: 'まもる', value: 'guard', note: '水気が少し戻る' },
         { label: '朝露', value: 'dew', note: `のこり ${this.state.dew}`, disabled: this.state.dew <= 0 },
-        { label: 'おまかせ', value: 'auto', note: '最後まで' },
+        { label: 'おまかせ', value: 'auto', note: '危なくなるまで' },
         { label: 'にげる', value: 'flee', disabled: this.boss },
       ]);
       if (picked === 'attack') {
@@ -278,8 +288,7 @@ export class BattleView {
       const target = await this.pickTarget(G.alive(this.battle, 'foe'), { skill, text: 'どれに使う？' });
       return target && { type: 'skill', skill: id, target };
     }
-    const allies = this.battle.units.filter((one) => one.side === 'ally' && (skill.type === 'revive' ? one.hp <= 0 : one.hp > 0));
-    if (!allies.length) { this.message('しおれた仲間はいない'); await this.wait(0.8); return null; }
+    const allies = this.battle.units.filter((one) => one.side === 'ally' && one.hp > 0);
     const target = await this.pickTarget(allies, { skill, text: 'だれに使う？', always: true });
     return target && { type: 'skill', skill: id, target };
   }
@@ -299,6 +308,7 @@ export class BattleView {
     entry.down = true;
     entry.model.rotation.z = Math.PI / 2;
     entry.model.position.y = 0.45;
+    for (const material of Object.values(entry.model.userData.skin)) material.color.set('#8a7048');   // 傷んだ色
   }
 
   async show(user, action, events) {
@@ -353,14 +363,8 @@ export class BattleView {
     else if (action.type === 'flee') this.message(events[0].ok ? 'うまく逃げきった！' : '逃げられない！');
 
     for (const event of events) {
-      if (event.type === 'heal' || event.type === 'revive') {
-        const target = this.models.get(event.target);
-        if (event.type === 'revive') {
-          target.down = false;
-          target.model.rotation.z = 0;
-          target.model.position.copy(target.home);
-          this.number(event.target, 'よみがえった！', 'heal text');
-        } else this.number(event.target, event.amount, 'heal');
+      if (event.type === 'heal') {
+        this.number(event.target, event.amount, 'heal');
         this.particles.emit({ at: this.chestOf(event.target), ...ELEMENT_LOOK.heal, count: 22, speed: 1.1, life: 1, spread: 0.7 });
         cue('heal');
       } else if (event.type === 'buff') {
@@ -412,7 +416,7 @@ export class BattleView {
     const { model } = this.models.get(unit);
     const name = unit.label || unit.name;
     if (unit.side === 'ally') {
-      this.message(`${name}はしおれてしまった…`);
+      this.message(`${name}は傷んでしまった…`);
       await this.tween(0.4, (t) => { model.rotation.z = (ease(t) * Math.PI) / 2; model.position.y = ease(t) * 0.45; });
       this.lieDown(unit);
       return;
@@ -484,7 +488,7 @@ export class BattleView {
         model.rotation.y = facing + ease(Math.min(1, t * 2)) * (Math.PI - facing);
         model.position.y = Math.abs(Math.sin(t * Math.PI * 4 + i)) * 0.4 * (1 - t);
       }));
-    } else if (report.result === 'lose') { cue('lose'); this.message('みんな、しおれてしまった…'); await this.wait(1.6); }
+    } else if (report.result === 'lose') { cue('lose'); this.message('みんな、傷んでしまった…'); await this.wait(1.6); }
     return report;
   }
 
@@ -500,12 +504,14 @@ export class BattleView {
 export function resultDialog(state, report) {
   const lines = [el('p', { class: 'gain' }, `養分 +${report.points}`), el('p', {}, `手持ちの養分：${state.points}`)];
   if (report.joined) lines.push(el('p', {}, `${VEGGIES[report.joined.kind].name}（Lv${report.joined.lv}）が仲間に加わった！`));
-  if (report.ripe) lines.push(el('p', {}, `畑で${report.ripe}つの区画が実った！`));
+  if (report.dew) lines.push(el('p', {}, '朝露を1つ拾った'));
+  if (report.fallen.length) lines.push(el('p', { class: 'loss' }, `${report.fallen.map(G.nameOf).join('・')}は傷んで、もう戦えない。畑の肥料になる`));
+  if (report.ripe) lines.push(el('p', {}, `畑で${report.ripe}体の野菜が育ちきった！`));
   return ask({
     title: '勝利！', body: lines, two: true,
     choices: [
       { label: '野菜に使う', note: 'すぐ強くなる', value: 'team', style: 'btn--grow' },
-      { label: '畑に使う', note: 'ゆっくり、ずっと強くなる', value: 'farm', style: 'btn--farm' },
+      { label: '畑に使う', note: '次の野菜を育てる', value: 'farm', style: 'btn--farm' },
       { label: 'ためておいて進む', value: null },
     ],
   });

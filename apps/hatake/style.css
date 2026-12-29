@@ -116,9 +116,6 @@ button:disabled { cursor: default; opacity: .45; }
 .soil-box { padding: 12px; border-radius: 16px; background: #f1e2c4; }
 .soil-box .row { margin-top: 10px; }
 .soil-box .row .btn { flex: 1; }
-.boons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
-.boons div { padding: 6px 2px; border-radius: 12px; background: #fff; border: 1px solid var(--line); font-size: 12px; }
-.boons b { display: block; font-size: 18px; color: var(--green-dark); }
 .plots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .plot { position: relative; min-height: 88px; padding: 8px 4px; border: 0; border-radius: 14px; background: linear-gradient(#8a5a36, #6a4226); color: #fff; font-size: 13px; font-weight: 700; line-height: 1.35; }
 .plot.locked { background: #ddd0b4; color: var(--muted); }
@@ -129,6 +126,10 @@ button:disabled { cursor: default; opacity: .45; }
 .crop .dot { width: 26px; height: 26px; border-radius: 50%; }
 .crop span small { display: block; font-size: 12px; color: var(--muted); }
 .crop b { color: var(--soil); }
+.crop[aria-pressed="true"] { border: 2px solid var(--green); background: #f1fae8; }
+.crop .dot.none { border: 2px dashed #b8a27a; }
+.crop.spoiled .dot { filter: grayscale(.6) brightness(.75); }
+.loss { color: #b8322a; font-weight: 700; font-size: 14px; }
 
 /* 会話・結果 */
 #dialog { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 14px 14px calc(22px + env(safe-area-inset-bottom)); background: rgba(30, 20, 10, .28); }
