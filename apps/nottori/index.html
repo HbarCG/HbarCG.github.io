@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>のっとり鉄道（試作版） | HbarCG</title>
+  <meta name="claude:search" content="スマホ1台を順番に回して2〜4人で遊ぶ、六角形の盤面の陣取りゲーム。数字の駅を建て、となりの小さい駅を乗っ取り、合計点を競う。CPU戦もできる。黄色い地に色つきの路線図のような見た目。">
+  <meta name="description" content="スマホ1台を回して2〜4人で遊ぶ、駅の陣取り対戦ゲーム。大きい数字の駅で、となりの駅を乗っ取る。CPU戦もできる。">
+  <link rel="canonical" href="https://hbarcg.github.io/apps/nottori/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HbarCG">
+  <meta property="og:title" content="のっとり鉄道（試作版）">
+  <meta property="og:description" content="スマホ1台を回して2〜4人で遊ぶ、駅の陣取り対戦ゲーム。">
+  <meta property="og:url" content="https://hbarcg.github.io/apps/nottori/">
+  <meta property="og:image" content="https://hbarcg.github.io/brand/og-image.png">
+  <meta property="og:locale" content="ja_JP">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c3945604e04946f68c8212fdc5cfbfeb"}'></script>
+</head>
+<body>
+  <!-- はじめの画面 -->
+  <main id="setup">
+    <svg class="scene" viewBox="0 0 400 215" role="img" aria-label="町の中を走る赤い電車">
+      <circle cx="322" cy="52" r="30" fill="#fff"/>
+      <path d="M0 150 Q70 72 142 134 Q205 82 270 132 Q335 92 400 140 V215 H0Z" fill="#f2b705"/>
+      <path d="M18 160v-46h30v46zM54 160v-68h26v68zM86 160v-34h34v34zM290 160v-58h28v58zM324 160v-38h38v38z" fill="#dc9a00"/>
+      <path d="M24 122h7v7h-7zM36 122h7v7h-7zM60 100h5v8h-5zM69 100h5v8h-5zM60 116h5v8h-5zM69 116h5v8h-5zM296 110h6v8h-6zM307 110h6v8h-6z" fill="#ffe27a"/>
+      <path d="M0 88H400M0 96H400" stroke="#1b1a17" stroke-width="1.4"/>
+      <path d="M208 96l-14 11 14 11" fill="none" stroke="#1b1a17" stroke-width="3"/>
+      <path d="M-20 118H238Q268 118 280 146L288 170Q290 184 276 184H-20Z" fill="#d7263d"/>
+      <path d="M-20 164H286L288 170Q290 184 276 184H-20Z" fill="#a5182c"/>
+      <path d="M-20 158H284" stroke="#fff" stroke-width="5"/>
+      <path d="M-20 121H238" stroke="#f0606f" stroke-width="3"/>
+      <path d="M8 130h34v21H8zM88 130h34v21H88zM128 130h34v21h-34zM208 130h18v21h-18zM234 130h10q12 2 20 21h-30z" fill="#dff1f7"/>
+      <path d="M8 151l14-21h10l-14 21zM88 151l14-21h10l-14 21zM128 151l14-21h10l-14 21z" fill="#fff"/>
+      <path d="M50 129h30v54H50zM170 129h30v54h-30z" fill="none" stroke="#a5182c" stroke-width="2"/>
+      <path d="M56 134h18v18H56zM176 134h18v18h-18z" fill="#dff1f7"/>
+      <circle cx="277" cy="164" r="4" fill="#fff3b0"/>
+      <g fill="#1b1a17"><path d="M0 184h274v5H0z"/><circle cx="24" cy="191" r="8"/><circle cx="52" cy="191" r="8"/><circle cx="104" cy="191" r="8"/><circle cx="132" cy="191" r="8"/><circle cx="220" cy="191" r="8"/><circle cx="248" cy="191" r="8"/><path d="M0 199h400v5H0z"/></g>
+      <path d="M8 208H400" stroke="#1b1a17" stroke-width="6" stroke-dasharray="14 12"/>
+    </svg>
+    <div class="sheet">
+      <h1>のっとり鉄道</h1>
+      <p>スマホ1台を順番に回す、2〜4人の陣取り対戦。大きい駅を建てて、となりの駅を乗っ取ろう。</p>
+      <button id="resume" class="main" hidden>つづきから</button>
+      <fieldset><legend>人数</legend><div class="seg" id="count"></div></fieldset>
+      <div id="seats"></div>
+      <fieldset><legend>長さ</legend><div class="seg" id="size"></div></fieldset>
+      <button id="start" class="main">出発進行</button>
+      <button id="help1" class="plain">遊び方を見る</button>
+      <p class="home"><a href="https://hbarcg.github.io/apps/">HbarCGのほかのアプリ</a></p>
+    </div>
+  </main>
+
+  <!-- 対戦画面 -->
+  <main id="play" hidden>
+    <div id="scores"></div>
+    <div id="field"><svg id="board" role="group" aria-label="盤面"></svg></div>
+    <div id="panel">
+      <p id="msg" aria-live="polite"></p>
+      <div id="hand"></div>
+      <div class="tools">
+        <button id="undo" class="plain">1手戻す</button>
+        <button id="help2" class="plain">遊び方</button>
+        <button id="quit" class="plain">メニュー</button>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="help" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">遊び方</h2>
+    <svg viewBox="0 0 320 96" role="img" aria-label="赤の12が、となりの青の7を乗っ取る例">
+      <path d="M40 46H92" stroke="#d7263d" stroke-width="9"/>
+      <circle cx="36" cy="46" r="22" fill="#d7263d"/><circle cx="92" cy="46" r="22" fill="#1668c4"/>
+      <path d="M134 46h38m-11-10l12 10-12 10" fill="none" stroke="#1b1a17" stroke-width="4"/>
+      <path d="M212 46H268" stroke="#d7263d" stroke-width="9"/>
+      <circle cx="212" cy="46" r="22" fill="#d7263d"/><circle cx="268" cy="46" r="22" fill="#d7263d"/>
+      <g fill="#fff" font-size="20" font-weight="800" text-anchor="middle"><text x="36" y="53">12</text><text x="92" y="53">7</text><text x="212" y="53">12</text><text x="268" y="53">7</text></g>
+      <text x="64" y="90" font-size="13" text-anchor="middle">青7のとなりに赤12</text><text x="240" y="90" font-size="13" text-anchor="middle">青7が赤のものに</text>
+    </svg>
+    <ul>
+      <li>手札から1枚選び、空きマスをタップ。<b>結果の予告が出るので、もう一度タップで決定。</b></li>
+      <li>となりの相手の駅が<b>自分の数字より小さければ、乗っ取り</b>。同じ数字は取れない。</li>
+      <li>となりの自分の駅は<b>数字が1ふえる</b>。固めるほど取られにくい。</li>
+      <li><b>「×2」のマス（都心）は点が2倍</b>。山には建てられない。</li>
+      <li>全部埋まったとき、数字の合計が大きい人の勝ち。</li>
+      <li>配られる数字は全員同じで、順番だけ違う。後の人ほど有利なので、先に打つ人は少し点を持って始まる。</li>
+    </ul>
+    <button id="closeHelp" class="main">わかった</button>
+  </dialog>
+  <script src="engine.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
