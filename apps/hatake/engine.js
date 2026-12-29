@@ -225,8 +225,8 @@ export function rebirth(state) {
   let fertilizer = null;
   if (!state.farm.plots.some(Boolean)) {
     fertilizer = [...state.spoiled].sort((a, b) => b.lv - a.lv)[0] || null;
-    if (fertilizer) sow(state, 0, fertilizer.kind, fertilizer);
-    else state.farm.plots[0] = { kind: state.starter, lv: birthLevel(state), grow: 0, need: RULES.growBattles };
+    // 種まきがうまくいかないときも、主人公の種だけは必ずまく
+    if (!fertilizer || !sow(state, 0, fertilizer.kind, fertilizer)) state.farm.plots[0] = { kind: state.starter, lv: birthLevel(state), grow: 0, need: RULES.growBattles };
   }
   const waits = state.farm.plots.map((plot) => (plot ? plot.need - plot.grow : Infinity));
   const wait = Math.min(...waits);

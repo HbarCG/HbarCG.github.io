@@ -371,12 +371,12 @@ export function buildField(area, areaIndex, environment, state) {
     // 宝箱（一度あけた箱は出ない）
     for (let i = 0; !area.endless && i < 3; i += 1) {
       const id = `${area.id}${i}`;
-      const x = (i % 2 ? 1 : -1) * (9 + rand() * 4);
+      let x = (i % 2 ? 1 : -1) * (9 + rand() * 4);
       const z = 14 - i * 15 + rand() * 4;
       if (state.chests.includes(id)) continue;
-      const near = blocks.filter((block) => Math.hypot(block.x - x, block.z - z) < 1.8);
-      const push = near.length ? 1.6 : 0;
-      field.chests.push({ id, x, z: z + push, object: put(makeChest(), x, z + push, x > 0 ? -0.7 : 0.7) });
+      // 木や水たまりに重なるときは、道のほうへずらす
+      while (blocks.some((block) => Math.hypot(block.x - x, block.z - z) < block.r + 1) && Math.abs(x) > 1) x -= Math.sign(x) * 0.4;
+      field.chests.push({ id, x, z, object: put(makeChest(), x, z, x > 0 ? -0.7 : 0.7) });
     }
     for (const { x, y, z, r } of ponds) {
       const water = new THREE.Mesh(new THREE.CircleGeometry(r + 1, 40), new THREE.MeshStandardMaterial({ color: '#4a9aa8', roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.82 }));
