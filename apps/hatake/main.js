@@ -1,11 +1,11 @@
 // 畑の勇者：全体の進行。はじめの画面・野外の移動・戦闘への切り替え・保存を受け持つ。
 import * as THREE from './three.module.min.js';
 import * as G from './engine.js';
-import { VEGGIES, FOES, AREAS, STARTERS, ELEMENTS } from './data.js';
+import { VEGGIES, FOES, AREAS, STARTERS, ELEMENTS, RULES } from './data.js';
 import { makeVeggie, makeFoe, makeGate, animate, disposeModel } from './models.js';
 import { buildField, refreshPlots, disposeScene, makeEnvironment, aimSun, windTime, focus, focusSize } from './world.js';
 import { BattleView, resultDialog } from './battle.js';
-import { $, el, ask, toast, openSheet, sheetOpen, setupSheet, elemMark } from './ui.js';
+import { $, el, ask, toast, openSheet, sheetOpen, setupSheet, elemMark, introduce, farewell } from './ui.js';
 import * as sound from './audio.js';
 
 const SAVE_KEY = 'hatake-save';
@@ -69,15 +69,15 @@ addEventListener('resize', resize);
 
 // 野菜の顔写真（一覧や選択画面で使う）。3Dをその場で1枚だけ撮る
 const thumbs = {};
-function thumb(kind, stage = 0) {
-  const key = `${kind}${stage}`;
+function thumb(kind, stage = 0, shiny = false) {
+  const key = `${kind}${stage}${shiny}`;
   if (thumbs[key]) return thumbs[key];
   const scene = new THREE.Scene();
   scene.environment = environment;
   scene.add(new THREE.HemisphereLight('#ffffff', '#b0c090', 1.2));
   const light = new THREE.DirectionalLight('#fff2d8', 2.4);
   light.position.set(3, 5, 5);
-  const model = makeVeggie(kind, stage);
+  const model = makeVeggie(kind, stage, { shiny });
   model.rotation.y = -0.25;
   scene.add(light, model);
   const eye = new THREE.PerspectiveCamera(23, 1, 0.1, 50);
@@ -125,7 +125,7 @@ function save() {
 function load() {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (!data || ![1, 2].includes(data.version)) return null;
+    if (!data || ![1, 2, 3].includes(data.version)) return null;
     const upgraded = G.upgradeSave(data);
     // 記録がこわれていても始められるよう、いない野菜の番号を取りのぞく
     upgraded.party = upgraded.party.filter((i) => upgraded.roster[i]);
@@ -165,17 +165,20 @@ function updateHud() {
   $('streak').hidden = bonus <= 1;
   $('streak').textContent = `連戦 ×${bonus.toFixed(1)}`;
   const ripe = state.farm.plots.filter(G.isRipe).length;
-  $('ripe-badge').hidden = !ripe;
-  $('ripe-badge').textContent = ripe;
+  const care = state.farm.plots.filter(G.canCare).length;   // 世話ができる苗と、生まれそうな苗の数
+  $('ripe-badge').hidden = !(ripe + care);
+  $('ripe-badge').textContent = ripe + care;
 }
 
 const leader = () => state.roster[state.party[0]];
+// 主人公の見た目が変わったかを見分ける文字列
+const lookOf = (member) => [member.id, member.kind, G.stageOf(member.lv), G.lifeLeft(member) <= RULES.oldAge].join();
 
 function placePlayer(x, z) {
   if (player) { field.scene.remove(player.model); disposeModel(player.model); }
   const member = leader();
   const stage = G.stageOf(member.lv);
-  player = { model: makeVeggie(member.kind, stage), look: `${member.kind}${stage}`, x, z, heading: Math.PI, speed: 0 };
+  player = { model: makeVeggie(member.kind, stage, { shiny: member.shiny, old: G.lifeLeft(member) <= RULES.oldAge }), look: lookOf(member), x, z, heading: Math.PI, speed: 0 };
   field.scene.add(player.model);
 }
 
@@ -445,12 +448,14 @@ async function talk() {
   const name = G.nameOf(leader());
   const lines = [
     `よう、${name}。戦いで得た「養分」の使い道は2つある。\n野菜に使えば、その場でレベルが上がる。だが、その野菜が傷めばそれまでだ。`,
-    '畑に使えば、次の野菜が育つ。土を肥やすほど、はじめから強い野菜がとれる。土の力は、だれが傷んでもなくならん。',
-    '体力が0になった野菜は、傷んで二度と戻らん。だが、畑の肥料になる。養分がなくても、次の1体は必ず育つ。',
+    '野菜の命は、およそ36戦。枯れどきになる前に、畑で次の代を育てておけ。育つまでに10勝かかるからな。',
+    '6戦をこえた野菜は、親になれる。子は、親の素質と性質を受けつぎ、わざも1つずつもらえる。強い親どうしを、かけあわせるんだ。',
+    '親子やきょうだいをかけあわせると、血が濃くなって素質が伸びにくい。奥の土地の野良は素質が高いぞ。仲間にして、新しい血を入れろ。',
+    '畑の苗は、2勝ごとに世話ができる。様子をよく見て、ほしがる世話をしてやれば、素質がぐんと伸びる。',
+    '体力が0になった野菜は、傷んで二度と戻らん。だが、畑にかえせば養分なしで種をまける。どんな終わりも、次の代の始まりだ。',
     '虫の主を倒すたびに、行ける場所がふえる。最初のうちは野菜に、余裕が出たら畑に。わしなら、そうする。',
     '敵が赤く光ったら、大技をためている合図だ。弱点をつけば崩せる。主は2回つかねばならん。できなければ「まもる」。受けるダメージが大きく減る。',
     '村に帰らず勝ち続けると、もらえる養分がふえていく。だが、傷んだ体で欲ばりすぎるなよ。引きぎわを決めるのも、強さのうちだ。',
-    '傷んだ野菜は、わざを1つ次の野菜に残せる。回復のわざを覚えたトマト、なんてのもできるぞ。',
     '属性を覚えておけ。日は水に強く、水は土に強く、土は日に強い。',
     '野良の野菜は、弱らせてからさそうと仲間になりやすい。仲間にした種類は、畑でも育てられるようになる。',
     state.cleared >= 4 ? 'クロバネを追い払ったおまえさんには、「底なしの畑」が待っておる。勝つたびに深くなる、終わりのない畑だ。' : 'わしも昔は、カラスどもに恐れられたもんだが……。丘のクロバネだけは、わしを見て笑いおる。',
@@ -487,7 +492,7 @@ async function openMenu(tab) {
   await openSheet(tab);
   $('hud').hidden = false;
   const member = leader();
-  if (player.look !== `${member.kind}${G.stageOf(member.lv)}`) {
+  if (player.look !== lookOf(member)) {
     const { heading } = player;
     placePlayer(player.x, player.z);
     player.heading = heading;
@@ -533,20 +538,19 @@ async function fight(group, { boss = false }) {
   save();
 
   let next = null;
-  if (report.result === 'win') next = await resultDialog(state, report);
-  else if (report.result === 'lose') {
-    await ask({ title: '全滅…', body: `${report.fallen.map(G.nameOf).join('・')}は、傷んでもう戻らない。\n土の力と養分は、そのまま残っている。`, choices: [{ label: '村へ帰る', value: true }] });
-    if (reborn) {
-      const { fertilizer, member } = reborn;
-      await ask({
-        title: '次の芽', body: `${fertilizer ? `かかしは、傷んだ${G.nameOf(fertilizer)}を畑にすきこんだ。\n` : ''}幾日かして、土の中から声がした。\n${G.nameOf(member)}（Lv${member.lv}）が育った！`,
-        choices: [{ label: 'もういちど旅に出る', value: true, style: 'btn--farm' }],
-      });
-    }
-  } else if (report.fallen.length) {
-    await ask({ title: '帰らぬ野菜', body: `${report.fallen.map(G.nameOf).join('・')}は、傷んでもう戦えない。\n畑の肥料になる。`, choices: [{ label: 'つづける', value: true }] });
+  for (const one of report.gone) await farewell(one);
+  if (report.result === 'lose') {
+    await ask({ title: '村へ', body: `${reborn ? '戦える野菜は、もういない。' : '旅の一行は、みな倒れた。'}\n土の力と養分は、そのまま残っている。`, choices: [{ label: '村へ帰る', value: true }] });
   }
-
+  if (reborn) {
+    const { parent, member } = reborn;
+    await ask({
+      title: '次の代へ', body: `${parent ? `かかしは、${parent.name}を畑にかえした。\n` : ''}幾日もすぎて、土の中から声がした。`,
+      choices: [{ label: '耳をすます', value: true }],
+    });
+    await introduce(member);
+  }
+  if (report.result === 'win') next = await resultDialog(state, report);
   // 勝ったあとの育成は、戦いの場面を背にして行う
   if (next) { await openSheet(next); save(); }
   await cover();
@@ -574,7 +578,7 @@ async function fight(group, { boss = false }) {
 async function afterBoss() {
   if (areaIndex === 4) {
     await ask({
-      title: '丘に朝が来た', body: `クロバネは、夜といっしょに飛び去っていった。\n${state.battles}回の戦いと、${state.farm.plots.length}区画の畑。傷んで土にかえった野菜は${Object.values(state.born).reduce((a, b) => a + b, 0) - state.roster.length}体。その土が、ここまで連れてきてくれた。\n\nはじまりの畑では、もう次の芽が出ている。`,
+      title: '丘に朝が来た', body: `クロバネは、夜といっしょに飛び去っていった。\n${state.battles}回の戦いと、${state.farm.plots.length}区画の畑。${Math.max(...state.tree.map((one) => one.gen))}代、${state.tree.length}体の野菜がつないだ旅だった。土にかえった${state.tree.filter((one) => one.end).length}体が、ここまで連れてきてくれた。\n\nはじまりの畑では、もう次の芽が出ている。`,
       choices: [{ label: 'おしまい。そして、つづく', value: true, style: 'btn--farm' }],
     });
     toast('「底なしの畑」へ行けるようになった', 3500);
@@ -602,7 +606,7 @@ function showTitle() {
   if (saved) {
     const top = saved.roster[saved.party[0]];
     $('title-body').replaceChildren(
-      el('button', { type: 'button', class: 'btn btn--grow', onclick: () => begin(saved) }, 'つづきから', el('small', {}, `${G.nameOf(top)} Lv${top.lv}・${saved.battles}勝`)),
+      el('button', { type: 'button', class: 'btn btn--grow', onclick: () => begin(saved) }, 'つづきから', el('small', {}, `${top.name}（${VEGGIES[top.kind].name} ${top.gen}代目）Lv${top.lv}・${saved.battles}勝`)),
       el('button', { type: 'button', class: 'btn', onclick: async () => {
         const ok = await ask({ title: 'はじめから遊ぶ？', body: '新しい野菜を選ぶと、いまの記録は消えます。', choices: [{ label: 'はじめから', value: true }, { label: 'やめる', value: false, style: 'btn--grow' }] });
         if (ok) showStarters();
@@ -651,7 +655,7 @@ async function begin(data, fresh = false) {
   if (fresh) {
     await ask({
       title: 'はじまりの畑',
-      body: `虫やカラスに荒らされた畑を取り戻すため、${VEGGIES[data.starter].name}は旅に出ることにした。\n\n戦いで得た「養分」は、野菜に使えばすぐ強くなり、畑に使えば次の野菜が育つ。\n体力が0になった野菜は傷んで戻らない。けれど肥料になって、次の芽を育てる。`,
+      body: `虫やカラスに荒らされた畑を取り戻すため、${VEGGIES[data.starter].name}は旅に出ることにした。\n\n戦いで得た「養分」は、野菜に使えばすぐ強くなり、畑に使えば次の代が育つ。\n野菜には寿命がある。素質とわざを子につなぎ、代を重ねて、最後の主クロバネを目指そう。`,
       choices: [{ label: '出発する', value: true, style: 'btn--grow' }],
     });
     $('hint').textContent = matchMedia('(pointer: coarse)').matches ? '画面をなぞって歩く。奥の門から旅へ' : 'ドラッグか矢印キーで歩く。奥の門から旅へ';

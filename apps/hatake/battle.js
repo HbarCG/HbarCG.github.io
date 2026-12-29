@@ -1,7 +1,7 @@
 // 畑の勇者：戦闘の場面。計算は engine.js に任せ、ここでは見せ方と操作だけを受け持つ。
 import * as THREE from './three.module.min.js';
 import * as G from './engine.js';
-import { SKILLS, FOES, AREAS, VEGGIES } from './data.js';
+import { SKILLS, FOES, AREAS, VEGGIES, RULES } from './data.js';
 import { makeVeggie, makeFoe, animate, flash, disposeModel } from './models.js';
 import { buildArena, disposeScene } from './world.js';
 import { Particles, Rings, ELEMENT_LOOK } from './effects.js';
@@ -37,7 +37,7 @@ export class BattleView {
     for (const side of ['ally', 'foe']) {
       const units = this.battle.units.filter((unit) => unit.side === side);
       units.forEach((unit, i) => {
-        const model = side === 'ally' ? makeVeggie(unit.kind, G.stageOf(unit.lv))
+        const model = side === 'ally' ? makeVeggie(unit.kind, G.stageOf(unit.lv), { shiny: unit.shiny, old: G.lifeLeft(state.roster[unit.rosterIndex]) <= RULES.oldAge })
           : unit.wild ? makeVeggie(unit.kind, 0, { wild: true }) : makeFoe(FOES[unit.kind]);
         const gap = side === 'ally' ? 1.6 : 1.95;
         const middle = (units.length - 1) / 2;
@@ -283,8 +283,8 @@ export class BattleView {
     this.message('どのわざ？');
     const id = await this.menu([
       ...unit.skills.map((key) => ({
-        label: SKILLS[key].name, value: key, disabled: SKILLS[key].cost > unit.mp, mark: SKILLS[key].elem && elemMark(SKILLS[key].elem),
-        note: `水気${SKILLS[key].cost}・${SKILLS[key].desc}`,
+        label: SKILLS[key].name, value: key, disabled: G.skillCost(unit, key) > unit.mp, mark: SKILLS[key].elem && elemMark(SKILLS[key].elem),
+        note: `水気${G.skillCost(unit, key)}・${SKILLS[key].desc}`,
       })),
       { label: 'もどる', value: 'back', style: 'wide' },
     ], 'skills');
@@ -418,7 +418,8 @@ export class BattleView {
     this.shake = strong ? 0.4 : 0.14;
     cue(strong ? 'strong' : 'hit');
     this.number(target, damage, match > 1 || critical ? 'good' : match < 1 ? 'bad' : '');
-    if (hit.broken) {
+    if (hit.held) this.message(`${target.name}は根性で踏みとどまった！`);
+    else if (hit.broken) {
       this.message('弱点をついて、大技を崩した！');
       this.rings.add(new THREE.Vector3(home.x, 0.06, home.z), '#ffe27a', { size: 3.4, life: 0.6 });
     } else if (critical) this.message('会心の一撃！');
@@ -525,15 +526,16 @@ export class BattleView {
 export function resultDialog(state, report) {
   const lines = [el('p', { class: 'gain' }, `養分 +${report.points}`), el('p', {}, `手持ちの養分：${state.points}`)];
   lines.push(el('p', { class: 'note' }, `${report.bonus > 1 ? `連戦ボーナス ×${report.bonus.toFixed(1)}。` : ''}このまま村に帰らず勝つと、次の養分は ×${G.streakBonus(state).toFixed(1)}`));
-  if (report.joined) lines.push(el('p', {}, `${VEGGIES[report.joined.kind].name}（Lv${report.joined.lv}）が仲間に加わった！`));
+  if (report.joined) lines.push(el('p', {}, `${VEGGIES[report.joined.kind].name}の${report.joined.name}（Lv${report.joined.lv}）が仲間に加わった！ 素質の合計 ${G.geneTotal(report.joined)}`));
   if (report.dew) lines.push(el('p', {}, '朝露を1つ拾った'));
-  if (report.fallen.length) lines.push(el('p', { class: 'loss' }, `${report.fallen.map(G.nameOf).join('・')}は傷んで、もう戦えない。畑の肥料になる`));
-  if (report.ripe) lines.push(el('p', {}, `畑で${report.ripe}体の野菜が育ちきった！`));
+  const aged = state.roster.filter((member) => state.party.includes(state.roster.indexOf(member)) && G.lifeLeft(member) <= RULES.oldAge);
+  if (aged.length) lines.push(el('p', { class: 'loss' }, aged.map((member) => `${member.name}は寿命まであと${G.lifeLeft(member)}戦`).join('\n')));
+  if (report.ripe) lines.push(el('p', {}, `畑で${report.ripe}体が、もうすぐ生まれそうだ！`));
   return ask({
     title: '勝利！', body: lines, two: true,
     choices: [
       { label: '野菜に使う', note: 'すぐ強くなる', value: 'team', style: 'btn--grow' },
-      { label: '畑に使う', note: '次の野菜を育てる', value: 'farm', style: 'btn--farm' },
+      { label: '畑に使う', note: '次の代を育てる', value: 'farm', style: 'btn--farm' },
       { label: 'ためておいて進む', value: null },
     ],
   });

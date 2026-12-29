@@ -265,7 +265,8 @@ const VEGGIE_SHAPES = {
 };
 
 // 野菜を作る。stage は 0:若葉 1:完熟（葉のマント） 2:伝説（金の冠も）
-export function makeVeggie(kind, stage = 0, { wild = false } = {}) {
+//   wild … 野良（くすんだ色） / shiny … 色違い / old … 枯れどき（葉も体も色あせる）
+export function makeVeggie(kind, stage = 0, { wild = false, shiny = false, old = false } = {}) {
   const shape = new Shape();
   const info = VEGGIE_SHAPES[kind](shape);
   if (stage >= 1) {
@@ -292,8 +293,26 @@ export function makeVeggie(kind, stage = 0, { wild = false } = {}) {
   }
   const model = assemble(shape, { r: 0.07, ...info.limbs }, { armY: info.armY, armX: info.armX, legX: info.legX, look: 'veggie' });
   if (wild) for (const material of Object.values(model.userData.skin)) material.color.set('#c8c0a0');   // 野良は少しくすんだ色
+  if (old && !wild) for (const material of Object.values(model.userData.skin)) material.color.set('#d2bd94');
+  if (shiny) shiftHue(model.userData.body, kind);
   model.userData.height = info.top + 0.3;
   return model;
+}
+
+// 色違い：体の色合いだけをずらす（目・手・頬など、色のうすい所や暗い所はそのまま）
+const SHINY_HUE = { tomato: 0.12, eggplant: 0.6, carrot: 0.82, daikon: 0.68, broccoli: 0.4, pumpkin: 0.45, corn: 0.7 };
+function shiftHue(body, kind) {
+  const hsl = {};
+  body.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    const colors = mesh.geometry.attributes.color;
+    for (let i = 0; i < colors.count; i += 1) {
+      tmpColor.fromBufferAttribute(colors, i).getHSL(hsl);
+      if (hsl.l < 0.03 || hsl.s < 0.15) continue;
+      tmpColor.setHSL((hsl.h + SHINY_HUE[kind]) % 1, hsl.s, hsl.l);
+      colors.setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b);
+    }
+  });
 }
 
 // ─────────────────────────────── 虫や動物
