@@ -62,6 +62,8 @@ function resize() {
   if (battleView) camera.setViewOffset(innerWidth, innerHeight, 0, $('battle-panel').offsetHeight * 0.42, innerWidth, innerHeight);
   else camera.clearViewOffset();
   camera.updateProjectionMatrix();
+  // 「野菜」「畑」の画面を開いている間は描画を休んでいるので、大きさが変わったときだけ1枚描く
+  if (sheetOpen() && field) renderer.render(battleView ? battleView.scene : field.scene, camera);
 }
 addEventListener('resize', resize);
 
@@ -125,6 +127,9 @@ function load() {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (!data || ![1, 2].includes(data.version)) return null;
     const upgraded = G.upgradeSave(data);
+    // 記録がこわれていても始められるよう、いない野菜の番号を取りのぞく
+    upgraded.party = upgraded.party.filter((i) => upgraded.roster[i]);
+    if (!upgraded.party.length && upgraded.roster.length) upgraded.party = [0];
     G.rebirth(upgraded);
     return upgraded;
   } catch { return null; }
@@ -254,7 +259,8 @@ function moveFoes(dt) {
     placeTag(foe, distance);
     if (distance < 1.25 && clock > safeUntil && !busy) { startBattle(foe.group, { foe }); return; }
   }
-  if (clock > spawnAt && foes.length < 8) { spawnFoes(); spawnAt = clock + 12; }
+  // 村には敵が出ない
+  if (!AREAS[areaIndex].safe && clock > spawnAt && foes.length < 8) { spawnFoes(); spawnAt = clock + 12; }
 }
 
 const screen = new THREE.Vector3();
@@ -620,8 +626,10 @@ function showStarters() {
   $('title-body').replaceChildren(el('p', {}, el('b', {}, '主人公の野菜を選ぶ')), el('div', { class: 'starters' }, ...buttons), line, start);
 }
 
+let started = false;     // 続けて押されても、始めるのは1回だけ
 async function begin(data, fresh = false) {
-  if (state) return;
+  if (started) return;
+  started = true;
   sound.wake();
   await cover();
   state = data;
@@ -647,6 +655,28 @@ async function begin(data, fresh = false) {
 
 // ─────────────────────────────── くり返し
 
+// 1コマ分、場面を進める
+let failed = false;
+function step(dt) {
+  if (battleView) { battleView.update(dt); return; }
+  if (!field) return;
+  if (player && state) {
+    movePlayer(dt);
+    moveCamera(dt);
+    moveFoes(dt);
+    lookAround();
+    if (field.boss) {
+      animate(field.boss, clock);
+      field.boss.rotation.y = Math.atan2(player.x - field.boss.position.x, player.z - field.boss.position.z);
+    }
+  } else {
+    parade.forEach((model) => animate(model, clock));
+    const narrow = camera.aspect < 1;
+    camera.position.set(Math.sin(clock * 0.15) * 0.8, narrow ? 2.6 : 2.2, narrow ? 13.5 : 11);
+    camera.lookAt(0, narrow ? 0.2 : 0.9, 4);
+  }
+}
+
 let last = performance.now();
 let slow = 0;
 let frames = 0;
@@ -660,24 +690,13 @@ function loop(now) {
   clock += dt;
   windTime.value = clock;
 
-  if (battleView) {
-    battleView.update(dt);
-    renderer.render(battleView.scene, camera);
-  } else if (field) {
-    if (player && state) {
-      movePlayer(dt);
-      moveCamera(dt);
-      moveFoes(dt);
-      lookAround();
-      if (field && field.boss) { animate(field.boss, clock); field.boss.rotation.y = Math.atan2(player.x - field.boss.position.x, player.z - field.boss.position.z); }
-    } else {
-      parade.forEach((model) => animate(model, clock));
-      const narrow = camera.aspect < 1;
-      camera.position.set(Math.sin(clock * 0.15) * 0.8, narrow ? 2.6 : 2.2, narrow ? 13.5 : 11);
-      camera.lookAt(0, narrow ? 0.2 : 0.9, 4);
-    }
-    renderer.render(field.scene, camera);
+  // 動きの計算で思わぬ失敗があっても、絵は描き続ける（画面が止まったままにならないように）
+  try { step(dt); } catch (error) {
+    if (!failed) console.error(error);
+    failed = true;
   }
+  if (battleView) renderer.render(battleView.scene, camera);
+  else if (field) renderer.render(field.scene, camera);
 
   // 重い端末では、絵の細かさを自動で下げる
   if (real < 2 && !document.hidden) { slow += real > 0.027 ? 1 : 0; frames += 1; }

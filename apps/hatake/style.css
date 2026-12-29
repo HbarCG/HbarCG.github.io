@@ -19,6 +19,15 @@ button:focus-visible, a:focus-visible { outline: 3px solid #2a78e0; outline-offs
 button:disabled { cursor: default; opacity: .45; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
+/* 重なりの順（数字が大きいほど手前）。会話の窓は、はじめの画面や戦闘よりも必ず手前に出す */
+#battle { z-index: 10; }
+#numbers { position: relative; z-index: 11; }
+#title { z-index: 15; }
+#sheet { z-index: 20; }
+#dialog { z-index: 30; }
+#fade { z-index: 40; }
+#toast { z-index: 50; }
+
 /* 野外 */
 #hud { position: fixed; inset: 0 0 auto; padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
 #hud button { pointer-events: auto; position: relative; min-width: 48px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 14px; background: rgba(255, 250, 240, .92); font-weight: 700; box-shadow: 0 2px 8px rgba(40, 30, 10, .18); }
@@ -149,7 +158,7 @@ button:disabled { cursor: default; opacity: .45; }
 /* はじめの画面 */
 #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; padding: calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; text-align: center; }
 #title .back { align-self: flex-start; }
-#title .back a { display: inline-block; padding: 8px 12px; border-radius: 12px; background: rgba(255, 250, 240, .8); color: var(--ink); font-size: 14px; text-decoration: none; }
+#title .back a { display: inline-block; padding: 12px 14px; border-radius: 12px; background: rgba(255, 250, 240, .8); color: var(--ink); font-size: 14px; text-decoration: none; }
 #title h1 { margin: 2vh 0 auto; font-size: clamp(46px, 14vw, 84px); font-weight: 900; line-height: 1.1; letter-spacing: .04em; color: #fff; -webkit-text-stroke: 10px var(--green-dark); paint-order: stroke fill; filter: drop-shadow(0 5px 0 rgba(30, 60, 20, .5)); }
 #title h1 small { display: block; font-size: 16px; letter-spacing: .3em; -webkit-text-stroke-width: 5px; }
 #title-body { width: 100%; max-width: 460px; padding: 16px; border-radius: 22px; background: rgba(255, 250, 240, .93); }
