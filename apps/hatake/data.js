@@ -104,8 +104,8 @@ export const STARTERS = ['tomato', 'eggplant', 'carrot'];
 // 育ちの段階（見た目も変わる）
 export const STAGES = [
   { from: 1, name: '若葉', scale: 1, bonus: 1 },
-  { from: 12, name: '完熟', scale: 1.12, bonus: 1.08 },
-  { from: 24, name: '伝説', scale: 1.24, bonus: 1.18 },
+  { from: 14, name: '完熟', scale: 1.12, bonus: 1.08 },
+  { from: 28, name: '伝説', scale: 1.24, bonus: 1.18 },
 ];
 
 // 敵。look は models.js の形の名前、tint は色
@@ -142,27 +142,57 @@ export const AREAS = [
     intro: '風のとおる草原。葉を食べる虫がふえている。',
   },
   {
-    id: 'forest', name: 'しめりの森', lv: [7, 12], foes: ['slug', 'stinkbug', 'mushroom'], wild: ['pumpkin'], boss: 'bigslug', bossLv: 14, group: [2, 3],
+    id: 'forest', name: 'しめりの森', lv: [7, 14], foes: ['slug', 'stinkbug', 'mushroom'], wild: ['pumpkin'], boss: 'bigslug', bossLv: 17, group: [2, 3],
     colors: { ground: '#5c9a58', ground2: '#3f7a4c', path: '#9a8a68', sky: '#86b8b4', haze: '#bcd9cc', leaf: '#3f8a4e', sun: '#e6f5d6' },
     intro: '朝露のかわかない森。奥の沼に、ぬめる影。',
   },
   {
-    id: 'waste', name: 'かわきの荒れ地', lv: [14, 19], foes: ['mole', 'redworm', 'dewbug'], wild: ['corn'], boss: 'general', bossLv: 21, group: [2, 3],
+    id: 'waste', name: 'かわきの荒れ地', lv: [16, 24], foes: ['mole', 'redworm', 'dewbug'], wild: ['corn'], boss: 'general', bossLv: 28, group: [2, 3],
     colors: { ground: '#d9b070', ground2: '#c0905a', path: '#efd6a4', sky: '#f0b878', haze: '#f8e0b8', leaf: '#a8a850', sun: '#ffe0b0' },
     intro: '土のやせた荒れ地。地面の下で、だれかが掘っている。',
   },
   {
-    id: 'hill', name: 'カラスの丘', lv: [21, 26], foes: ['crow', 'ironbug', 'nightslug'], wild: [], boss: 'crowking', bossLv: 29, group: [2, 3],
+    id: 'hill', name: 'カラスの丘', lv: [27, 35], foes: ['crow', 'ironbug', 'nightslug'], wild: [], boss: 'crowking', bossLv: 40, group: [2, 3],
     colors: { ground: '#7f7fa8', ground2: '#5f6090', path: '#b8a8b8', sky: '#6a5a94', haze: '#e8a898', leaf: '#6a6098', sun: '#ffc8a8' },
     intro: '夕やみの丘。黒い羽が、空をおおっている。',
   },
   {
     // クリア後の場所。1回勝つごとに深くなり、敵が強くなり続ける
-    id: 'deep', name: '底なしの畑', endless: true, lv: [28, 30], foes: ['mole', 'crow', 'ironbug', 'nightslug', 'mushroom', 'redworm', 'dewbug'], wild: [], group: [3, 3],
+    id: 'deep', name: '底なしの畑', endless: true, lv: [38, 41], foes: ['mole', 'crow', 'ironbug', 'nightslug', 'mushroom', 'redworm', 'dewbug'], wild: [], group: [3, 3],
     colors: { ground: '#4a7a88', ground2: '#335a70', path: '#88b0a8', sky: '#24325c', haze: '#5a80a0', leaf: '#4aa090', sun: '#c8e0ff' },
     intro: '畑の下の、もうひとつの畑。勝つたびに深くなる。',
   },
 ];
+
+// 素質（0〜100）。生まれつきの伸びしろで、親から子へ受けつがれる。
+// care は、畑でその素質を伸ばす世話。hint は、苗がその世話をほしがっているときの様子
+export const GENES = {
+  hp: { name: '体力', color: '#e0607a', care: '水をやる', hint: '葉がしおれ、土がかわいている' },
+  atk: { name: '攻撃', color: '#f08030', care: '日に当てる', hint: 'ひょろりと、日のほうへ伸びている' },
+  def: { name: '守り', color: '#4a90d8', care: '土を寄せる', hint: '根もとがぐらついている' },
+  spd: { name: '素早さ', color: '#4aa860', care: '風を通す', hint: '葉がこみあって、むれている' },
+};
+
+// 性質。1体に1つ。親から受けつぐか、ときどき新しく生まれる
+export const TRAITS = {
+  guts: { name: '根性', desc: '1戦に1度だけ、倒れそうなとき体力1で踏みとどまる' },
+  quick: { name: '早起き', desc: '素早さが2割5分高い' },
+  sturdy: { name: '厚皮', desc: '敵の大技の被害が3割へる' },
+  thrifty: { name: '倹約', desc: 'わざに使う水気が4分の3になる' },
+  breaker: { name: '崩し上手', desc: '弱点をつくと、大技を2回分崩す' },
+  longlife: { name: '長生き', desc: '寿命が12戦のびる' },
+  dewy: { name: '朝露体質', desc: '勝ったあと、体力と水気が多めに戻る' },
+  lucky: { name: '実りの手', desc: 'いっしょに勝つと、養分が1割ふえる' },
+};
+
+// 生まれた野菜に付ける名前（あとで変えられる）
+export const NAMES = ['あかね', 'つゆ', 'こがね', 'いぶき', 'ひなた', 'しずく', 'みのり', 'はやて', 'こはる', 'なぎ', 'たいち', 'ほのか', 'すばる', 'わかば', 'そよぎ', 'げんた', 'うらら', 'ときわ', 'ひさめ', 'あさひ', 'こむぎ', 'まひる', 'いおり', 'やまと', 'さつき', 'かすみ', 'りんどう', 'つむぎ', 'おぼろ', 'ちとせ', 'くれは', 'みぎわ', 'はるか', 'ごろう', 'あおば', 'ゆうひ', 'しぐれ', 'たまき', 'のどか', 'かがり'];
+
+// 最期の言葉。withered は寿命をまっとうしたとき、spoiled は戦いで傷んだとき
+export const LAST_WORDS = {
+  withered: ['いい土だった。次は、おまえが立つ番だ。', '最後まで、日なたにいられたよ。', 'もう十分に実った。あとは、たのむ。', '根は残る。だから、さびしくはない。', '戦った数より、笑った数のほうが多かったな。', 'わたしの種は、わたしより遠くへ行くよ。'],
+  spoiled: ['すまない……種だけは、守ったから。', 'まだ、やれると思ったんだ。', '土にかえるだけさ。泣くなよ。', 'この傷は、次の芽の肥やしにしてくれ。', 'もう一度、あの畑が見たかったな。', '先に行く。ゆっくり来いよ。'],
+};
 
 export const RULES = {
   maxLevel: 99,
@@ -171,18 +201,26 @@ export const RULES = {
   maxSoil: 20,
   partySize: 3,
   growth: 0.14,              // レベルが1上がるごとの強さの伸び
-  growBattles: 5,            // 種が育ちきるまでの戦闘回数
-  growBattlesFed: 3,         // 傷んだ野菜を肥料にしたときの戦闘回数
-  soilLevel: 1.8,            // 土の力が1上がるごとに、とれる野菜のレベルがどれだけ上がるか
-  inherit: 0.4,              // 肥料にした野菜のレベルを、次の野菜がどれだけ受けつぐか
-  realMinutesPerTick: 20,    // 遊んでいない間も、この分数ごとに戦闘1回分だけ畑が育つ
-  realTickMax: 12,           // 1回の留守で育つ上限
-  battleRecover: 0.2,        // 戦闘に勝ったあとに戻る体力・水気の割合
-  foePower: 1.15,            // 敵の攻撃の強さ（全体にかかる倍率）
+  life: 36,                  // 寿命（勝った戦いに出た回数）
+  oldAge: 8,                 // 寿命まで残りこの回数を切ると「枯れどき」
+  adult: 6,                  // この回数だけ戦いに出ると、親になれる
+  growBattles: 10,           // 種が育ちきるまでの戦闘回数
+  careEvery: 2,              // 世話ができる間隔（戦闘回数）
+  careGood: 6,               // 苗がほしがる世話をしたときに伸びる素質
+  carePlain: 3,              // それ以外の世話で伸びる素質
+  geneBase: 0.8,            // 素質0のときの強さの倍率と、素質100でさらに加わる倍率
+  geneRange: 1,
+  soilLevel: 1,            // 土の力が1上がるごとに、子のレベルがどれだけ上がるか
+  inherit: 0.45,             // 親のレベルを、子がどれだけ受けつぐか
+  shiny: 0.04,               // 色違いが生まれる見込み（親が色違いなら3割）
+  realMinutesPerTick: 30,    // 遊んでいない間も、この分数ごとに戦闘1回分だけ畑が育つ
+  realTickMax: 6,            // 1回の留守で育つ上限
+  battleRecover: 0.25,       // 戦闘に勝ったあとに戻る体力・水気の割合
+  foePower: 1.25,            // 敵の攻撃の強さ（全体にかかる倍率）
   foeHp: 1.2,                // 敵の体力（全体にかかる倍率）
-  soilCost: 60,              // 土を肥やす最初の値段と、1段ごとの値上がり
-  soilCostUp: 1.65,
-  chargeRate: 0.22,          // 敵が大技をためはじめる見込み（主は chargeRateBoss）
+  soilCost: 50,              // 土を肥やす最初の値段と、1段ごとの値上がり
+  soilCostUp: 1.6,
+  chargeRate: 0.25,          // 敵が大技をためはじめる見込み（主は chargeRateBoss）
   chargeRateBoss: 0.42,
   guardHeavy: 0.3,           // まもっているとき、大技のダメージがこの割合になる
   streakStep: 0.1,           // 村に帰らず勝ち続けると、1勝ごとに養分がこの割合ずつふえる

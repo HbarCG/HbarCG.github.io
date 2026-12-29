@@ -420,7 +420,7 @@ export function refreshPlots(field, state) {
     if (!plot) return;
     if (plot.grow >= plot.need) {
       // 育ちきった野菜は、土から顔を出して収穫を待っている
-      const model = makeVeggie(plot.kind);
+      const model = makeVeggie(plot.kind, 0, { shiny: plot.shiny });
       model.position.set(x, -0.15, z);
       model.rotation.y = -0.35;
       field.plots.add(model);
