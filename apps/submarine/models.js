@@ -78,7 +78,7 @@ function hullGeometry(spec, segments = 72, sides = 40) {
 }
 
 // 流線形の断面をした板（舵・潜舵・セイル）。根もとから先へ span だけ伸びる
-function foil({ root, tip, span, thick, sweep = 0, flare = 0, steps = 8, sides = 22 }) {
+export function foil({ root, tip, span, thick, sweep = 0, flare = 0, steps = 8, sides = 22 }) {
   const rings = [];
   const outline = (chord, width, y, back, round) => {
     const ring = [];
@@ -105,7 +105,7 @@ function foil({ root, tip, span, thick, sweep = 0, flare = 0, steps = 8, sides =
   return geometry;
 }
 
-function propeller(radius, blades) {
+export function propeller(radius, blades) {
   const group = new THREE.Group();
   const metal = new THREE.MeshStandardMaterial({ color: '#8d6d3c', metalness: 0.85, roughness: 0.38, side: THREE.DoubleSide });
   const hub = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.2, radius * 0.95, 18), metal);

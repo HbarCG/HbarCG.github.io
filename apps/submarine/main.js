@@ -1,5 +1,5 @@
 // 無音潜航：全体の進行・戦いの操作・保存。母港は dock.js、結果と箱は rewards.js、訓練は tutorial.js。
-import { SUBS, ZONES, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, stagePay } from './data.js';
+import { SUBS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, stagePay } from './data.js';
 import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit } from './engine.js';
 import { think, assist } from './ai.js';
 import { makeRosters } from './roster.js';
@@ -7,6 +7,8 @@ import { readSave, boatOf, boatMods, afterBattle, collection, newMedals } from '
 import { $, dialog, closeDialog, isOpen, buzz } from './dialog.js';
 import { showResult, setStore, openAll } from './rewards.js';
 import { DRILL, makeDrill } from './tutorial.js';
+import { art, prepare } from './gallery.js';
+import { icon, HAND } from './icons.js';
 import * as D from './dock.js';
 import * as V from './view.js';
 import * as C from './chart.js';
@@ -38,31 +40,27 @@ const view = { bearing: 0, offset: 0, pitch: 0.2, far: 200, subject: null, jump:
 
 // ─────────────────────────────── 手引きと設定
 
+const card = (picture, title, text) => `<div class="lesson">${picture}<div><b>${title}</b><p>${text}</p></div></div>`;
 function showGuide(then) {
-  dialog(`<h2>操艦の手引き</h2>
-    <p>7隻対7隻。敵を全滅させるか、中央の<b>管制海域</b>を確保すれば勝ち。海の中では何も見えない。頼りは音だけ。</p>
-    <h3>聞く</h3><p>敵の音が聞こえると、まず方位だけがわかる。聞きつづけると距離と動きが割り出され、赤い輪が満ちていく。自分が針路を変えながら聞くと早くまとまる。真後ろは死角で、速く走ると自分の音で耳がふさがる。</p>
-    <h3>聞かれない</h3><p>速力を上げると泡（キャビテーション）が出て、遠くまで聞こえる。深いほど泡は出にくい。水温の境目（<b>躍層</b>、深度計の点線）の反対側へ潜ると、音がさえぎられる。海山の陰も使える。</p>
-    <h3>撃つ</h3><p>輪が半分をこえたら発射。魚雷は電線でつながり、最新の照準へ自動で導かれる。急に曲がるか21ノットをこえると線が切れる。撃った音で位置を知られるので、撃ったら動く。標的がないときは、見ている方角へ撃つ。</p>
-    <h3>探信</h3><p>音を打って、返りで正確な位置を知る。ただし、打った側の居場所も敵に知られる。</p>
-    <h3>よける</h3><p>魚雷の音がしたら、囮を落とし、魚雷を横に見る向きへ曲がり、躍層の反対側へ逃げる。</p>
-    <h3>沈む</h3><p>HPはない。当たると破れ目から水が入り、重くなる。艦の図の下の帯が白い印をこえると、走っていないと深さを保てない。右端で沈没。危ないときは「浮上」でタンクの水を吹き出す（2回まで）。試験深度をこえて潜ると船体がきしみ、やがて圧壊する。</p>
-    <h3>副長</h3><p>舵・速力・深さ・逃げる動きを引き受ける。<b>進撃</b>は敵や管制海域へ向かい、<b>待機</b>は静かに聞き、<b>離脱</b>は敵から遠ざかる。海図を押せば、その場所へ向かう。撃つ・囮・探信は艦長の仕事。浮上は、重くなったら副長が判断する。</p>
-    <h3>育てる</h3><p>戦うたびに艦の練度が上がり、強化点を振り分けられる。箱から出る装備は5か所に積め、部品で＋10まで鍛えられる。勝つと作戦の段階が進み、敵も手ごわく、得るものも増える。</p>
-    <h3>キーボード</h3><dl class="keys"><dt>W S</dt><dd>速力</dd><dt>A D</dt><dd>舵</dd><dt>R F</dt><dd>浅く・深く</dd><dt>スペース</dt><dd>発射</dd><dt>T / 1 2 3</dt><dd>標的 / 魚雷の種類</dd><dt>G C V B</dt><dd>探信・囮・無音・浮上</dd><dt>H M X P</dt><dd>副長・海図・時間の速さ・中断</dd><dt>マウス</dt><dd>ドラッグで見回す、ホイールで近づく</dd></dl>
-    <h3>本物とのちがい</h3><p>艦の大きさと速力は公表値、静かさやソナーの力は推定値。音の伝わり方・浸水・浮力は実際の式を簡単にして計算している。遊びやすさのため、時間は4倍で進み、海の中は実際（数十m）より遠くまで見え、魚雷は味方には当たらない。装備と強化の効きめは、遊びのための作りもの。</p>
-    <div class="row"><button type="button" class="main" data-id="close">閉じる</button></div>`, { onClose: then, onPress: closeDialog });
+  dialog(`<div class="lessons">
+    ${card(icon('ear', 'large'), '聞く', '遅いほど、よく聞こえる。真後ろは聞こえない。')}
+    ${card(icon('noise', 'large'), '聞かれない', '泡を出さない速さで。点線（水温の境目）の下へ。')}
+    ${card(art('torpedo:fast'), '撃つ', '輪が半分をこえたら。撃ったら動く。')}
+    ${card(icon('ping', 'large'), '探信', '相手の位置がわかる。自分の位置も知られる。')}
+    ${card(art('gear:decoy'), 'よける', '囮を落として、横へ、境目の反対側へ。')}
+    ${card(icon('pump', 'large'), '沈む', '帯が白い印をこえたら浮上。右端で沈没。')}
+    ${card(icon('zone', 'large'), '勝つ', '全滅させるか、中央の海域を取る。')}</div>
+    <details><summary>キーボード</summary><dl class="keys"><dt>W S</dt><dd>速力</dd><dt>A D</dt><dd>舵</dd><dt>R F</dt><dd>浅く・深く</dd><dt>スペース</dt><dd>発射</dd><dt>T / 1 2 3</dt><dd>標的 / 魚雷の種類</dd><dt>G C V B</dt><dd>探信・囮・無音・浮上</dd><dt>H M X P</dt><dd>副長・海図・時間の速さ・中断</dd><dt>マウス</dt><dd>ドラッグで見回す、ホイールで近づく</dd></dl></details>
+    <details><summary>本物とのちがい</summary><p>艦の大きさと速力は公表値、静かさやソナーの力は推定値。音の伝わり方・浸水・浮力は実際の式を簡単にして計算している。遊びやすさのため、時間は4倍で進み、海の中は実際（数十m）より遠くまで見え、魚雷は味方には当たらない。装備と強化の効きめは、遊びのための作りもの。</p></details>
+    <div class="row"><button type="button" class="main" data-id="close">閉じる</button></div>`, { onClose: then, onPress: ({ id }) => { if (id === 'close') closeDialog(); } });
   $('dialog').firstElementChild.scrollTop = 0;
 }
 
 function showSetup(then) {
   const full = document.documentElement.requestFullscreen;
-  dialog(`<h2>設定</h2><div class="picks">
-    <button type="button" data-id="sound" aria-pressed="${A.isOn()}">音　${A.isOn() ? '入' : '切'}<small>推進器の音、探信音、爆発。その場で作るので通信はしない</small></button>
-    <button type="button" data-id="helper" aria-pressed="${helped()}">副長　${helped() ? 'はじめからまかせる' : 'はじめは自分で操る'}<small>戦いの途中でも切りかえられる</small></button>
-    <button type="button" data-id="light" aria-pressed="${lightly()}">軽い描画　${lightly() ? '入' : '切'}<small>影などを省き、動きを軽くして電池を長持ちさせる</small></button>
-    ${full ? `<button type="button" data-id="full" aria-pressed="${Boolean(document.fullscreenElement)}">全画面　${document.fullscreenElement ? '入' : '切'}</button>` : ''}
-    </div>${full ? '' : '<p class="note">iPhoneでは、共有ボタンから「ホーム画面に追加」すると、画面いっぱいで遊べる。</p>'}<div class="row"><button type="button" data-id="guide">操艦の手引き</button><button type="button" class="main" data-id="close">閉じる</button></div>`, {
+  const row = (id, mark, name, on) => `<button type="button" data-id="${id}" aria-pressed="${on}">${icon(mark, 'large')}${name}<i class="switch"></i></button>`;
+  dialog(`<div class="switches">${row('sound', 'sound', '音', A.isOn())}${row('helper', 'wheel', '副長にまかせて始める', helped())}${row('light', 'battery', '軽い描画', lightly())}${full ? row('full', 'screen', '全画面', Boolean(document.fullscreenElement)) : ''}</div>
+    ${full ? '' : '<p class="note">iPhoneの全画面は、共有ボタン →「ホーム画面に追加」。</p>'}<div class="row"><button type="button" data-id="guide">${icon('info')}手引き</button><button type="button" class="main" data-id="close">閉じる</button></div>`, {
     onClose: then,
     onPress: async ({ id }) => {
       if (id === 'close') { closeDialog(); return; }
@@ -110,6 +108,7 @@ function sortie(options = {}) {
   V.startBattle(battle);
   C.drawSheet(battle.ocean, lightly());
   C.clearFall();
+  prepare([...new Set(battle.subs.map((sub) => `side:${sub.type}`))].concat(weapons().map((id) => `torpedo:${id}`), 'gear:decoy'));
   Object.assign(view, { offset: 0.35, pitch: 0.2, far: 60 + me.spec.length * 1.15, subject: me, jump: true });
   mode = 'battle';
   paused = false;
@@ -128,7 +127,7 @@ function sortie(options = {}) {
     const seen = { battle, me, ui, looked: 0, chartOpen: () => ui.chart };
     const state = makeDrill(seen);
     drill = { state, count: state.count, looked: (n) => { seen.looked += n; } };
-  } else say(`${MAPS[mapId].name}　躍層は${battle.ocean.map.layer}m`);
+  } else say(MAPS[mapId].name, '', 'compass');
   stayAwake(true);
   A.cue('bell');
 }
@@ -140,7 +139,7 @@ function home() {
   drill = null;
   A.hush();
   stayAwake(false);
-  focusOn(null);
+  pointAt(null);
   $('hud').hidden = true;
   $('chart').hidden = true;
   $('dock').hidden = false;
@@ -150,19 +149,35 @@ function home() {
 
 // ─────────────────────────────── 訓練航海の説明
 
-function focusOn(id) {
-  document.querySelectorAll('.focus').forEach((one) => one.classList.remove('focus'));
-  if (id) $(id).classList.add('focus');
+// 指の絵を、触る部品の上に重ねる
+function pointAt(hand) {
+  const element = $('hand');
+  element.hidden = !hand;
+  document.querySelectorAll('.focus').forEach((one) => { if (!hand || one.id !== hand[0]) one.classList.remove('focus'); });
+  if (!hand) return;
+  const [id, move, x, y] = hand;
+  const box = $(id).getBoundingClientRect();
+  if (!box.width) { element.hidden = true; return; }
+  if (id !== 'stage' && id !== 'map') $(id).classList.add('focus');
+  element.className = move;
+  element.style.transform = `translate(${box.left + box.width * x}px, ${box.top + box.height * y}px)`;
 }
-function coach(text, focus, at) {
-  $('coach').hidden = false;
-  $('coach-at').textContent = `訓練 ${at + 1} / ${drill.count}`;
-  $('coach-text').innerHTML = text;
-  focusOn(focus);
+let coached = '';
+function coach(mark, text, hand, at) {
+  const key = `${at}${text}`;
+  if (coached !== key) {
+    coached = key;
+    $('coach').hidden = false;
+    $('coach-at').innerHTML = Array.from({ length: drill.count }, (_, i) => `<i class="${i < at ? 'done' : i === at ? 'now' : ''}"></i>`).join('');
+    $('coach-at').setAttribute('aria-label', `訓練 ${at + 1} / ${drill.count}`);
+    $('coach-text').innerHTML = `${icon(mark, 'large')}<span>${text}</span>`;
+  }
+  pointAt(hand);
 }
 function endDrill(finished) {
   drill = null;
-  focusOn(null);
+  pointAt(null);
+  coached = '';
   $('coach').hidden = true;
   const first = !save.trained;
   save.trained = true;
@@ -172,33 +187,36 @@ function endDrill(finished) {
   if (!finished) { home(); return; }
   paused = true;
   A.cue('level');
-  dialog(`<h2 class="result win">訓練修了</h2><p>${first ? '戦功 100 と、軍需箱をひとつ受け取った。はじめの箱には、希少以上の装備が必ず入っている。' : 'おさらいを終えた。'}</p><div class="row"><button type="button" data-id="home">母港へ</button>${first ? '<button type="button" class="main" data-id="box">箱を開ける</button>' : ''}</div>`, { onPress: ({ id }) => { if (id === 'box') openAll(save, () => { closeDialog(); home(); }); else { closeDialog(); home(); } } });
+  dialog(`<div class="about"><h2 class="result win">訓練修了</h2>${first ? `${art('crate:naval', 'hero')}<p class="sum">${icon('merit', 'gold large')}<b>100</b></p>` : art('boat:kilo:black', 'hero')}</div><div class="row"><button type="button" data-id="home" aria-label="母港へ">${icon('home', 'large')}</button>${first ? `<button type="button" class="main" data-id="box">${icon('box', 'large')}開ける</button>` : ''}</div>`, { onPress: ({ id }) => { if (id === 'box') openAll(save, () => { closeDialog(); home(); }); else { closeDialog(); home(); } } });
 }
 $('btn-skip').addEventListener('click', () => { if (drill) endDrill(false); });
 
 // ─────────────────────────────── 知らせ
 
 // 手柄を立てるたびに、得たものを画面の中ほどへ浮かべる
-function gain(text, points, big = false) {
+function gain(html, points, big = false) {
   const line = document.createElement('p');
   line.className = big ? 'big' : '';
-  line.innerHTML = `${text}${points && !drill ? `<b>＋${Math.round(points * stagePay(ui.stage))}</b>` : ''}`;
+  line.innerHTML = `${html}${points && !drill ? `<b>+${Math.round(points * stagePay(ui.stage))}</b>` : ''}`;
   $('gains').append(line);
   while ($('gains').children.length > 4) $('gains').firstChild.remove();
   setTimeout(() => line.remove(), big ? 2600 : 1900);
 }
-const STREAK = ['', '撃沈', '二隻撃沈', '三隻撃沈', '四隻撃沈　エース', '五隻撃沈　海の悪夢', '六隻撃沈　無双', '単艦全滅'];
+const STREAK = ['', '撃沈', '2隻撃沈', '3隻撃沈', 'エース', '海の悪夢', '無双', '単艦全滅'];
 
-function say(text, kind = '') {
+// 左上の短い知らせ（印と、ひとこと）
+function say(text, kind = '', mark = '') {
   const line = document.createElement('li');
-  line.textContent = text;
   line.className = kind;
+  line.innerHTML = `${mark ? icon(mark) : ''}${text}`;
   $('log').prepend(line);
-  while ($('log').children.length > 5) $('log').lastChild.remove();
-  setTimeout(() => { line.style.opacity = 0; setTimeout(() => line.remove(), 700); }, 7000);
+  while ($('log').children.length > 4) $('log').lastChild.remove();
+  setTimeout(() => { line.style.opacity = 0; setTimeout(() => line.remove(), 700); }, 5000);
 }
-function alertText(text, calm = false, seconds = 2.6) {
-  $('alert').textContent = text;
+// 中央の警告。bearing を渡すと、いま見ている向きから見た方向を矢印で示す
+function alertText(text, calm = false, seconds = 2.6, mark = calm ? '' : 'warn', bearing = null) {
+  const arrow = bearing === null ? '' : `<svg class="ic arrow" viewBox="0 0 24 24" style="transform:rotate(${wrap(bearing - view.bearing)}rad)"><path d="M12 21V4M5 11l7-7 7 7"/></svg>`;
+  $('alert').innerHTML = `${mark ? icon(mark, 'large') : ''}<span>${text}</span>${arrow}`;
   $('alert').className = calm ? 'calm' : '';
   $('alert').hidden = false;
   ui.alertUntil = performance.now() + seconds * 1000;
@@ -210,32 +228,30 @@ function report(event) {
   const { sub } = event;
   const ally = sub && sub.team === me.team;
   switch (event.type) {
-    case 'contact': say(`音源を探知　方位${C.degrees(event.track.bearing)}`); A.cue('contact'); break;
-    case 'torpedo': if (me.dead) break; alertText(`魚雷音！　方位${C.degrees(event.bearing)}`); say(`魚雷音　方位${C.degrees(event.bearing)}`, 'bad'); A.cue('alarm'); buzz(120); break;
-    case 'locked': if (me.dead) break; alertText('魚雷に捕捉された　囮を'); A.cue('locked'); buzz([80, 60, 80]); ui.hunted = performance.now(); break;
-    case 'evade': gain('魚雷をかわした', RULES.reward.evade); A.cue('gain'); break;
-    case 'dummy': alertText('訓練用魚雷が命中'); A.cue('ground'); buzz(200); break;
-    case 'pinged': if (me.dead) break; alertText(`探信音を受けた　方位${C.degrees(event.bearing)}`); A.cue('pinged'); break;
-    case 'echo': say(`反響あり　${event.track.target.spec.name}　${C.range(flat(me, event.track))}`, 'good'); A.cue('echo'); break;
-    case 'ping': if (mine) A.cue('ping'); else if (ally) say(`${sub.name}が探信音を打った`); break;
+    case 'contact': say(`${C.degrees(event.track.bearing)}°`, 'bad', 'ear'); A.cue('contact'); break;
+    case 'torpedo': if (me.dead) break; alertText('魚雷', false, 2.6, 'torpedo', event.bearing); A.cue('alarm'); buzz(120); break;
+    case 'locked': if (me.dead) break; alertText('囮を', false, 2.6, 'warn'); A.cue('locked'); buzz([80, 60, 80]); ui.hunted = performance.now(); break;
+    case 'evade': gain(icon('turn', 'large'), RULES.reward.evade); A.cue('gain'); break;
+    case 'dummy': alertText('命中（訓練弾）'); A.cue('ground'); buzz(200); break;
+    case 'pinged': if (me.dead) break; alertText('見つかった', false, 2.6, 'ping', event.bearing); A.cue('pinged'); break;
+    case 'echo': say(`${event.track.target.spec.name} ${C.range(flat(me, event.track))}`, 'good', 'ping'); A.cue('echo'); break;
+    case 'ping': if (mine) A.cue('ping'); break;
     case 'fire': if (mine) A.cue(event.torpedo.kind === 'shkval' ? 'shkval' : 'fire'); break;
-    case 'decoy': if (mine) { A.cue('decoy'); say('囮を放出'); } break;
-    case 'ground': if (mine) { alertText('海底に接触'); A.cue('ground'); } break;
-    case 'creak': if (mine) { A.cue('creak'); if (event.strain > 0.3) alertText('船体がきしんでいる　深すぎる'); } break;
+    case 'decoy': if (mine) { A.cue('decoy'); } break;
+    case 'ground': if (mine) { alertText('海底'); A.cue('ground'); } break;
+    case 'creak': if (mine) { A.cue('creak'); if (event.strain > 0.3) alertText('深すぎる', false, 2.6, 'depth'); } break;
     case 'explosion': V.blast(event.x, event.z, event.depth, event.onSub); A.cue(Math.hypot(event.x - me.x, event.z - me.z) < 1600 ? 'boom' : 'far'); break;
     case 'hit':
-      if (mine) { alertText(`被雷　${ZONES[event.zone].name}に浸水`, false, 3.5); buzz([200, 60, 300]); } else if (event.owner === me) { gain(`${sub.spec.name}に命中`, RULES.reward.hit); A.cue('gain'); buzz(60); ui.slow = 0.7; if (event.kind === 'shkval') ui.facts.rocket += 1; } else {
-        say(`${event.owner.name}の魚雷が${ally ? sub.name : sub.spec.name}に命中`, ally ? 'bad' : 'good');
+      if (mine) { alertText('被雷', false, 3.5, 'warhead'); buzz([200, 60, 300]); } else if (event.owner === me) { gain(icon('warhead', 'large'), RULES.reward.hit); A.cue('gain'); buzz(60); ui.slow = 0.7; if (event.kind === 'shkval') ui.facts.rocket += 1; } else {
         const heard = me.tracks.get(sub.id);
-        if (!ally && !me.dead && heard && heard.held) gain('探知の支援', RULES.reward.spot);
+        if (!ally && !me.dead && heard && heard.held) gain(icon('ear', 'large'), RULES.reward.spot);
       }
       break;
     case 'sunk':
       V.burst(sub);
-      if (mine) { alertText(event.cause === '航行不能' ? '総員退艦' : `${event.cause}　沈没`, false, 4); A.cue('implode'); ui.over = performance.now() + 3800; } else {
-        const how = event.cause === '航行不能' ? '航行不能' : '沈没';
-        say(ally ? `味方 ${sub.name}（${sub.spec.name}）${how}` : `敵 ${sub.spec.name} ${how}`, ally ? 'bad' : 'good');
-        if (event.killer === me) { ui.facts.prey.push(sub.type); gain(STREAK[Math.min(7, me.stats.sinks)], RULES.reward.sink, true); A.cue(me.stats.sinks > 1 ? 'drop3' : 'drop2'); buzz([60, 40, 160]); ui.slow = 1.2; }
+      if (mine) { alertText(event.cause === '航行不能' ? '総員退艦' : event.cause, false, 4, 'sunk'); A.cue('implode'); ui.over = performance.now() + 3800; } else {
+        say(sub.spec.name, ally ? 'bad' : 'good', 'sunk');
+        if (event.killer === me) { ui.facts.prey.push(sub.type); gain(`${art(`side:${sub.type}`, 'foe')}<br>${STREAK[Math.min(7, me.stats.sinks)]}`, RULES.reward.sink, true); A.cue(me.stats.sinks > 1 ? 'drop3' : 'drop2'); buzz([60, 40, 160]); ui.slow = 1.2; }
       }
       break;
     case 'implode': V.burst(sub, 260); A.cue('implode'); break;
@@ -245,11 +261,11 @@ function report(event) {
 }
 
 function showDeath() {
-  dialog(`<h2 class="result">${me.cause === '航行不能' ? '総員退艦' : '沈没'}</h2><p>${{ 圧壊: '圧壊深度をこえ、船体が水圧に耐えきれなくなった。', 浸水: '入った水が予備浮力をこえ、浮いていられなくなった。', 航行不能: '重い浸水で潜れなくなり、乗員は海面で脱出した。' }[me.cause]}${me.hitBy ? `　攻撃したのは${me.hitBy.spec.name}。` : ''}</p>
-    <div class="row"><button type="button" data-id="watch">戦いを見届ける</button><button type="button" class="main" data-id="skip">結果へ進む</button></div>`, { onPress: ({ id }) => {
+  dialog(`<div class="about"><h2 class="result">${me.cause === '航行不能' ? '総員退艦' : '沈没'}</h2>${art(`boat:${me.type}:${me.paint || 'black'}:0`, 'hero wreck')}<p>${{ 圧壊: '深く潜りすぎた。', 浸水: '浮力を失った。', 航行不能: '浸水で潜れなくなった。' }[me.cause]}</p>${me.hitBy ? `<p class="why">${icon('torpedo')}${art(`side:${me.hitBy.type}`, 'foe mini')}</p>` : ''}</div>
+    <div class="row"><button type="button" data-id="watch">見届ける</button><button type="button" class="main" data-id="skip">結果へ</button></div>`, { onPress: ({ id }) => {
     closeDialog();
     if (id === 'skip') ui.rush = true;
-    else { const mate = battle.subs.find((sub) => sub.team === me.team && !sub.dead); if (mate) { view.subject = mate; view.jump = true; } say('ほかの味方の艦に視点を移した'); }
+    else { const mate = battle.subs.find((sub) => sub.team === me.team && !sub.dead); if (mate) { view.subject = mate; view.jump = true; } }
   } });
 }
 
@@ -264,7 +280,7 @@ function finish() {
   A.hush();
   stayAwake(false);
   const table = (team) => `<table class="crew"><tr><th>${team ? '敵' : '味方'}</th><th>発射</th><th>命中</th><th>撃沈</th></tr>${battle.subs.filter((sub) => sub.team === team).map((sub) => `<tr class="${sub.dead ? 'gone' : ''} ${sub === me ? 'you' : ''}"><td>${sub === me ? 'あなた' : sub.name}　${sub.spec.name}${sub.dead ? `（${sub.cause}）` : ''}</td><td>${sub.stats.fired}</td><td>${sub.stats.hits}</td><td>${sub.stats.sinks}</td></tr>`).join('')}</table>`;
-  showResult(save, { title: won ? '勝利' : result.winner < 0 ? '引き分け' : '敗北', tone: won ? 'win' : 'lose', why: result.why, lines: pay.lines, total: pay.total, rate, bonus: book.bonus, stage: ui.stage, id: ui.type, change, crew: table(0) + table(1) }, { again: () => launch(), home });
+  showResult(save, { title: won ? '勝利' : result.winner < 0 ? '引き分け' : '敗北', tone: won ? 'win' : 'lose', why: result.why, lines: pay.lines, total: pay.total, rate, bonus: book.bonus, stage: ui.stage, id: ui.type, change, prey: ui.facts.prey, crew: table(0) + table(1) }, { again: () => launch(), home });
 }
 
 // 艦を失ったあと、残りの戦いを画面に映さず計算だけで終わらせる
@@ -283,7 +299,7 @@ function pause() {
   paused = true;
   A.rest(true);
   const back = () => { paused = false; A.rest(false); };
-  dialog(`<h2>中断中</h2><p>深度${Math.round(me.depth)}m、経過 ${Math.floor(battle.time / 60)}分。</p><div class="row"><button type="button" data-id="setup">設定と手引き</button><button type="button" data-id="quit">${drill ? '訓練' : '戦い'}をやめる</button><button type="button" class="main" data-id="go">続ける</button></div>`, { onClose: back, onPress: ({ id }) => {
+  dialog(`<h2 class="result">中断中</h2><div class="row"><button type="button" data-id="setup" aria-label="設定と手引き">${icon('sliders', 'large')}</button><button type="button" data-id="quit">${icon('home', 'large')}やめる</button><button type="button" class="main" data-id="go">続ける</button></div>`, { onClose: back, onPress: ({ id }) => {
     if (id === 'go') closeDialog();
     if (id === 'setup') showSetup(() => { paused = false; pause(); });
     if (id === 'quit') { closeDialog(); home(); }
@@ -294,14 +310,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 // ─────────────────────────────── 操艦
 
 const early = () => Boolean(drill && drill.state.at < drill.count - 2);   // 訓練で、まだ副長を紹介していない
-const STANCES = { advance: ['進撃', '敵を追う'], wait: ['待機', '静かに聞く'], leave: ['離脱', '遠ざかる'] };
+const STANCES = { advance: ['進撃', 'advance'], wait: ['待機', 'ear'], leave: ['離脱', 'leave'] };
 function setAuto(value) {
   ui.auto = value;
   if (value) { ui.autoSeen = true; me.silent = false; me.ai.think = 0; } else { ui.waypoint = null; me.course = me.heading; me.helm = 0; }
   $('panel').classList.toggle('auto', value);
-  $('stances').innerHTML = Object.entries(STANCES).map(([id, [name, text]]) => `<button type="button" data-stance="${id}" aria-pressed="${ui.stance === id}">${name}<small>${text}</small></button>`).join('');
+  $('stances').innerHTML = Object.entries(STANCES).map(([id, [name, mark]]) => `<button type="button" data-stance="${id}" aria-pressed="${ui.stance === id}">${icon(mark)}<small>${name}</small></button>`).join('');
 }
-function takeOver() { if (ui.auto) { const point = ui.waypoint; setAuto(false); ui.waypoint = point; say('艦長が操艦を引き取った'); } }
+function takeOver() { if (ui.auto) { const point = ui.waypoint; setAuto(false); ui.waypoint = point; } }
 $('stances').addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button || !me) return;
@@ -362,21 +378,19 @@ function shoot() {
   if (me.dead || battle.result) return;
   const track = me.tracks.get(ui.target);
   if (!readyTubes(me)) { say('装填中'); return; }
-  if (ui.weapon === 'shkval' && !me.shkval) { say('シクヴァルを撃ちつくした'); return; }
+  if (ui.weapon === 'shkval' && !me.shkval) { say('弾切れ', 'bad', 'torpedo'); return; }
   if (me.surfaced) { say('海面では撃てない'); return; }
   const torpedo = fire(battle, me, ui.weapon, track, view.bearing);
-  if (!torpedo) { say('発射管室が使えない', 'bad'); return; }
-  say(track ? `${TORPEDOES[ui.weapon].name}発射　${C.nameOf(track)}へ` : `${TORPEDOES[ui.weapon].name}発射　方位${C.degrees(view.bearing)}`);
+  if (!torpedo) { say('発射管が使えない', 'bad', 'warn'); return; }
 }
 function blow() {
-  if (me.dead || me.blow) { if (me.blow && me.water < waterLimit(me) * RULES.autoTrim) { me.blow = false; me.orderDepth = 60; say('潜航する'); } return; }
-  if (me.air <= 0) { say('高圧空気が残っていない', 'bad'); return; }
+  if (me.dead || me.blow) { if (me.blow && me.water < waterLimit(me) * RULES.autoTrim) { me.blow = false; me.orderDepth = 60; } return; }
+  if (me.air <= 0) { say('空気がない', 'bad', 'blow'); return; }
   takeOver();
   me.air -= 1;
   me.blow = true;
   setSilent(false);
   buzz(80);
-  say('メインタンク・ブロー');
   A.cue('blow');
 }
 const actions = {
@@ -392,7 +406,7 @@ const actions = {
   rate: () => { save.rate = { 2: 4, 4: 8, 8: 2 }[save.rate] || 4; $('btn-rate').textContent = `×${save.rate}`; store(); },
   chart: () => showChart(true),
   close: () => showChart(false),
-  zoom: () => { ui.near = !ui.near; $('btn-zoom').textContent = ui.near ? '海域の全体' : '自艦のまわり'; },
+  zoom: () => { ui.near = !ui.near; $('btn-zoom').innerHTML = `${icon('screen')}${ui.near ? '全体' : '拡大'}`; },
   cam: () => { if (view.subject === me || view.subject.spec.vmax) { const mine = battle.torpedoes.filter((one) => one.owner === me); if (mine.length) { ui.camera = view.subject; view.subject = mine[mine.length - 1]; view.keep = view.far; view.far = 45; } } else backToBoat(); },
 };
 for (const name of Object.keys(actions)) $(`btn-${name}`).addEventListener('click', () => { if (mode !== 'battle') return; A.wake(); if (name !== 'fire') A.cue('tap'); actions[name](); });
@@ -454,7 +468,7 @@ function steer(dt) {
   if (hands || held.has('KeyF') || held.has('KeyR')) takeOver();
   if (ui.auto) return;
   if (hands) { me.course = null; me.helm = helm; ui.waypoint = null; ui.hands = true; } else if (ui.hands) { ui.hands = false; me.helm = 0; me.course = wrap(me.heading + me.yaw * 8); }   // 手を放したら、その針路を保つ
-  if (ui.waypoint) { if (flat(me, ui.waypoint) < 160) { ui.waypoint = null; me.course = me.heading; say('指示した地点に着いた'); } else me.course = bearingTo(me, ui.waypoint); }
+  if (ui.waypoint) { if (flat(me, ui.waypoint) < 160) { ui.waypoint = null; me.course = me.heading; say('到着', '', 'compass'); } else me.course = bearingTo(me, ui.waypoint); }
   const dive = (held.has('KeyF') ? 1 : 0) - (held.has('KeyR') ? 1 : 0);
   if (dive) { ui.dive = (ui.dive || me.orderDepth) + dive * 70 * dt; me.orderDepth = clamp(Math.round(ui.dive / 5) * 5, 15, deepest()); if (me.blow && me.orderDepth > 30 && dive > 0) me.blow = false; } else ui.dive = 0;
 }
@@ -498,14 +512,15 @@ function gauges() {
   const limit = waterLimit(me);
   let state = '';
   if (me.dead) state = me.cause;
-  else if (me.surfaced && me.stranded > 0) state = `潜れない　退艦まで${Math.ceil((RULES.strandTime - me.stranded) / save.rate)}秒`;
-  else if (me.net > 0) state = '浸水で沈みつつある';
-  else if (me.zones.some((zone) => zone.breach > 0.003)) state = '浸水中';
-  else if (me.depth > me.spec.test) state = '試験深度をこえている';
+  else if (me.surfaced && me.stranded > 0) state = `退艦まで${Math.ceil((RULES.strandTime - me.stranded) / save.rate)}`;
+  else if (me.net > 0) state = '沈みつつある';
+  else if (me.zones.some((zone) => zone.breach > 0.003)) state = '浸水';
+  else if (me.depth > me.spec.test) state = '深すぎる';
   else if (under < 45 && me.speed > 3) state = '海底が近い';
-  else if (me.snorkel) state = '充電中（音が大きい）';
-  else if (me.cavitating) state = `泡が出ている　${Math.floor(quiet)}knまで落とす`;
-  else if (health(me, 'control') < 0.6) state = '発令所の損傷で耳が鈍い';
+  else if (me.snorkel) state = '充電中';
+  else if (me.cavitating) state = `泡　${Math.floor(quiet)}kn以下へ`;
+  else if (health(me, 'control') < 0.6) state = '聴音低下';
+  if (state) state = `${icon(me.cavitating && /泡/.test(state) ? 'cav' : 'warn')}${state}`;
   put('state', state);
 
   const scale = 100 / deepest();
@@ -522,27 +537,30 @@ function gauges() {
 
   const ready = readyTubes(me);
   const loading = me.tubes.find((tube) => !tube.ready);
-  put('btn-weapon', `${TORPEDOES[ui.weapon].name}<small>${ui.weapon === 'shkval' ? `残り ${me.shkval}` : `${TORPEDOES[ui.weapon].speed}kn 残り ${me.stock + ready}`}</small>`);
-  put('btn-target', track ? `${C.nameOf(track)}<small>照準 ${Math.round(track.q * 100)}%</small>` : `標的なし<small>${me.tracks.size ? '押して選ぶ' : '視線へ撃つ'}</small>`);
+  const face = (picture, name, badge = '') => `${picture}<small>${name}</small>${badge === '' ? '' : `<i class="badge">${badge}</i>`}`;
+  put('btn-weapon', face(art(`torpedo:${ui.weapon}`), `${TORPEDOES[ui.weapon].speed}kn`, ui.weapon === 'shkval' ? me.shkval : me.stock + ready));
+  // 正体がわかるまでは、影だけを見せる
+  put('btn-target', track ? `${track.q > 0.6 ? art(`side:${track.target.type}`, 'foe') : icon('sub', 'unknown')}<span class="aim"><i style="width:${Math.round(track.q * 100)}%" class="${track.q >= 0.5 ? 'good' : ''}"></i></span>` : `${icon('guide', 'faint')}<small>標的なし</small>`);
   $('btn-fire').classList.toggle('hot', Boolean(track && track.q > 0.6 && ready && flat(me, track) < 5500 && !me.dead));
   $('btn-decoy').classList.toggle('hot', Boolean(!me.dead && ui.hunted && performance.now() - ui.hunted < 5000));
-  put('btn-auto', `副長<small>${ui.auto ? 'まかせている' : 'まかせる'}</small>`);
+  put('btn-auto', face(icon('wheel'), '副長'));
   $('btn-auto').setAttribute('aria-pressed', ui.auto);
   $('btn-auto').disabled = early();
-  put('btn-fire', `発射<small>${ready}/${me.spec.tubes}門${loading && me.stock ? (me.silent ? '　装填停止' : `　次弾${Math.round(loading.left * 100)}%`) : ''}</small>`);
+  put('btn-fire', `発射<span class="tubes">${me.tubes.map((tube) => `<i class="${tube.ready ? 'on' : ''}" ${tube === loading && me.stock ? `style="--p:${Math.round(tube.left * 100)}%"` : ''}></i>`).join('')}</span>`);
   $('btn-fire').classList.toggle('unsure', !track || track.q < 0.5);
   $('btn-fire').disabled = me.dead || !ready;
   const wait = RULES.pingWait - (battle.time - me.pingAt);
-  put('btn-ping', `探信<small>${wait > 0 ? `${Math.ceil(wait / save.rate)}秒` : '使える'}</small>`);
+  put('btn-ping', face(icon('ping'), wait > 0 ? Math.ceil(wait / save.rate) : '探信'));
   $('btn-ping').disabled = me.dead || wait > 0;
-  put('btn-decoy', `囮<small>残り ${me.decoys}</small>`);
+  put('btn-decoy', face(icon('decoys'), '囮', me.decoys));
   $('btn-decoy').disabled = me.dead || !me.decoys;
-  put('btn-silent', `無音<small>${me.silent ? '解除' : '5kn以下'}</small>`);
+  put('btn-silent', face(icon('noise'), '無音'));
   $('btn-silent').setAttribute('aria-pressed', me.silent);
-  put('btn-blow', me.blow ? `潜航<small>${me.water > limit * RULES.autoTrim ? '重すぎる' : '戻る'}</small>` : `浮上<small>空気 ${me.air}</small>`);
+  put('btn-blow', me.blow ? face(icon('dive'), me.water > limit * RULES.autoTrim ? '重い' : '潜航') : face(icon('blow'), '浮上', me.air));
   $('btn-blow').classList.toggle('urgent', !me.blow && me.net > 0);
   $('btn-cam').hidden = !(view.subject !== me && !view.subject.tubes) && !battle.torpedoes.some((one) => one.owner === me);
-  put('btn-cam', view.subject.tubes ? '魚雷を見る' : '艦へ戻る');
+  put('btn-cam', `${view.subject.tubes ? art(`torpedo:${ui.weapon}`) : icon('sub')}`);
+  $('btn-cam').setAttribute('aria-label', view.subject.tubes ? '魚雷を見る' : '艦へ戻る');
 }
 
 // ─────────────────────────────── 毎コマの進行
@@ -558,7 +576,7 @@ function advance(dt) {
     left -= now;
     if (!drill) for (const sub of battle.subs) if (sub !== me && !sub.dead) think(battle, sub, now, ui.stage);
     if (ui.auto && !me.dead) {
-      if (ui.waypoint && flat(me, ui.waypoint) < 200) { ui.waypoint = null; say('指示した地点に着いた'); }
+      if (ui.waypoint && flat(me, ui.waypoint) < 200) { ui.waypoint = null; say('到着', '', 'compass'); }
       assist(battle, me, now, ui.waypoint ? 'goto' : ui.stance, ui.waypoint || me.tracks.get(ui.target));
     }
     step(battle, now);
@@ -578,7 +596,7 @@ function frame(dt) {
   if (mode === 'loading') return;
   if (mode === 'dock') { V.drawDock(dt, innerWidth < innerHeight ? D.dockShift() : 0.2); return; }
   if (ui.done) return;
-  if (ui.rush) { alertText('戦いの続きを計算している', true, 1); rush(); return; }
+  if (ui.rush) { alertText('計算中', true, 1); rush(); return; }
   const stopped = paused || (isOpen() && !me.dead);   // 沈んだあとは、窓を開いていても戦いは進む
   const sdt = stopped ? 0 : advance(dt);
   if (!view.subject.tubes && !battle.torpedoes.includes(view.subject)) backToBoat();
@@ -607,7 +625,7 @@ function frame(dt) {
     if (ui.chart) {
       chartAt = C.drawChart($('map'), battle, me, { ...options, near: ui.near });
       C.drawFall($('fall'), me, target);
-      put('chart-info', `針路${C.degrees(me.heading)}　${Math.abs(me.speed).toFixed(0)}kn　深度${Math.round(me.depth)}m${me.spec.towed ? `<br>曳航ソナー ${towedReady(me) ? '使用中' : me.speed >= 13 ? '速すぎて使えない' : '直進すると使える'}` : ''}`);
+      put('chart-info', `針路${C.degrees(me.heading)}　${Math.abs(me.speed).toFixed(0)}kn　深度${Math.round(me.depth)}m${me.spec.towed ? `<br>曳航ソナー ${towedReady(me) ? '使用中' : me.speed >= 13 ? '速すぎる' : '直進で使える'}` : ''}`);
     } else C.drawChart($('mini'), battle, me, { ...options, small: true });
     ui.throttleClock = (ui.throttleClock || 0) + 1;
     if (ui.throttleClock % 12 === 0) drawThrottle();
@@ -636,6 +654,11 @@ function loop(now) {
   if (real < 500) { slow += real; count += 1; }
   if (count >= 90) { if (slow / count > 30) V.lowerQuality(); slow = 0; count = 0; }
 }
+
+// HTMLに書いた data-icon の場所へ、印を描き入れる
+document.querySelectorAll('[data-icon]').forEach((one) => { one.innerHTML = icon(one.dataset.icon); });
+$('hand').firstElementChild.innerHTML = HAND;
+$('veil').innerHTML = icon('sub', 'large');
 
 try {
   D.initDock({ save, store, onSortie: () => launch(), onDrill: () => launch({ drill: true }), onGuide: () => showGuide(D.draw), onSetup: () => showSetup(D.draw) });

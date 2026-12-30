@@ -42,22 +42,22 @@
     </div>
     <canvas id="compass" aria-hidden="true"></canvas>
     <ol id="log" aria-live="polite"></ol>
-    <button type="button" id="btn-chart" aria-label="海図とソナーを開く"><canvas id="mini"></canvas><span>海図・ソナー</span></button>
+    <button type="button" id="btn-chart" aria-label="海図とソナーを開く"><canvas id="mini"></canvas></button>
     <button type="button" id="btn-cam" hidden>魚雷を見る</button>
     <p id="alert" role="alert" hidden></p>
     <div id="gains" aria-live="polite"></div>
-    <div id="coach" hidden><p><b id="coach-at"></b><button type="button" id="btn-skip">訓練をやめる</button></p><p id="coach-text" aria-live="polite"></p></div>
+    <div id="coach" hidden><p><span id="coach-at" role="img"></span><button type="button" id="btn-skip" aria-label="訓練をやめる">✕</button></p><p id="coach-text" aria-live="polite"></p></div>
 
     <!-- 操艦と兵器。並べ方は、画面の縦横と、副長にまかせているかどうかで style.css が変える -->
     <div id="panel">
       <canvas id="damage" aria-label="艦の損傷"></canvas>
       <p id="state"></p>
       <dl id="read">
-        <div><dt>速力</dt><dd id="r-speed"></dd></div>
-        <div><dt>針路</dt><dd id="r-course"></dd></div>
-        <div><dt>深度</dt><dd id="r-depth"></dd></div>
-        <div><dt>騒音</dt><dd id="r-noise"></dd></div>
-        <div id="r-power-row"><dt>電池</dt><dd id="r-power"></dd></div>
+        <div><dt data-icon="speed" aria-label="速力"></dt><dd id="r-speed"></dd></div>
+        <div><dt data-icon="compass" aria-label="針路"></dt><dd id="r-course"></dd></div>
+        <div><dt data-icon="depth" aria-label="深度"></dt><dd id="r-depth"></dd></div>
+        <div><dt data-icon="sound" aria-label="騒音"></dt><dd id="r-noise"></dd></div>
+        <div id="r-power-row"><dt data-icon="battery" aria-label="電池"></dt><dd id="r-power"></dd></div>
       </dl>
       <div class="levers">
         <div class="lever" id="throttle" role="slider" tabindex="0" aria-label="速力"></div>
@@ -82,24 +82,25 @@
   <div id="chart" role="dialog" aria-modal="true" aria-label="海図とソナー" hidden>
     <div class="chart-head"><p id="chart-info"></p><button type="button" id="btn-zoom">自艦のまわり</button><button type="button" id="btn-close">閉じる</button></div>
     <canvas id="map"></canvas>
-    <p class="note" id="chart-note">海図を押すとその場所へ向かう。赤い目標を押すと標的にする。</p>
+    <p class="note" id="chart-note" hidden></p>
     <canvas id="fall"></canvas>
-    <p class="note">ソナー：横が方位、下へ行くほど昔の音。明るい筋が、何かが音を出している方位。</p>
   </div>
 
   <!-- 母港 -->
   <main id="dock">
     <header>
       <p class="back"><a href="/apps/">← Apps</a></p>
-      <h1>無音潜航<small>潜水艦 7対7</small></h1>
+      <h1>無音潜航</h1>
       <p id="wallet"></p>
     </header>
-    <div id="dock-body"><p class="loading">潜航の準備をしています…</p></div>
+    <div id="dock-body"><p class="loading">…</p></div>
     <nav id="tabs" aria-label="母港の画面"></nav>
     <noscript><p>このゲームを遊ぶには JavaScript が必要です。</p></noscript>
   </main>
 
-  <p id="veil" hidden>潜航中…</p>
+  <!-- 訓練航海で、触る場所を示す指 -->
+  <div id="hand" aria-hidden="true" hidden><span></span></div>
+  <p id="veil" hidden></p>
   <div id="dialog" role="dialog" aria-modal="true" hidden></div>
 </body>
 </html>

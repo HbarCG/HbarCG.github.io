@@ -24,9 +24,11 @@ export function fit(canvas) {
 // ─────────────────────────────── 海図
 
 let sheet = null;
-export function drawSheet(ocean, light) {
-  const size = light ? 560 : 900;
-  sheet = document.createElement('canvas');
+export function drawSheet(ocean, light) { sheet = terrain(ocean, light ? 560 : 900); }
+
+// 海底の地形を真上から見た絵
+export function terrain(ocean, size) {
+  const sheet = document.createElement('canvas');
   sheet.width = sheet.height = size;
   sheet.reach = ocean.reach;
   const c = sheet.getContext('2d');
@@ -50,6 +52,7 @@ export function drawSheet(ocean, light) {
     image.data[k * 4 + 3] = 255;
   }
   c.putImageData(image, 0, 0);
+  return sheet;
 }
 
 function boat(c, x, y, heading, size, color, solid) {
