@@ -1,10 +1,11 @@
 // 無音潜航：全体の進行・戦いの操作・保存。母港は dock.js、結果と箱は rewards.js、訓練は tutorial.js。
 import { SUBS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, stagePay } from './data.js';
-import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, launchMissile, missileBar } from './engine.js';
+import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, launchMissile, missileBar, watchers } from './engine.js';
 import { think, assist } from './ai.js';
 import { thinkShip } from './shipai.js';
 import { beginMission, missionOf } from './mission.js';
 import { surfaceBlast, shipHigh } from './surface.js';
+import * as H from './help.js';
 import { makeRosters } from './roster.js';
 import { readSave, boatOf, boatMods, afterBattle, collection, newMedals } from './growth.js';
 import { $, dialog, closeDialog, isOpen, buzz } from './dialog.js';
@@ -46,6 +47,7 @@ const view = { bearing: 0, offset: 0, pitch: 0.2, far: 200, subject: null, jump:
 const card = (picture, title, text) => `<div class="lesson">${picture}<div><b>${title}</b><p>${text}</p></div></div>`;
 function showGuide(then) {
   dialog(`<div class="lessons">
+    ${card(icon('info', 'large'), '印がわからない', '触れると説明が出る。ボタンは押しつづけるか、「？」を押してから触れる。')}
     ${card(icon('ear', 'large'), '聞く', '遅いほど、よく聞こえる。真後ろは聞こえない。')}
     ${card(icon('noise', 'large'), '聞かれない', '泡を出さない速さで。点線（水温の境目）の下へ。')}
     ${card(art('torpedo:fast'), '撃つ', '輪が半分をこえたら。撃ったら動く。')}
@@ -61,7 +63,7 @@ function showGuide(then) {
 
 function showSetup(then) {
   const full = document.documentElement.requestFullscreen;
-  const row = (id, mark, name, on) => `<button type="button" data-id="${id}" aria-pressed="${on}">${icon(mark, 'large')}${name}<i class="switch"></i></button>`;
+  const row = (id, mark, name, on) => `<button type="button" data-id="${id}" data-help="set:${id}" aria-pressed="${on}">${icon(mark, 'large')}${name}<i class="switch"></i></button>`;
   dialog(`<div class="switches">${row('sound', 'sound', '音', A.isOn())}${row('helper', 'wheel', '副長にまかせて始める', helped())}${row('light', 'battery', '軽い描画', lightly())}${full ? row('full', 'screen', '全画面', Boolean(document.fullscreenElement)) : ''}</div>
     ${full ? '' : '<p class="note">iPhoneの全画面は、共有ボタン →「ホーム画面に追加」。</p>'}<div class="row"><button type="button" data-id="guide">${icon('info')}手引き</button><button type="button" class="main" data-id="close">閉じる</button></div>`, {
     onClose: then,
@@ -140,12 +142,13 @@ function sortie(options = {}) {
     const state = makeDrill(seen);
     drill = { state, count: state.count, looked: (n) => { seen.looked += n; } };
   } else if (mission) tellGoal();
-  else say(MAPS[mapId].name, '', 'compass');
+  else { say(MAPS[mapId].name, '', 'compass'); H.helpOnce('#score', $('score')); }
   stayAwake(true);
   A.cue('bell');
 }
 
 function home() {
+  H.setAsking(false);
   const story = ui && ui.story;
   mode = 'dock';
   battle = null;
@@ -225,6 +228,8 @@ function say(text, kind = '', mark = '') {
   const line = document.createElement('li');
   line.className = kind;
   line.innerHTML = `${mark ? icon(mark) : ''}${text}`;
+  line.dataset.words = text;
+  line.dataset.help = `log:${mark}`;
   $('log').prepend(line);
   while ($('log').children.length > 4) $('log').lastChild.remove();
   setTimeout(() => { line.style.opacity = 0; setTimeout(() => line.remove(), 700); }, 5000);
@@ -273,7 +278,7 @@ function report(event) {
       break;
     case 'implode': V.burst(sub, 260); A.cue('implode'); break;
     case 'step': if (battle.goal && !battle.result) { tellGoal(); A.cue('level'); buzz(60); } break;
-    case 'spotted': if (me.dead) break; alertText('見つかった', false, 2.6, 'wise'); A.cue('spotted'); buzz(150); break;
+    case 'spotted': if (me.dead) break; alertText(`見つかった<small>${seenName(event.by)}</small>`, false, 3, 'wise', C.watchBearing(me, event.by)); A.cue('spotted'); buzz(150); break;
     case 'charge': if (flat(me, event.charge) < 1500) { alertText('爆雷', false, 2.2, 'warhead', bearingTo(me, event.charge)); A.cue('splash'); } break;
     case 'shock': if (mine) { if (event.power > 0.03) alertText(event.power > 0.15 ? '直撃' : '至近弾', false, 2, 'warhead'); buzz([100, 40, 160]); } break;
     case 'mine': say('機雷', 'bad', 'mine'); A.cue('contact'); break;
@@ -335,7 +340,7 @@ function pause() {
   paused = true;
   A.rest(true);
   const back = () => { paused = false; A.rest(false); };
-  dialog(`<h2 class="result">中断中</h2><div class="row"><button type="button" data-id="setup" aria-label="設定と手引き">${icon('sliders', 'large')}</button><button type="button" data-id="quit">${icon('home', 'large')}やめる</button><button type="button" class="main" data-id="go">続ける</button></div>`, { onClose: back, onPress: ({ id }) => {
+  dialog(`<h2 class="result">中断中</h2><div class="row"><button type="button" data-id="setup" data-help="do:setup">${icon('sliders', 'large')}設定</button><button type="button" data-id="quit">${icon('home', 'large')}やめる</button><button type="button" class="main" data-id="go">続ける</button></div>`, { onClose: back, onPress: ({ id }) => {
     if (id === 'go') closeDialog();
     if (id === 'setup') showSetup(() => { paused = false; pause(); });
     if (id === 'quit') { closeDialog(); home(); }
@@ -351,7 +356,7 @@ function setAuto(value) {
   ui.auto = value;
   if (value) { ui.autoSeen = true; me.silent = false; me.ai.think = 0; } else { ui.waypoint = null; me.course = me.heading; me.helm = 0; }
   $('panel').classList.toggle('auto', value);
-  $('stances').innerHTML = Object.entries(STANCES).map(([id, [name, mark]]) => `<button type="button" data-stance="${id}" aria-pressed="${ui.stance === id}">${icon(mark)}<small>${name}</small></button>`).join('');
+  $('stances').innerHTML = Object.entries(STANCES).map(([id, [name, mark]]) => `<button type="button" data-stance="${id}" data-help="stance:${id}" aria-pressed="${ui.stance === id}">${icon(mark)}<small>${name}</small></button>`).join('');
 }
 function takeOver() { if (ui.auto) { const point = ui.waypoint; setAuto(false); ui.waypoint = point; } }
 $('stances').addEventListener('click', (event) => {
@@ -491,6 +496,7 @@ stage.addEventListener('contextmenu', (event) => event.preventDefault());
 const held = new Set();
 window.addEventListener('keydown', (event) => {
   if (mode !== 'battle' || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (H.helping()) { H.setAsking(false); event.preventDefault(); return; }   // 説明を閉じるだけにする
   if (isOpen()) return;
   const { code } = event;
   if (code === 'Escape') { if (ui.chart) showChart(false); else pause(); return; }
@@ -621,7 +627,27 @@ function tellGoal() {
   alertText(text, true, 3.4, mark);
   ui.weapon = battle.goal.kind === 'strike' ? 'missile' : 'fast';
   ui.target = null;
+  missionPanel();
+  H.helpOnce(goalKey(), $('mission'));   // はじめての種類の目的は、何をすればよいかを言葉でも見せる
 }
+// こちらに気づいている敵の一覧。目の色は、赤が正確につかまれている、黄色が気づかれかけている
+const seenName = (sub) => { const track = me.tracks.get(sub.id); return track ? C.nameOf(track) : '不明の敵'; };
+function seenPanel() {
+  const list = me.dead ? [] : watchers(battle, me);
+  $('seen').hidden = !list.length;
+  const most = innerHeight < 700 ? 2 : 3;   // 低い画面では、ほかの計器に重ならないよう減らす
+  put('seen', list.slice(0, most).map(({ sub, sure }) => {
+    const track = me.tracks.get(sub.id);
+    const turn = wrap(C.watchBearing(me, sub) - (ui.scope ? ui.aim : view.bearing));
+    return `<p class="${sure ? 'sure' : ''}">${icon('wise')}${track && track.q > 0.6 ? art(`side:${sub.type}`, 'foe') : '<b>？</b>'}<svg class="ic" viewBox="0 0 24 24" style="transform:rotate(${Math.round(turn * 12) / 12}rad)"><path d="M12 21V4M5 11l7-7 7 7"/></svg></p>`;
+  }).join('') + (list.length > most ? `<small>ほか${list.length - most}</small>` : ''));
+}
+function seenText() {
+  const list = watchers(battle, me);
+  if (!list.length) return 'いまは、だれにも気づかれていない。';
+  return list.map(({ sub, sure }) => `${seenName(sub)}（${me.tracks.has(sub.id) ? `${C.degrees(C.watchBearing(me, sub))}°、${C.range(flat(me, sub))}` : `およそ${C.degrees(C.watchBearing(me, sub))}°`}）${sure ? 'に見つかっている' : 'が気づきかけている'}。`).join('');
+}
+const goalKey = () => `goal:${battle.goal.away ? 'away' : battle.goal.kind}`;
 function missionPanel() {
   const { goal, heat } = battle;
   const [mark, text] = goalFace();
@@ -774,7 +800,7 @@ function frame(dt) {
   if (mode === 'dock') { V.drawDock(dt, innerWidth < innerHeight ? D.dockShift() : 0.2); return; }
   if (ui.done) return;
   if (ui.rush) { alertText('計算中', true, 1); rush(); return; }
-  const stopped = paused || (isOpen() && !me.dead);   // 沈んだあとは、窓を開いていても戦いは進む
+  const stopped = paused || H.helping() || (isOpen() && !me.dead);   // 沈んだあとは、窓を開いていても戦いは進む
   const sdt = stopped ? 0 : advance(dt);
   if (!view.subject.tubes && !battle.torpedoes.includes(view.subject)) backToBoat();
   if (drill && !stopped && drill.state.update(dt, coach, () => { A.cue('gain'); buzz(30); })) { endDrill(true); return; }
@@ -801,6 +827,7 @@ function frame(dt) {
   if (ui.slowClock > 0.09) {
     ui.slowClock = 0;
     gauges();
+    seenPanel();
     C.drawDamage($('damage'), me);
     C.drawCompass($('compass'), battle, me, ui.scope ? ui.aim : view.bearing, target, blink);
     const options = { target: ui.target, waypoint: ui.waypoint, blink, towed: towedReady(me), view: ui.scope ? ui.aim : view.bearing };
@@ -843,6 +870,14 @@ $('hand').firstElementChild.innerHTML = HAND;
 $('veil').innerHTML = icon('sub', 'large');
 
 try {
+  H.startHelp({ told: () => save.told, keep: store, drilling: () => Boolean(drill) });
+  H.addHelp({
+    '#stage': () => (mode === 'dock' ? ['いまの艦', 'なぞると、回して見られる。'] : H.textOf('sea')),
+    '#mission': () => { const [name, text] = H.textOf(goalKey()); return [name, text + (battle.mission.hide ? '見つかりつづけると失敗。' : '')]; },
+    '#seen': () => ['気づいている敵', `${seenText()}赤い目は正確につかまれているしるし。矢印は、いま見ている向きから見た方角。海や海図でも、その船に目の印が付く。`],
+    '#heat': () => ['発見度', `${seenText()}赤い輪は、知られている度合い。${battle.mission.hide ? '一周すると失敗になる。' : ''}静かに深く離れると下がる。`],
+    '#btn-weapon': () => (ui.weapon === 'missile' ? ['巡航ミサイル', '陸の基地を撃つ。押すと、魚雷に変わる。右上の数字は残り。'] : [TORPEDOES[ui.weapon].name, `${TORPEDOES[ui.weapon].text}。押すと、撃つ種類が変わる。右上の数字は残り。`]),
+  });
   D.initDock({ save, store, onSortie: () => launch(), onDrill: () => launch({ drill: true }), onStory: (id) => launch({ story: id }), onGuide: () => showGuide(D.draw), onSetup: () => showSetup(D.draw) });
   V.initView(stage, lightly());
   D.enterDock();

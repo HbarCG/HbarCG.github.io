@@ -1,7 +1,7 @@
 // 無音潜航：物語の作戦の進行係。敵を並べ、目的を順に見張り、成功と失敗を決める。画面のことは知らない。
 import { MISSIONS } from './story.js';
 import { KNOT } from './data.js';
-import { addUnit, bearingTo, flat, wrap, clamp } from './engine.js';
+import { addUnit, bearingTo, flat, wrap, clamp, watchers } from './engine.js';
 import { seeded } from './ocean.js';
 
 const HEAT_UP = 0.6;      // 見つかっているあいだ、1秒に増える「発見度」（100で完全に発見）
@@ -103,8 +103,9 @@ function tick(battle, dt) {
   if (me.dead) { end(battle, false, '艦を失った'); return; }
 
   // 発見度：敵のだれかが、こちらの位置をつかんでいるか
-  const caught = battle.subs.some((sub) => { if (sub.team === 0 || sub.dead) return false; const track = sub.tracks.get(me.id); return track && track.q > 0.5 && battle.time - track.lastHeld < 25; });
-  if (caught && !battle.caught) { battle.spotted += 1; battle.events.push({ type: 'spotted' }); }
+  const finder = watchers(battle, me).find((one) => one.sure);
+  const caught = Boolean(finder);
+  if (caught && !battle.caught) { battle.spotted += 1; battle.events.push({ type: 'spotted', by: finder.sub }); }
   battle.caught = caught;
   battle.heat = clamp(battle.heat + (caught ? HEAT_UP : -HEAT_DOWN) * dt, 0, 100);
   const hiding = mission.hide && !battle.loud;

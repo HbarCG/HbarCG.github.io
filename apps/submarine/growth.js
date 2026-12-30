@@ -416,7 +416,7 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
 
 const blank = () => ({
   version: 2, merit: 0, exp: 0, parts: 0, owned: ['kilo'], pick: 'kilo', boats: {}, items: [], seen: {}, paints: ['black'], boxes: { salvage: 0, naval: 0, secret: 0 }, dry: 0,
-  tasks: [], lastTask: '', medals: [], prey: {}, best: { sinks: 0, stage: 0, plus: 0 }, story: {}, stage: 1, open: 1, map: 'any', rate: 4, trained: false, helper: null, light: null, full: null,
+  tasks: [], lastTask: '', medals: [], prey: {}, best: { sinks: 0, stage: 0, plus: 0 }, story: {}, stage: 1, open: 1, map: 'any', rate: 4, trained: false, helper: null, light: null, full: null, told: [],
   count: { fights: 0, wins: 0, sinks: 0, hits: 0, evades: 0, spots: 0, zone: 0, survive: 0, doubles: 0, clean: 0, deep: 0, rocket: 0, strikes: 0, boxes: 0, upgrades: 0, tasks: 0 },
 });
 

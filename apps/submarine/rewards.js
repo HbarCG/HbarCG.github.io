@@ -11,7 +11,7 @@ import * as A from './audio.js';
 const wait = (ms) => new Promise((done) => { setTimeout(done, calm() ? 0 : ms); });
 
 // 性能の伸びを、印と数字だけで並べる
-export const chips = (mods) => `<span class="chips">${Object.entries(mods).map(([key, value]) => `<span title="${STATS[key].name}">${icon(key)}+${STATS[key].unit === 'dB' ? `${value.toFixed(1)}dB` : `${Math.max(1, Math.round(value))}${STATS[key].unit}`}</span>`).join('')}</span>`;
+export const chips = (mods) => `<span class="chips">${Object.entries(mods).map(([key, value]) => `<span data-help="stat:${key}">${icon(key)}+${STATS[key].unit === 'dB' ? `${value.toFixed(1)}dB` : `${Math.max(1, Math.round(value))}${STATS[key].unit}`}</span>`).join('')}</span>`;
 
 // 数字を少しずつ増やして見せる
 async function countUp(element, to, ms) {
@@ -40,15 +40,15 @@ export function showResult(save, data, { again, home }) {
   const next = SUB_ORDER.find((one) => !save.owned.includes(one));
   const total = Object.values(save.boxes).reduce((sum, n) => sum + n, 0);
   dialog(`<h2 class="result ${data.tone}">${data.title}</h2>
-    ${data.story ? `<div class="stars">${data.stars.map((on, i) => `<span class="${on ? 'on' : ''}">${icon('star', 'large')}${icon(i ? STARS[data.story.stars[i - 1]].icon : 'flag')}</span>`).join('')}</div>` : ''}
+    ${data.story ? `<div class="stars">${data.stars.map((on, i) => `<span class="${on ? 'on' : ''}" data-say="${on ? '取った星' : 'まだ取っていない星'}|${i ? (data.story.stars[i - 1] === 'time' ? `${Math.round(data.story.limit / 60)}分以内に果たす。` : data.story.stars[i - 1] === 'shots' ? `使う魚雷を${data.story.shots}本までにおさえる。` : `${STARS[data.story.stars[i - 1]].text}。`) : '任務を果たす。'}">${icon('star', 'large')}${icon(i ? STARS[data.story.stars[i - 1]].icon : 'flag')}</span>`).join('')}</div>` : ''}
     ${data.story && data.tone === 'win' ? `<p class="why">${data.why}</p>` : ''}
     ${data.prey.length ? `<div class="prey">${data.prey.map((type) => `<span>${art(`side:${type}`, 'foe')}</span>`).join('')}</div>` : data.story && data.tone === 'win' ? '' : `<p class="why">${data.why}</p>`}
-    <div class="gain">${data.lines.map(([name, n, value]) => `<span title="${name}" class="later">${icon(LINE_ICONS[name] || 'merit', 'large')}${n > 1 ? `<i>×${n}</i>` : ''}<b>${Math.round(value)}</b></span>`).join('')}</div>
-    <p class="sum">${icon('merit', 'gold large')}<b id="sum">0</b></p>
-    <div class="grow">${art(`boat:${id}:${boat.paint}:0`)}${ring(change.from.level)}<div class="meter"><i id="lvbar" style="width:${change.from.level >= MAX_LEVEL ? 100 : (change.from.exp / levelNeed(change.from.level)) * 100}%"></i></div></div>
+    <div class="gain">${data.lines.map(([name, n, value]) => `<span data-help="line:${name}" class="later">${icon(LINE_ICONS[name] || 'merit', 'large')}${n > 1 ? `<i>×${n}</i>` : ''}<b>${Math.round(value)}</b></span>`).join('')}</div>
+    <p class="sum" data-help="sum">${icon('merit', 'gold large')}<b id="sum">0</b></p>
+    <div class="grow" data-help="level">${art(`boat:${id}:${boat.paint}:0`)}${ring(change.from.level)}<div class="meter"><i id="lvbar" style="width:${change.from.level >= MAX_LEVEL ? 100 : (change.from.exp / levelNeed(change.from.level)) * 100}%"></i></div></div>
     <div id="news"></div>
     ${data.crew ? `<details><summary>${icon('book')}成績</summary>${data.crew}</details>` : ''}
-    <div class="row"><button type="button" data-id="home" aria-label="母港へ">${icon('home', 'large')}</button><button type="button" data-id="again" aria-label="再出撃">${icon('reload', 'large')}</button>${total ? `<button type="button" class="main" data-id="box" aria-label="箱を開ける">${icon('box', 'large')}${total}</button>` : ''}</div>`, {
+    <div class="row"><button type="button" data-id="home" data-say="母港へ|母港に帰って、艦や装備を整える。">${icon('home', 'large')}<small>母港</small></button><button type="button" data-id="again" data-say="もう一度|同じ戦いに、もう一度出る。">${icon('reload', 'large')}<small>もう一度</small></button>${total ? `<button type="button" class="main" data-id="box" aria-label="箱を開ける">${icon('box', 'large')}<small>箱 ${total}</small></button>` : ''}</div>`, {
     onPress: ({ id: act }) => {
       if (act === 'box') openAll(save, () => { closeDialog(); home(); });
       if (act === 'again') { closeDialog(); again(); }
@@ -57,7 +57,7 @@ export function showResult(save, data, { again, home }) {
   });
 
   const box = $('dialog').firstElementChild;
-  const news = (html, kind = '') => { if (!box.isConnected) return; const p = document.createElement('div'); p.className = `news ${kind}`; p.innerHTML = html; $('news').append(p); };
+  const news = (html, kind = '', say = '') => { if (!box.isConnected) return; const p = document.createElement('div'); p.className = `news ${kind}`; p.innerHTML = html; if (say) p.dataset.say = say; $('news').append(p); };
   (async () => {
     for (const line of box.querySelectorAll('.gain .later')) { line.classList.remove('later'); A.cue('tick'); await wait(190); if (!box.isConnected) return; }
     await countUp($('sum'), data.total, 700);
@@ -75,13 +75,13 @@ export function showResult(save, data, { again, home }) {
       await wait(260);
     }
     if (!box.isConnected) return;
-    if (change.to.level > change.from.level) news(`${icon('up', 'large')}<span>強化点<b>${freePoints(boat)}</b></span>`, 'good');
-    if (change.rankTo > change.rankFrom) { news(`${insignia(change.rankTo)}<span>${RANKS[change.rankTo][1]}</span>`, 'gold'); A.cue('drop3'); await wait(250); }
-    if (change.paint) { news(`${art(`boat:${id}:${change.paint}:0`)}<span>${PAINTS[change.paint].name}</span>`, 'gold'); A.cue('drop4'); await wait(300); }
-    if (change.unlocked) news(`${icon('flag', 'large')}<span>敵 Lv.${change.unlocked}</span>`, 'gold');
-    for (const one of change.medals) { news(`${medalArt(one, true)}<span>${MEDALS[one].name}</span>`, 'gold'); A.cue('gain'); await wait(200); }
-    for (const kind of change.boxes) { news(art(`crate:${kind}`), 'crate'); A.cue('tick'); await wait(120); }
-    if (next && box.isConnected) news(`${art(`boat:${next}:black`)}<div class="meter"><i style="width:${Math.min(100, (save.merit / SUBS[next].cost) * 100)}%"></i></div>`, `next ${save.merit >= SUBS[next].cost ? 'good' : ''}`);
+    if (change.to.level > change.from.level) news(`${icon('up', 'large')}<span>強化点<b>${freePoints(boat)}</b></span>`, 'good', '強化点|練度が上がった。母港の「艦」で、好きなところを強くできる。');
+    if (change.rankTo > change.rankFrom) { news(`${insignia(change.rankTo)}<span>${RANKS[change.rankTo][1]}</span>`, 'gold', `昇進|階級が${RANKS[change.rankTo][1]}に上がった。`); A.cue('drop3'); await wait(250); }
+    if (change.paint) { news(`${art(`boat:${id}:${change.paint}:0`)}<span>${PAINTS[change.paint].name}</span>`, 'gold', `新しい塗装|${PAINTS[change.paint].text}母港の「艦」で塗れる。`); A.cue('drop4'); await wait(300); }
+    if (change.unlocked) news(`${icon('flag', 'large')}<span>敵 Lv.${change.unlocked}</span>`, 'gold', '次の強さが開いた|遭遇戦で、より強い敵を選べる。もらえるものも増える。');
+    for (const one of change.medals) { news(`${medalArt(one, true)}<span>${MEDALS[one].name}</span>`, 'gold', `勲章「${MEDALS[one].name}」|${MEDALS[one].text}。`); A.cue('gain'); await wait(200); }
+    for (const kind of change.boxes) { news(art(`crate:${kind}`), 'crate', `${BOXES[kind].name}|もらった箱。下の箱のボタンか、母港の「箱」で開ける。`); A.cue('tick'); await wait(120); }
+    if (next && box.isConnected) news(`${art(`boat:${next}:black`)}<div class="meter"><i style="width:${Math.min(100, (save.merit / SUBS[next].cost) * 100)}%"></i></div>`, `next ${save.merit >= SUBS[next].cost ? 'good' : ''}`, `次の艦：${SUBS[next].name}|戦功が${SUBS[next].cost}たまると配備できる。いまは${save.merit}。`);
     box.classList.add('told');
   })();
 }

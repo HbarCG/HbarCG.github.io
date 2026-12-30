@@ -62,7 +62,7 @@ const LINES = {
   skip: 'M4 5l8 7-8 7zM12 5l8 7-8 7z',
   warn: 'M12 3l10 18H2zM12 10v5M12 18v0',
 };
-export const icon = (name, kind = '') => `<svg class="ic ${kind}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name] || LINES.info}"/></svg>`;
+export const icon = (name, kind = '') => `<svg class="ic ${kind}" data-ic="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name] || LINES.info}"/></svg>`;
 
 // 指。訓練航海で、触る場所と動かし方を見せる
 export const HAND = '<svg viewBox="0 0 48 60" aria-hidden="true"><path d="M17 30V9a5 5 0 0 1 10 0v15l13 4c4 1.200 6 4 5 8l-3 13c-1 4-4 7-9 7h-8c-4 0-7-2-9-5L5 36c-2-3 1-7 5-5z" fill="#fff" stroke="#0a2c37" stroke-width="2.500" stroke-linejoin="round"/></svg>';

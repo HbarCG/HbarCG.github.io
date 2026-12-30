@@ -481,6 +481,17 @@ function share(battle) {
   }
 }
 
+// だれが sub に気づいているか。{ sub: 気づいている艦, sure: 撃てるほど正確につかんでいるか } を、近い順に返す
+export function watchers(battle, sub) {
+  const list = [];
+  for (const one of battle.subs) {
+    if (one.team === sub.team || one.dead) continue;
+    const track = one.tracks.get(sub.id);
+    if (track && track.q > 0.2 && battle.time - track.lastHeld < 25) list.push({ sub: one, sure: track.q > 0.5 });
+  }
+  return list.sort((a, b) => flat(sub, a.sub) - flat(sub, b.sub));
+}
+
 // ─────────────────────────────── 探信音
 
 export function ping(battle, sub) {

@@ -1,6 +1,6 @@
 // 無音潜航：平面に描く表示（海図・小さな海図・方位の帯・ソナーの滝・艦の損傷図・画面上の目印）。
 import { ZONES, RULES, TORPEDOES } from './data.js';
-import { wrap, bearingTo, flat, hearing, trackError, intercept, clamp, waterLimit } from './engine.js';
+import { wrap, bearingTo, flat, hearing, trackError, intercept, clamp, waterLimit, watchers } from './engine.js';
 import { project } from './view.js';
 import { surfaceProject, shipHigh } from './surface.js';
 
@@ -9,6 +9,24 @@ export const COLORS = { me: '#f4fbfa', ally: '#62c4ff', foe: '#ff6b57', warn: '#
 export const GOAL = '#ffd873';
 export const degrees = (angle) => String((Math.round((angle * 180) / Math.PI) + 360) % 360).padStart(3, '0');
 export const range = (m) => (m < 1000 ? `${Math.round(m / 50) * 50}m` : `${(m / 1000).toFixed(1)}km`);
+// 目の印。こちらに気づいている敵に付ける。赤は正確につかまれている、黄色は気づかれかけている
+const EYE = new Path2D('M2 12c5-8 15-8 20 0-5 8-15 8-20 0z');
+const WATCH = { true: '#ff5a42', false: '#ffc44d' };
+function eye(c, x, y, size, sure) {
+  c.save();
+  c.translate(x - size / 2, y - size / 2);
+  c.scale(size / 24, size / 24);
+  c.fillStyle = WATCH[sure]; c.fill(EYE);
+  c.strokeStyle = 'rgba(2, 18, 24, .85)'; c.lineWidth = 2; c.stroke(EYE);
+  c.fillStyle = '#06222b'; c.beginPath(); c.arc(12, 12, 4, 0, 7); c.fill();
+  c.restore();
+}
+// 気づいている敵の方角。こちらがまだ見つけていない敵は、30°きざみの大まかな方角だけにする
+export function watchBearing(me, sub) {
+  const track = me.tracks.get(sub.id);
+  return track ? track.bearing : Math.round(bearingTo(me, sub) / (Math.PI / 6)) * (Math.PI / 6);
+}
+const watchOf = (battle, me) => new Map((me.dead ? [] : watchers(battle, me)).map((one) => [one.sub.id, one]));
 // 照準がまとまるにつれて、相手のことがわかってくる
 export const nameOf = (track) => (track.q > 0.6 ? track.target.spec.name : track.target.ship ? (track.q > 0.38 ? '水上艦' : '不明音') : track.q > 0.38 ? (track.target.spec.battery ? '通常動力艦' : '原子力艦') : '不明音');
 
@@ -183,7 +201,9 @@ export function drawChart(canvas, battle, me, options) {
   c.font = `600 11px ${FONT}`;
   c.textAlign = 'center';
   // 目標
-  for (const track of me.tracks.values()) {
+  const watch = watchOf(battle, me);
+  const labels = [];   // 名前は重ならない所に置く。選んだ敵を先に、場所がなければ書かない
+  for (const track of [...me.tracks.values()].sort((a, b) => (b.id === target) - (a.id === target))) {
     const x = X(track.x);
     const y = Y(track.z);
     const chosen = track.id === target;
@@ -197,18 +217,18 @@ export function drawChart(canvas, battle, me, options) {
       c.lineTo(X(me.x + Math.sin(track.bearing) * far), Y(me.z - Math.cos(track.bearing) * far));
       c.stroke();
     }
-    const long = trackError(track, me) * scale;
+    const long = Math.min(small ? 13 : 60, trackError(track, me) * scale);   // 大きすぎると自艦が隠れるので、上限をつける
     c.save();
     c.translate(x, y);
     c.rotate(track.bearing);
     c.beginPath();
     c.ellipse(0, 0, Math.max(5 * px, long * 0.4), Math.max(6 * px, long), 0, 0, 7);
-    c.fillStyle = 'rgba(255, 100, 80, .16)';
+    c.fillStyle = 'rgba(255, 100, 80, .1)';
     c.fill();
     c.stroke();
     c.restore();
     c.globalAlpha = track.held || track.shared ? 1 : 0.6;
-    if (track.q > 0.35) boat(c, x, y, Math.atan2(track.vx, -track.vz), (small ? 5 : 9) * (track.target.ship ? 1.35 : 1), COLORS.foe, track.held);
+    if (track.q > 0.35) boat(c, x, y, Math.atan2(track.vx, -track.vz), (small ? 4 : 8) * (track.target.ship ? 1.25 : 1), COLORS.foe, track.held);
     else { c.fillStyle = COLORS.foe; c.beginPath(); c.arc(x, y, 3 * px, 0, 7); c.fill(); }
     if (chosen) {
       c.strokeStyle = '#fff';
@@ -220,7 +240,13 @@ export function drawChart(canvas, battle, me, options) {
         c.beginPath(); c.arc(X(lead.x), Y(lead.z), 4, 0, 7); c.stroke();
       }
     }
-    if (!small) { c.fillStyle = '#ffd9d2'; c.fillText(`${nameOf(track)} ${range(flat(me, track))}`, x, y - 16); }
+    if (watch.has(track.id)) eye(c, x + (small ? 8 : 17), y - (small ? 7 : 4), small ? 11 : 20, watch.get(track.id).sure);
+    if (!small) {
+      const words = `${nameOf(track)} ${range(flat(me, track))}`;
+      const half = c.measureText(words).width / 2;
+      const spot = [[0, -16], [0, 25], [half + 32, 4], [-half - 16, 4], [0, -30], [0, 39]].map(([dx, dy]) => ({ x: x + dx, y: y + dy, half })).find((one) => labels.every((old) => Math.abs(old.x - one.x) > old.half + half + 4 || Math.abs(old.y - one.y) > 13));
+      if (spot) { labels.push(spot); c.fillStyle = '#ffd9d2'; c.fillText(words, spot.x, spot.y); }
+    }
     c.globalAlpha = 1;
   }
   // 味方と自艦
@@ -251,7 +277,9 @@ export function drawChart(canvas, battle, me, options) {
     c.lineWidth = 1.5;
     c.beginPath(); c.arc(X(wave.x), Y(wave.z), wave.r * scale, 0, 7); c.stroke();
   }
-  boat(c, X(me.x), Y(me.z), me.heading, small ? 7 : 11, me.dead ? '#8a9a9a' : COLORS.me, true);
+  // 自艦はいちばん上に、暗いふちを付けて描く。敵と重なっても見失わない
+  boat(c, X(me.x), Y(me.z), me.heading, small ? 11 : 15, 'rgba(2, 18, 24, .85)', true);
+  boat(c, X(me.x), Y(me.z), me.heading, small ? 8 : 12, me.dead ? '#8a9a9a' : COLORS.me, true);
   if (small && options.view !== undefined) {   // 見ている向き
     c.strokeStyle = 'rgba(255, 255, 255, .6)'; c.lineWidth = 1;
     c.beginPath();
@@ -335,7 +363,9 @@ export function drawCompass(canvas, battle, me, bearing, target, blink) {
   };
   if (!battle.goal) pip(bearingTo(me, battle.zone), 'rgba(214, 239, 236, .75)', 4);
   else if (battle.goal.x !== undefined) pip(bearingTo(me, battle.goal), GOAL, 7);
+  const watch = watchOf(battle, me);
   for (const track of me.tracks.values()) if (track.held || track.shared) pip(track.bearing, COLORS.foe, track === target ? 7 : 4);
+  for (const { sub, sure } of watch.values()) eye(c, clamp(w / 2 + (wrap(watchBearing(me, sub) - bearing) / span) * w, 9, w - 9), h - 7, 15, sure);
   for (const { torpedo } of me.threats.values()) pip(bearingTo(me, torpedo), blink ? '#fff0b8' : COLORS.warn, 7);
   c.strokeStyle = COLORS.me;
   c.lineWidth = 2;
@@ -430,28 +460,45 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
     if (far < 2500) text(`${sub.name} ${sub.spec.name}`, p.x, p.y - 13, '#cfeaff', 11);
   }
   c.globalAlpha = 1;
+  // 敵の印は、船体に重ねず、少し上に浮かべて線でつなぐ。船も自艦も隠さないため
+  const watch = watchOf(battle, me);
+  const own = above || me.dead ? [] : [-0.5, 0, 0.5].map((at) => project(me.x + Math.sin(me.heading) * me.spec.length * at, me.z - Math.cos(me.heading) * me.spec.length * at, me.depth - me.spec.beam * 0.8)).filter(Boolean);
   for (const track of me.tracks.values()) {
     if (above && !track.target.ship && !track.target.surfaced) continue;
     const at = above && track.q > 0.9 ? track.target : track;
-    const p = above ? surfaceProject(at.x, shipHigh(track.target.type) * 0.4, at.z) : project(track.x, track.z, track.depth);
+    const p = above ? surfaceProject(at.x, shipHigh(track.target.type) * 1.05, at.z) : project(track.x, track.z, track.depth - track.target.spec.beam);
     if (!p) continue;
-    marks.push({ x: p.x, y: p.y, track });
     const chosen = track === target;
+    const r = chosen ? 11 : 7;
+    let y = p.y - r - 12;
+    if (own.length && p.x > Math.min(...own.map((q) => q.x)) - 24 && p.x < Math.max(...own.map((q) => q.x)) + 24) {   // 自艦と重なるなら、自艦の上まで持ち上げる
+      const top = Math.min(...own.map((q) => q.y));
+      if (y + r > top - 14 && y - r < Math.max(...own.map((q) => q.y)) + 30) y = top - 20 - r;
+    }
+    // 上の計器に隠れるときは、船の下にぶら下げる
+    const up = y - r - 32 > (w > h ? 54 : 106) ? 1 : -1;
+    if (up < 0) y = Math.max(p.y + 26, w > h ? 62 : 112) + r;
+    marks.push({ x: p.x, y, track });
     c.globalAlpha = track.held || track.shared ? 1 : 0.5;
-    const r = chosen ? 21 : 13;
+    c.lineWidth = 1;
+    c.strokeStyle = 'rgba(255, 120, 100, .6)';
+    if (track.q >= 0.35) { c.beginPath(); c.moveTo(p.x, y + r * up); c.lineTo(p.x, up > 0 ? p.y - 2 : Math.min(p.y + 14, y - r)); c.stroke(); }
+    else {   // 方位だけがわかっている：上下にのびる、あわい線
+      const g = c.createLinearGradient(0, y + r, 0, y + r + 60);
+      g.addColorStop(0, 'rgba(255, 107, 87, .7)'); g.addColorStop(1, 'rgba(255, 107, 87, 0)');
+      c.fillStyle = g; c.fillRect(p.x - 1, y + r, 2, 60);
+    }
     c.strokeStyle = 'rgba(255, 120, 100, .35)';
-    c.lineWidth = chosen ? 3 : 2;
-    c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke();
+    c.lineWidth = chosen ? 3.5 : 2.5;
+    c.beginPath(); c.arc(p.x, y, r, 0, 7); c.stroke();
     // 輪の満ち具合が、照準のまとまり
     c.strokeStyle = COLORS.foe;
-    c.beginPath(); c.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + track.q * Math.PI * 2); c.stroke();
-    if (track.q < 0.35) {   // 方位だけがわかっている
-      const g = c.createLinearGradient(0, p.y - 90, 0, p.y + 90);
-      g.addColorStop(0, 'rgba(255, 107, 87, 0)'); g.addColorStop(0.5, 'rgba(255, 107, 87, .55)'); g.addColorStop(1, 'rgba(255, 107, 87, 0)');
-      c.fillStyle = g; c.fillRect(p.x - 1.5, p.y - 90, 3, 180);
-    }
-    if (chosen || (track.q > 0.35 && !above)) text(nameOf(track), p.x, p.y - r - 8, '#ffd9d2', chosen ? 13 : 11);
-    text(chosen ? `${range(flat(me, track))}${track.target.ship ? '' : `・深${Math.round(track.depth / 10) * 10}`}` : range(flat(me, track)), p.x, p.y + r + 14, '#ffd9d2', 11);
+    c.beginPath(); c.arc(p.x, y, r, -Math.PI / 2, -Math.PI / 2 + track.q * Math.PI * 2); c.stroke();
+    const seen = watch.get(track.id);
+    if (seen) { c.globalAlpha = 1; eye(c, p.x + r + 14, y, 22, seen.sure); }
+    const named = chosen || (track.q > 0.35 && !above);
+    text(`${range(flat(me, track))}${chosen && !track.target.ship ? `・深${Math.round(track.depth / 10) * 10}` : ''}`, p.x, up > 0 ? y - r - 6 : y + r + 15, '#ffd9d2', 11);
+    if (named) text(nameOf(track), p.x, up > 0 ? y - r - 20 : y + r + 30, '#ffd9d2', chosen ? 13 : 11);
     c.globalAlpha = 1;
     if (chosen && track.q > 0.4 && !above) {   // 魚雷が着くころの予想位置
       const lead = intercept(me, track, aimSpeed);

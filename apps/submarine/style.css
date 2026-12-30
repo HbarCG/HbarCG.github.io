@@ -200,6 +200,39 @@ button:disabled { opacity: .4; cursor: default; }
 #btn-fire.hot { box-shadow: 0 0 16px rgba(255, 110, 70, .8); }
 #btn-decoy.hot { background: #a8391f; border-color: #ffc0b0; animation: beckon .6s infinite; }
 
+/* こちらに気づいている敵 */
+#seen { position: absolute; left: calc(8px + var(--safe-l)); top: calc(max(36%, 262px + var(--safe-t)) + 52px); display: flex; flex-direction: column; gap: 3px; align-items: flex-start; pointer-events: auto; font-size: 12px; font-weight: 700; }
+#seen p { display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 7px; border-radius: 14px; background: rgba(52, 40, 6, .82); border: 1px solid #c99a35; color: #ffc44d; }
+#seen .sure { background: rgba(96, 20, 10, .85); border-color: #ff5a42; color: #ff8a76; }
+#seen .ic { width: 19px; height: 19px; }
+#seen .art { width: 50px; max-height: 18px; object-fit: contain; }
+#seen b { width: 18px; text-align: center; font-size: 15px; }
+#hud:has(#coach:not([hidden])) #seen { display: none; }
+#alert small { margin-left: 9px; font-size: 14px; }
+
+/* 触れると出る説明 */
+#hud #mission, #hud #score, #hud #state, #hud #read, #hud #damage, #hud #compass, #hud #log li, #hud #alert { pointer-events: auto; }
+#hud #state:empty { pointer-events: none; }
+#log li { width: fit-content; }
+#dock header p { pointer-events: auto; }
+button:disabled, #hud button:disabled { pointer-events: none; }   /* 触れたことを help.js が受け取れるように、下の部品へ通す */
+.back { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+.ask { min-width: 40px; min-height: 40px; padding: 0 12px; border-radius: 20px; font-weight: 700; color: var(--go); }
+#btn-ask { position: absolute; left: calc(8px + var(--safe-l)); top: calc(208px + var(--safe-t)); padding: 0; font-size: 18px; }
+#hud:has(#coach:not([hidden])) #btn-ask { top: calc(262px + var(--safe-t)); }
+#help { position: fixed; z-index: 50; width: max-content; max-width: min(330px, 100vw - 16px); display: flex; gap: 11px; padding: 11px 14px; background: #f3f8f5; color: #0d2b33; border-radius: 9px; box-shadow: 0 5px 26px rgba(0, 0, 0, .65); animation: rise-help .14s ease-out; }
+#help .ic { width: 34px; height: 34px; color: #1c7380; }
+#help b { font-size: 16px; }
+#help p { font-size: 14px; line-height: 1.65; }
+#help small { display: block; margin-top: 5px; font-size: 13px; font-weight: 700; color: #a34a12; }
+#help small .ic { width: 16px; height: 16px; margin-right: 4px; color: inherit; }
+@keyframes rise-help { 0% { opacity: 0; transform: translateY(6px); } }
+.asked { outline: 3px solid var(--go) !important; outline-offset: 2px; }
+#stage.asked, #map.asked { outline: none !important; }
+#ask-bar { position: fixed; z-index: 45; left: 50%; top: calc(6px + var(--safe-t)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 8px 0 18px; border-radius: 23px; background: var(--go); color: #1a2420; font-weight: 700; white-space: nowrap; box-shadow: 0 3px 18px rgba(0, 0, 0, .6); }
+#ask-bar b { padding: 5px 13px; border-radius: 17px; background: #1a2420; color: #fff; }
+.asking #hud button, .asking #hud .lever, .asking #helm, .asking #dock button, .asking #dock [data-help], .asking #dock [data-say] { outline: 1px dashed rgba(255, 226, 138, .75); outline-offset: 1px; }
+
 /* 海図 */
 #chart { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l)); background: rgba(3, 20, 28, .93); }
 .chart-head { display: flex; gap: 6px; width: 100%; max-width: 900px; align-items: center; }
@@ -413,6 +446,7 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 .box p { margin-bottom: 6px; }
 .box .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .box .row button { flex: 1 1 90px; white-space: nowrap; min-height: 48px; padding: 4px 12px; font-weight: 600; }
+.box .row small { margin-left: 5px; font-size: 13px; }
 .box .main { background: var(--go); color: #1a2420; border: 0; }
 .picks { display: grid; gap: 6px; }
 .picks button { min-height: 48px; padding: 8px 12px; text-align: left; font-weight: 600; }
@@ -541,6 +575,8 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #compass { top: calc(8px + var(--safe-t)); left: auto; right: calc(140px + var(--safe-r)); transform: none; width: calc(50% - 280px); min-width: 120px; }
   #top { right: auto; }
   #btn-chart { top: calc(8px + var(--safe-t)); }
+  #seen { left: calc(56px + var(--safe-l)); top: calc(157px + var(--safe-t)); flex-direction: row; align-items: center; }
+  #btn-ask, #hud:has(#coach:not([hidden])) #btn-ask { top: calc(150px + var(--safe-t)); }
   #mini { height: 96px; }
   #btn-cam { top: calc(60px + var(--safe-t)); right: calc(132px + var(--safe-r)); }
   #coach { top: calc(56px + var(--safe-t)); font-size: 13px; line-height: 1.45; padding: 4px 11px 7px; }
