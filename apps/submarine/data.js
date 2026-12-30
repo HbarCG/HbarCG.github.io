@@ -141,3 +141,29 @@ export const TELEGRAPH = [
   { name: '後進', v: -0.25 }, { name: '停止', v: 0 }, { name: '微速', v: 0.15 }, { name: '半速', v: 0.3 },
   { name: '原速', v: 0.5 }, { name: '強速', v: 0.75 }, { name: '最大', v: 1 },
 ];
+
+// ─────────────────────────────── 水上艦（物語の作戦に出てくる）
+// draft 喫水。sonar 探信の弱さ。guns 砲の数。charges 爆雷の数。
+// tough 重魚雷を何本受けると沈むかの目安。noise は5ノットのときの音の強さ。
+// 大きさ・速力・兵装は実在の艦種の公表値に近づけた、架空の国ヴェルナの艦
+export const SHIPS = {
+  cargo: { name: '輸送船', kind: '商船', length: 178, beam: 26, draft: 9, vmax: 16, noise: 128, tough: 1.5, echo: 22, ear: 0, tubes: 0, stock: 0, decoys: 0, charges: 0, guns: 0, reload: 100, worth: 90 },
+  frigate: { name: 'フリゲート', kind: '哨戒', length: 124, beam: 14, draft: 4.8, vmax: 29, noise: 116, tough: 0.9, echo: 17, ear: 17, tubes: 4, stock: 8, decoys: 2, charges: 40, guns: 1, sonar: -22, reload: 90, worth: 130 },
+  destroyer: { name: '駆逐艦', kind: '対潜', length: 163, beam: 17, draft: 6.2, vmax: 32, noise: 115, tough: 1.2, echo: 18, ear: 20, tubes: 6, stock: 12, decoys: 3, charges: 60, guns: 2, sonar: -19, reload: 75, worth: 170 },
+  battleship: { name: '戦艦', kind: '主力', length: 262, beam: 33, draft: 10.8, vmax: 28, noise: 131, tough: 6.6, echo: 26, ear: 6, tubes: 0, stock: 0, decoys: 3, charges: 0, guns: 3, reload: 100, worth: 600 },
+  carrier: { name: '空母', kind: '主力', length: 306, beam: 41, draft: 10.4, vmax: 30, noise: 129, tough: 5.4, echo: 26, ear: 8, tubes: 0, stock: 0, decoys: 2, charges: 0, guns: 0, reload: 100, worth: 650 },
+};
+// 計算（engine.js）が艦と同じように扱えるよう、使わない項目もそろえておく
+for (const ship of Object.values(SHIPS)) Object.assign(ship, { towed: 0, disp: ship.length * ship.beam * ship.draft * 0.6, reserve: 1, hull: 1, pump: 1, test: 9999, crush: 9999, battery: 0, shkval: 0, shape: { tail: 'cross' } });
+export const SHIP_ORDER = Object.keys(SHIPS);
+export const specOf = (type) => SUBS[type] || SHIPS[type];
+
+// 水上艦が使う、対潜用の軽い魚雷
+TORPEDOES.light = { name: '短魚雷', short: '短', speed: 40, run: 5000, turn: 10, noise: 136, warhead: 60, seeker: 700, wire: false, text: '' };
+// 潜水艦の発射管から撃つ、対地巡航ミサイル（速さは秒速240m＝音速の7割）
+export const MISSILE = { name: '巡航ミサイル', speed: 240, high: 45, depth: 45, knots: 7 };
+
+// 物語の作戦だけで使う海域。陸があり、海図でも陸地として描かれる
+MAPS.coast = { name: 'ヴェルナ沿岸', layer: 60, layerLoss: 10, ambient: 66, water: '#11546a' };
+MAPS.fjord = { name: '氷の入り江', layer: 55, layerLoss: 9, ambient: 64, water: '#1a5666' };
+MAPS.ocean = { name: '北の外洋', layer: 120, layerLoss: 11, ambient: 65, water: '#0c4258' };

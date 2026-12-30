@@ -1,5 +1,6 @@
 // 無音潜航：戦いの結果と、箱を開ける演出。どちらも絵と数字で見せる。
 import { SUBS, SUB_ORDER } from './data.js';
+import { STARS } from './story.js';
 import { RARITY, GEAR, STATS, PAINTS, BOXES, MEDALS, RANKS, MAX_LEVEL, levelNeed, openBox, gearMods, gearScore, boatOf, itemOf, freePoints } from './growth.js';
 import { $, dialog, closeDialog, calm, buzz } from './dialog.js';
 import { medalArt } from './dock.js';
@@ -29,7 +30,7 @@ async function countUp(element, to, ms) {
   });
 }
 
-const LINE_ICONS = { 撃沈: 'sunk', 命中: 'warhead', 回避: 'turn', 探知の支援: 'ear', 海域の確保: 'zone', 勝利: 'flag', 引き分け: 'flag', 敗北: 'flag', 生還: 'life' };
+const LINE_ICONS = { 任務: 'star', 対地攻撃: 'missile', 撃沈: 'sunk', 命中: 'warhead', 回避: 'turn', 探知の支援: 'ear', 海域の確保: 'zone', 勝利: 'flag', 引き分け: 'flag', 敗北: 'flag', 生還: 'life' };
 const ring = (level) => `<b class="lv" id="lv">${level}</b>`;
 
 // data: { title, tone, why, lines, total, rate, id, change, crew, prey }
@@ -39,12 +40,14 @@ export function showResult(save, data, { again, home }) {
   const next = SUB_ORDER.find((one) => !save.owned.includes(one));
   const total = Object.values(save.boxes).reduce((sum, n) => sum + n, 0);
   dialog(`<h2 class="result ${data.tone}">${data.title}</h2>
-    ${data.prey.length ? `<div class="prey">${data.prey.map((type) => `<span>${art(`side:${type}`, 'foe')}</span>`).join('')}</div>` : `<p class="why">${data.why}</p>`}
+    ${data.story ? `<div class="stars">${data.stars.map((on, i) => `<span class="${on ? 'on' : ''}">${icon('star', 'large')}${icon(i ? STARS[data.story.stars[i - 1]].icon : 'flag')}</span>`).join('')}</div>` : ''}
+    ${data.story && data.tone === 'win' ? `<p class="why">${data.why}</p>` : ''}
+    ${data.prey.length ? `<div class="prey">${data.prey.map((type) => `<span>${art(`side:${type}`, 'foe')}</span>`).join('')}</div>` : data.story && data.tone === 'win' ? '' : `<p class="why">${data.why}</p>`}
     <div class="gain">${data.lines.map(([name, n, value]) => `<span title="${name}" class="later">${icon(LINE_ICONS[name] || 'merit', 'large')}${n > 1 ? `<i>×${n}</i>` : ''}<b>${Math.round(value)}</b></span>`).join('')}</div>
     <p class="sum">${icon('merit', 'gold large')}<b id="sum">0</b></p>
     <div class="grow">${art(`boat:${id}:${boat.paint}:0`)}${ring(change.from.level)}<div class="meter"><i id="lvbar" style="width:${change.from.level >= MAX_LEVEL ? 100 : (change.from.exp / levelNeed(change.from.level)) * 100}%"></i></div></div>
     <div id="news"></div>
-    <details><summary>${icon('book')}成績</summary>${data.crew}</details>
+    ${data.crew ? `<details><summary>${icon('book')}成績</summary>${data.crew}</details>` : ''}
     <div class="row"><button type="button" data-id="home" aria-label="母港へ">${icon('home', 'large')}</button><button type="button" data-id="again" aria-label="再出撃">${icon('reload', 'large')}</button>${total ? `<button type="button" class="main" data-id="box" aria-label="箱を開ける">${icon('box', 'large')}${total}</button>` : ''}</div>`, {
     onPress: ({ id: act }) => {
       if (act === 'box') openAll(save, () => { closeDialog(); home(); });
@@ -74,6 +77,7 @@ export function showResult(save, data, { again, home }) {
     if (!box.isConnected) return;
     if (change.to.level > change.from.level) news(`${icon('up', 'large')}<span>強化点<b>${freePoints(boat)}</b></span>`, 'good');
     if (change.rankTo > change.rankFrom) { news(`${insignia(change.rankTo)}<span>${RANKS[change.rankTo][1]}</span>`, 'gold'); A.cue('drop3'); await wait(250); }
+    if (change.paint) { news(`${art(`boat:${id}:${change.paint}:0`)}<span>${PAINTS[change.paint].name}</span>`, 'gold'); A.cue('drop4'); await wait(300); }
     if (change.unlocked) news(`${icon('flag', 'large')}<span>敵 Lv.${change.unlocked}</span>`, 'gold');
     for (const one of change.medals) { news(`${medalArt(one, true)}<span>${MEDALS[one].name}</span>`, 'gold'); A.cue('gain'); await wait(200); }
     for (const kind of change.boxes) { news(art(`crate:${kind}`), 'crate'); A.cue('tick'); await wait(120); }

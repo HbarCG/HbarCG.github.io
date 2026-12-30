@@ -97,6 +97,29 @@ const SHAPES = {
       return Math.max(45, depth + Math.max(cut, start * 0.75) * 380 + fbm(x / 240, z / 240, seed + 9, 4) * 34);
     };
   },
+  // ここから下は物語の海域。深さが負のところは陸（-80 なら高さ80mの丘）になる
+  ocean(seed) {
+    return (x, z) => Math.max(120, 430 + fbm(x / 1500, z / 1500, seed) * 260 + fbm(x / 260, z / 260, seed + 9, 4) * 34);
+  },
+  coast(seed) {
+    return (x, z) => {
+      const shore = -2900 + fbm(x / 1500, 0.5, seed, 3) * 1500 + fbm(x / 420, 3.5, seed + 3, 3) * 380;
+      const off = z - shore;   // 岸から沖への距離。負なら陸
+      const rough = fbm(x / 330, z / 330, seed + 9, 5);
+      if (off < 0) return -(2 + smooth(0, 1700, -off) * 300 * (0.75 + rough * 0.9) + Math.min(1, -off / 160) * 7);
+      return Math.max(1.5, smooth(0, 700, off) * 62 + smooth(500, 3300, off) * 190 + rough * 26 * smooth(100, 900, off));
+    };
+  },
+  fjord(seed) {
+    return (x, z) => {
+      const mid = Math.sin(z / 1150 + 0.6) * 780 * smooth(3400, 1200, z);
+      const wide = 520 + smooth(700, 3300, z) * 3400 + smooth(-2300, -3300, z) * 620 + fbm(x / 600, z / 600, seed, 4) * 240;
+      const off = wide - Math.abs(x - mid) - smooth(-3700, -4500, z) * 2400;   // 岸から水面側への距離
+      const rough = fbm(x / 300, z / 300, seed + 9, 5);
+      if (off < 0) return -(3 + smooth(0, 1100, -off) * 430 * (0.7 + rough) + Math.min(1, -off / 90) * 14);
+      return Math.max(1.5, smooth(0, 330, off) * 150 + smooth(200, 900, off) * 110 + smooth(1200, 3400, z) * 60 + rough * 24 * smooth(60, 500, off));
+    };
+  },
 };
 
 // 海底の深さを、あらかじめ格子で計算しておく
@@ -135,5 +158,41 @@ export function makeOcean(mapId, seed) {
     }
     return false;
   };
-  return { map, mapId, seed, size, reach, cell, grid, deepest, floor, blocked };
+  // 浅瀬と陸をよけて、a から b へ行く道すじの、少し先の1点を返す（まっすぐ行けるなら b をそのまま返す）
+  const clear = (a, b, need) => { const far = Math.hypot(b.x - a.x, b.z - a.z); const n = Math.ceil(far / 90); for (let i = 1; i < n; i += 1) if (floor(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n) < need) return false; return true; };
+  const way = (a, b, need) => {
+    if (clear(a, b, need)) return b;
+    const n = 72;
+    const wide = (reach * 2) / n;
+    const at = (v) => Math.min(n - 1, Math.max(0, Math.floor((v + reach) / wide)));
+    const mid = (k) => ({ x: ((k % n) + 0.5) * wide - reach, z: (Math.floor(k / n) + 0.5) * wide - reach });
+    const from = at(a.z) * n + at(a.x);
+    const to = at(b.z) * n + at(b.x);
+    // 目的地から逆向きに、近い順にます目を広げていく
+    const cost = new Float32Array(n * n).fill(1e9);
+    const back = new Int32Array(n * n).fill(-1);
+    const open = [to];
+    cost[to] = 0;
+    while (open.length) {
+      let best = 0;
+      for (let i = 1; i < open.length; i += 1) if (cost[open[i]] < cost[open[best]]) best = i;
+      const k = open.splice(best, 1)[0];
+      if (k === from) break;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const i = (k % n) + dx;
+        const j = Math.floor(k / n) + dz;
+        if (i < 0 || j < 0 || i >= n || j >= n) continue;
+        const next = j * n + i;
+        const p = mid(next);
+        const deep = floor(p.x, p.z);
+        const c = cost[k] + Math.hypot(dx, dz) * (deep < need * 0.6 ? 60 : deep < need ? 9 : deep < need * 1.6 ? 1.6 : 1);
+        if (c < cost[next] - 0.001) { cost[next] = c; back[next] = k; if (!open.includes(next)) open.push(next); }
+      }
+    }
+    // まっすぐ見通せる、いちばん先の点まで進む
+    let point = null;
+    for (let k = back[from], i = 0; k >= 0 && i < 60; k = back[k], i += 1) { const p = mid(k); if (point && !clear(a, p, need * 0.7)) break; point = p; }
+    return point || b;
+  };
+  return { map, mapId, seed, size, reach, cell, grid, deepest, floor, blocked, way };
 }

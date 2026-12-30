@@ -1,12 +1,13 @@
 // 無音潜航：ほかの艦の艦長（味方も敵も同じ考え方）。
 // 本当の位置は見ない。自分の艦が聞き取った目標（tracks）と魚雷の音（threats）だけで判断する。
 import { RULES, ALLY_STAGE, captainOf } from './data.js';
-import { clamp, wrap, bearingTo, flat, cavitationSpeed, fire, dropDecoy, ping, readyTubes, maxSpeed } from './engine.js';
+import { clamp, wrap, bearingTo, flat, intercept, cavitationSpeed, fire, dropDecoy, ping, readyTubes, maxSpeed } from './engine.js';
 
 const toward = (sub, angle, far) => ({ x: sub.x + Math.sin(angle) * far, z: sub.z - Math.cos(angle) * far });
 
 // 行きたい方角に近く、海底にぶつからない針路をえらぶ
-function steer(battle, sub, want) {
+// need は、避けたい浅さ（これより浅いところを通らないようにする）
+export function steer(battle, sub, want, need = 75) {
   let best = want;
   let bestCost = 1e9;
   for (const off of [0, 0.35, -0.35, 0.75, -0.75, 1.2, -1.2, 1.8, -1.8, 2.6]) {
@@ -15,19 +16,38 @@ function steer(battle, sub, want) {
     for (const far of [200, 450, 800, 1200]) {
       const p = toward(sub, angle, far);
       const floor = battle.ocean.floor(p.x, p.z);
-      if (floor < 75) cost += (75 - floor) * (far < 500 ? 6 : 2.5);
+      if (floor < need) cost += (need - floor) * (far < 500 ? 6 : 2.5);
       const out = Math.max(Math.abs(p.x), Math.abs(p.z)) - RULES.half;
       if (out > 0) cost += out * 0.4;
+    }
+    // 見つけてある機雷の近くは通らない
+    if (sub.team === 0) for (const mine of battle.mines) if (mine.known && flat(sub, mine) < 800 && Math.abs(wrap(bearingTo(sub, mine) - angle)) < 95 / Math.max(60, flat(sub, mine)) + 0.05) cost += 260;
+    // 忍びよる任務では、聞こえている軍艦に近づかない
+    if (sub.player && battle.goal && !['sink', 'guard'].includes(battle.goal.kind)) for (const track of sub.tracks.values()) {
+      if (!track.target.ship || track.q < 0.25) continue;
+      const p = toward(sub, angle, 450);
+      const gap = Math.hypot(p.x - track.x - track.vx * 60, p.z - track.z - track.vz * 60);
+      if (gap < 1100) cost += (1100 - gap) * 0.12;
     }
     if (cost < bestCost) { bestCost = cost; best = angle; }
   }
   sub.course = wrap(best);
 }
 
+// 陸や浅瀬をよけた道すじの、次に向かう点（重い計算なので、20秒ごとに見直す）
+export function onWay(battle, sub, to, need) {
+  const old = sub.ai.way;
+  if (!old || battle.time - old.time > 20 || Math.hypot(old.to.x - to.x, old.to.z - to.z) > 300 || (old.point !== old.to && flat(sub, old.point) < 220)) sub.ai.way = { time: battle.time, to: { x: to.x, z: to.z }, point: battle.ocean.way(sub, to, need) };
+  return bearingTo(sub, sub.ai.way.point);
+}
+
 function plan(battle, sub) {
   // 出撃時の役割：偵察・主力・待ち伏せで、進む道すじを変える
   const { ai } = sub;
   const side = sub.team === 0 ? 1 : -1;
+  ai.think = battle.rand() * 2;
+  ai.fireAt = 0;
+  if (ai.given) { ai.route = ai.given; ai.patience = 1e9; ai.below = true; return; }   // 物語の作戦で、通り道が決まっている艦
   const lane = clamp(sub.x * 0.9 + (battle.rand() - 0.5) * 1400, -3000, 3000);
   const { role } = sub.spec;
   const scout = role === '快速' || role === '軽';
@@ -72,6 +92,7 @@ function evade(battle, sub, skill, threat) {
 
 function attack(battle, sub, skill) {
   const { ai } = sub;
+  if (ai.passive) return;   // 護衛される艦は、逃げることに専念する
   let best = null;
   for (const track of sub.tracks.values()) {
     const far = flat(sub, track);
@@ -110,7 +131,7 @@ export function assist(battle, sub, dt, stance, target) {
   if (danger) { evade(battle, sub, HELPER, danger.threat); return; }
   if (stance === 'goto') {   // target は海図で指した場所
     dive(battle, sub, true);
-    steer(battle, sub, bearingTo(sub, target));
+    steer(battle, sub, onWay(battle, sub, target, 60));
     speedOrder(sub, cavitationSpeed(sub) * 0.92);
     return;
   }
@@ -154,6 +175,26 @@ function nearestTorpedo(battle, sub, skill) {
   return danger;
 }
 
+// 物語の作戦では、副長は「いまの目的」へ艦を運ぶ。沈める目標を聞きつけたら、あとはふだんの戦い方に戻る
+function toGoal(battle, sub, cruise) {
+  const { goal } = battle;
+  if (goal.kind === 'sink' || goal.kind === 'guard') {
+    if (sub.ai.target && (goal.kind === 'guard' || goal.units.includes(sub.ai.target.track.target))) return false;
+    const lead = goal.spot ? goal.spot : goal.vx === undefined ? goal : intercept(sub, goal, cruise);
+    dive(battle, sub, true);
+    steer(battle, sub, bearingTo(sub, lead));
+    const hunted = goal.kind === 'sink' && goal.units.some((unit) => !unit.ship) && flat(sub, lead) < 3500;   // 待ちぶせる潜水艦がいそうなら、足音をしのばせる
+    speedOrder(sub, flat(sub, lead) < 500 ? 4 : hunted ? Math.min(cruise, 6) : cruise);
+    return true;
+  }
+  const far = flat(sub, goal);
+  const close = far < goal.r * 0.8;
+  if (close && goal.depth) sub.orderDepth = goal.depth; else dive(battle, sub, true);
+  steer(battle, sub, onWay(battle, sub, goal, goal.depth ? 45 : 60), goal.depth ? 30 : 60);
+  speedOrder(sub, close ? (far < goal.r * 0.35 ? 0 : 3) : cruise);
+  return true;
+}
+
 function decide(battle, sub, skill) {
   const { ai } = sub;
   ai.think = 1.5;
@@ -165,8 +206,16 @@ function decide(battle, sub, skill) {
     return;
   }
 
+  if (ai.passive) {   // 護衛される艦は、静かな速さで道をたどるだけ
+    if (ai.route.length > 1 && flat(sub, ai.route[0]) < 450) ai.route.shift();
+    dive(battle, sub, true);
+    steer(battle, sub, bearingTo(sub, ai.route[0]));
+    speedOrder(sub, 8);
+    return;
+  }
   attack(battle, sub, skill);
   const cruise = Math.min(sub.spec.battery ? 8 : 12, cavitationSpeed(sub) * 0.85);
+  if (skill.helper && battle.goal && toGoal(battle, sub, cruise)) return;
   dive(battle, sub, ai.below);
   if (ai.clear > battle.time) { steer(battle, sub, ai.clearTo); speedOrder(sub, cruise * 1.2); return; }
 
@@ -193,7 +242,7 @@ function decide(battle, sub, skill) {
   }
   if (urgent || !goal) {
     const spin = battle.time / 160 + sub.id;
-    goal = { x: Math.sin(spin) * 420, z: Math.cos(spin) * 420 };
+    goal = { x: zone.x + Math.sin(spin) * 420, z: zone.z + Math.cos(spin) * 420 };
   }
   steer(battle, sub, bearingTo(sub, goal));
   speedOrder(sub, battle.time < 260 ? Math.min(cruise * 1.35, cavitationSpeed(sub) * 0.97) : cruise);

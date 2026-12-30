@@ -2,7 +2,7 @@
 //
 // 座標は x が東、z が南、depth が深さ（m）。針路 heading は北が 0 で時計回り（ラジアン）。
 // 時間はすべてゲームの中の秒。画面側が「実際の何倍で進めるか」を決めて step(dt) を呼ぶ。
-import { SUBS, ZONES, TORPEDOES, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
+import { specOf, SHIPS, ZONES, TORPEDOES, MISSILE, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
 import { makeOcean, seeded } from './ocean.js';
 import { applyMods, stageMods } from './growth.js';
 
@@ -25,7 +25,7 @@ export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, dri
   const battle = {
     ocean, rand: seeded(seed ^ 0x5bd1e995), time: 0, subs: [], torpedoes: [], decoys: [], pings: [], echoes: [],
     zone: { x: 0, z: 0, r: RULES.zoneRadius, points: [0, 0], holder: -1, contested: false },
-    events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
+    charges: [], mines: [], missiles: [], bases: [], script: null, goal: null, events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
   };
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
     const mine = team === 0 && i === 0;
@@ -35,8 +35,20 @@ export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, dri
   return battle;
 }
 
+// 物語の作戦（mission.js）が、決まった場所に艦や船を加える
+export function addUnit(battle, type, team, at, stage) {
+  const unit = createSub(battle, type, team, battle.subs.filter((sub) => sub.team === team).length, stageMods(stage, team ? 1 : 0.6), false, {});
+  Object.assign(unit, { x: at.x, z: at.z, heading: at.heading ?? 0, course: at.heading ?? 0, speed: at.speed ?? 5 });
+  if (SHIPS[type]) {
+    const { draft } = unit.spec;
+    Object.assign(unit, { ship: true, depth: draft * 0.6, orderDepth: draft * 0.6, flood: 0, leak: 0, list: 0, wound: 0, charges: unit.spec.charges });
+  } else unit.depth = unit.orderDepth = clamp(at.depth || 80, 20, Math.max(25, battle.ocean.floor(at.x, at.z) - 40));
+  battle.subs.push(unit);
+  return unit;
+}
+
 function createSub(battle, type, team, index, mods, player, look) {
-  const spec = applyMods(SUBS[type], mods);
+  const spec = applyMods(specOf(type), mods);
   const side = team === 0 ? 1 : -1;
   // 中央から左右交互に並ぶ
   const slot = (index % 2 ? 1 : -1) * Math.ceil(index / 2);
@@ -81,6 +93,154 @@ export { forward };
 
 function noiseMaker(battle, sub, amount, time) {
   if (amount >= sub.transient || sub.transientTime <= 0) { sub.transient = amount; sub.transientTime = time; }
+}
+
+// ─────────────────────────────── 水上艦の動きと浸水
+
+function moveShip(battle, ship, dt) {
+  const { spec } = ship;
+  const helm = clamp(wrap(ship.course - ship.heading) / 0.3, -1, 1);
+  ship.rudder += clamp(helm - ship.rudder, -dt / 8, dt / 8);
+  const want = ship.order * spec.vmax * Math.max(0, 1 - ship.flood * 1.1);
+  ship.speed += ((want - ship.speed) / (22 + spec.length * 0.2)) * dt;
+  ship.yaw = (ship.rudder * ship.speed * KNOT) / (spec.length * 2.7);
+  ship.heading = wrap(ship.heading + ship.yaw * dt);
+  const x = ship.x + Math.sin(ship.heading) * ship.speed * KNOT * dt;
+  const z = ship.z - Math.cos(ship.heading) * ship.speed * KNOT * dt;
+  if (battle.ocean.floor(x, z) > spec.draft + 2) { ship.x = x; ship.z = z; } else { ship.speed *= 0.9; ship.heading = wrap(ship.heading + 0.04 * dt); }   // 浅瀬の手前で止まり、向きを変えて離れる
+  // 魚雷の穴から、1分ほどかけて水が入る。沈まずに持ちこたえた船は、少しずつ水を出す
+  const flow = Math.min(ship.leak, dt / 55);
+  ship.leak -= flow;
+  ship.flood = Math.max(0, ship.flood + flow - (ship.leak ? 0 : dt * 0.00012));
+  ship.list += (ship.flood * 0.2 * (ship.id % 2 ? 1 : -1) - ship.list) * Math.min(1, dt / 30);
+  ship.pitch = ship.flood * 0.03 * Math.sign(ship.wound || 1);
+  ship.depth = spec.draft * (0.6 + ship.flood * 0.5);
+  if (ship.flood >= 1) sinkSub(battle, ship, '撃沈');
+}
+
+function hitShip(battle, ship, torpedo, along) {
+  const damage = ((torpedo.spec.warhead / 290) * torpedo.owner.spec.warhead * (0.8 + 0.4 * battle.rand())) / ship.spec.tough;
+  ship.leak += damage * 0.8;
+  ship.flood += damage * 0.2;
+  ship.wound = 0.5 - along;
+  battle.datum = { x: torpedo.owner.x + (battle.rand() - 0.5) * 1500, z: torpedo.owner.z + (battle.rand() - 0.5) * 1500, time: battle.time };   // 撃たれた方向へ、護衛が捜しに来る
+}
+
+// ─────────────────────────────── 爆雷・機雷
+
+// 水中の爆発が、近くの潜水艦をゆさぶる。power は破れ目の大きさ
+function shock(battle, sub, power, owner) {
+  const zone = sub.zones[Math.floor(battle.rand() * sub.zones.length)];
+  zone.breach += power * sub.spec.hull;
+  zone.down = Math.max(zone.down, 30 + power * 200);
+  if (owner) { sub.hitBy = owner; sub.hitAt = battle.time; owner.stats.hits += 1; }
+  sub.stats.struck += power > 0.05 ? 1 : 0;
+  battle.events.push({ type: 'shock', sub, power });
+}
+
+// 爆雷を、船の通り道に5個ずつ落とす。深さは、聞き取った目標の深さに合わせる
+export function dropCharges(battle, ship, depth) {
+  if (ship.charges < 5) return false;
+  ship.charges -= 5;
+  for (let i = 0; i < 5; i += 1) battle.charges.push({ id: battle.nextId++, owner: ship, wait: i * 5, side: (i % 2 ? 1 : -1) * (i ? 38 : 0), x: 0, z: 0, depth: 4, set: Math.max(20, depth + (battle.rand() - 0.5) * 36) });
+  return true;
+}
+function moveCharges(battle, dt) {
+  for (const charge of battle.charges) {
+    if (charge.wait > 0) { charge.wait -= dt; if (charge.wait <= 0) { const { owner } = charge; charge.x = owner.x + Math.cos(owner.heading) * charge.side; charge.z = owner.z + Math.sin(owner.heading) * charge.side; battle.events.push({ type: 'charge', charge }); } continue; }
+    charge.depth += 5.5 * dt;
+    if (charge.depth < charge.set && charge.depth < battle.ocean.floor(charge.x, charge.z)) continue;
+    charge.dead = true;
+    explode(battle, charge, false);
+    for (const sub of battle.subs) {
+      if (sub.ship || sub.dead || sub.team === charge.owner.team) continue;
+      const far = Math.max(0, Math.hypot(sub.x - charge.x, sub.z - charge.z, sub.depth - charge.depth) - sub.spec.length * 0.2);
+      if (far < 55) shock(battle, sub, far < 12 ? 0.2 : 0.06 * (1 - far / 55) ** 1.5, charge.owner);
+    }
+  }
+  battle.charges = battle.charges.filter((charge) => !charge.dead);
+}
+
+function checkMines(battle) {
+  for (const mine of battle.mines) {
+    for (const sub of battle.subs) {
+      if (sub.dead || sub.ship || sub.team === 1 || Math.abs(sub.x - mine.x) > 460 || Math.abs(sub.z - mine.z) > 460) continue;
+      if (!mine.known && flat(sub, mine) < 430) { mine.known = true; battle.events.push({ type: 'mine', mine }); }   // 機雷を見つけるための、高い音の小さなソナー
+      const nose = forward(sub);
+      const along = clamp((mine.x - sub.x) * nose.x + (mine.z - sub.z) * nose.z, -sub.spec.length / 2, sub.spec.length / 2);
+      if (Math.hypot(sub.x + nose.x * along - mine.x, sub.z + nose.z * along - mine.z, sub.depth - mine.depth) > sub.spec.beam / 2 + 5) continue;
+      mine.dead = true;
+      explode(battle, mine, true);
+      shock(battle, sub, 0.42, null);
+    }
+  }
+  battle.mines = battle.mines.filter((mine) => !mine.dead);
+}
+
+// ─────────────────────────────── 巡航ミサイル
+
+// 撃てない理由を返す（撃てるときは空の文字）。mission.js が battle.strike に「撃てる海域と目標」を入れておく
+export function missileBar(battle, sub) {
+  const { strike } = battle;
+  if (!strike || sub.dead) return 'none';
+  if (!(sub.missiles > 0)) return 'empty';
+  if (flat(sub, strike) > strike.r) return 'far';
+  if (sub.depth > MISSILE.depth) return 'deep';
+  if (Math.abs(sub.speed) > MISSILE.knots) return 'fast';
+  return readyTubes(sub) ? '' : 'load';
+}
+export function launchMissile(battle, sub) {
+  if (missileBar(battle, sub)) return null;
+  const { base } = battle.strike;
+  sub.missiles -= 1;
+  Object.assign(sub.tubes.find((tube) => tube.ready), { ready: false, left: 0 });
+  const missile = { id: battle.nextId++, owner: sub, base, x: sub.x, z: sub.z, y: -sub.depth, heading: bearingTo(sub, base), pitch: 1.2, v: 14, age: 0, tried: new Set(), aim: { x: base.x + (battle.rand() - 0.5) * 60, z: base.z + (battle.rand() - 0.5) * 40 } };
+  battle.missiles.push(missile);
+  noiseMaker(battle, sub, 42, 16);
+  battle.events.push({ type: 'launch', sub, missile });
+  return missile;
+}
+function moveMissiles(battle, dt) {
+  for (const missile of battle.missiles) {
+    const { base, aim } = missile;
+    if (missile.y < 0) { missile.y += 16 * dt; missile.v = 20; if (missile.y >= 0) battle.events.push({ type: 'breach', missile }); continue; }   // 海面までは泡とともに上がる
+    missile.age += dt;
+    missile.v = Math.min(MISSILE.speed, missile.v + (missile.age < 4.5 ? 34 : 30) * dt);
+    const left = flat(missile, aim);
+    // 地形をなぞって低く飛び、目標の手前で少し上がってから突っこむ
+    const ahead = Math.max(0, -battle.ocean.floor(missile.x + Math.sin(missile.heading) * 260, missile.z - Math.cos(missile.heading) * 260));
+    const want = left < 420 ? base.high + 8 : left < 1000 ? base.high + 130 : MISSILE.high + ahead + (missile.age < 6 ? 50 : 0);
+    const climb = missile.age < 1.6 ? 1.15 : clamp((want - missile.y) / (left < 420 ? Math.max(60, left) : 160), -0.7, 0.6);
+    missile.pitch += clamp(climb - missile.pitch, -0.9 * dt, 0.9 * dt);
+    missile.heading = wrap(missile.heading + clamp(wrap(bearingTo(missile, aim) - missile.heading), -0.6 * dt, 0.6 * dt));
+    const go = missile.v * dt;
+    missile.x += Math.sin(missile.heading) * Math.cos(missile.pitch) * go;
+    missile.z -= Math.cos(missile.heading) * Math.cos(missile.pitch) * go;
+    missile.y = Math.max(3, missile.y + Math.sin(missile.pitch) * go);
+    // 警戒している軍艦の近くを通ると、撃ち落とされることがある
+    for (const ship of battle.subs) {
+      if (!ship.ship || ship.dead || !ship.spec.guns || ship.team === missile.owner.team || missile.tried.has(ship.id) || flat(ship, missile) > 1500) continue;
+      missile.tried.add(ship.id);
+      if (battle.rand() < (battle.spotted ? 0.2 : 0.05)) { missile.dead = true; battle.events.push({ type: 'downed', missile, ship }); }
+    }
+    if (!missile.dead && flat(missile, aim) < Math.max(26, go)) {
+      missile.dead = true;
+      base.hp -= 1;
+      missile.owner.stats.strikes = (missile.owner.stats.strikes || 0) + 1;
+      battle.events.push({ type: 'strike', missile, base });
+    }
+  }
+  battle.missiles = battle.missiles.filter((missile) => !missile.dead);
+}
+
+// 甲板砲：海面に出た潜水艦は、近くの軍艦に撃たれる
+function gunfire(battle, ship, dt) {
+  if (!ship.spec.guns || battle.rand() > dt / 9) return;
+  const mark = battle.subs.find((sub) => !sub.ship && !sub.dead && sub.surfaced && sub.team !== ship.team && flat(sub, ship) < 5000);
+  if (!mark) return;
+  const miss = 20 + flat(mark, ship) * 0.03;
+  battle.events.push({ type: 'shell', x: mark.x + (battle.rand() - 0.5) * miss, z: mark.z + (battle.rand() - 0.5) * miss, ship });
+  if (battle.rand() < 0.2) shock(battle, mark, 0.05 + 0.03 * ship.spec.guns, ship);
 }
 
 // ─────────────────────────────── 艦の動き
@@ -135,6 +295,10 @@ function moveSub(battle, sub, dt) {
   sub.x = clamp(sub.x, -edge, edge);
   sub.z = clamp(sub.z, -edge, edge);
 
+  // 陸や浅瀬には乗り上げず、手前で止まる
+  if (ocean.floor(sub.x, sub.z) < spec.beam + 4) { sub.x -= Math.sin(sub.heading) * ahead * dt * 1.02; sub.z += Math.cos(sub.heading) * ahead * dt * 1.02; sub.speed *= 1 - Math.min(1, dt); }
+  if (sub.scope && sub.depth > 19) sub.scope = false;
+
   // 海底にぶつかる
   const bottom = ocean.floor(sub.x, sub.z) - spec.beam * 0.6;
   if (sub.depth > bottom) {
@@ -156,7 +320,7 @@ function moveSub(battle, sub, dt) {
   if (spec.battery) {
     const v = Math.abs(sub.speed);
     sub.battery = clamp(sub.battery - ((v / 20) ** 3 + 0.012) * (dt / spec.battery), 0, 1);
-    sub.snorkel = sub.depth < 19 && sub.battery < 0.995 && v < 9;
+    sub.snorkel = !sub.scope && !(battle.goal && battle.goal.hush) && sub.depth < 19 && sub.battery < 0.995 && v < 9;
     if (sub.snorkel) sub.battery = Math.min(1, sub.battery + dt / 700);
   }
 }
@@ -229,7 +393,7 @@ function estimate(sub, track) {
   track.bearing = bearing;
   track.x = sub.x + Math.sin(bearing) * r;
   track.z = sub.z - Math.cos(bearing) * r;
-  track.depth = Math.max(10, target.depth + track.dive * miss * 130);
+  track.depth = target.ship ? target.depth : Math.max(10, target.depth + track.dive * miss * 130);
   const v = target.speed * KNOT * (1 + track.bias * miss * 0.7);
   const h = target.heading + track.slant * miss * 1.4;
   track.vx = Math.sin(h) * v;
@@ -237,6 +401,13 @@ function estimate(sub, track) {
 }
 
 export const trackError = (track, from) => Math.max(25, flat(from, track) * (1 - track.q) * 0.4 + 20);
+
+// 目で見えるか。船どうし・海面の艦は遠くから、潜望鏡は近くからだけ見える。陸の陰は見えない
+function sight(battle, sub, target, far) {
+  if (sub.depth > 20) return false;
+  const reach = target.ship ? (sub.scope || sub.ship ? 8500 : 0) : target.surfaced ? 5000 : target.scope && sub.ship ? (Math.abs(target.speed) > 6 ? 1700 : 750) * (battle.dark ? 0.5 : 1) : 0;
+  return far < reach && !battle.ocean.blocked(sub.x, sub.z, -3, target.x, target.z, -3);
+}
 
 function sense(battle, sub, dt) {
   const alive = battle.subs.filter((one) => !one.dead);
@@ -247,16 +418,19 @@ function sense(battle, sub, dt) {
   for (const target of alive) {
     if (target.team === sub.team) continue;
     const margin = hearing(battle, sub, target, target.noise);
-    const near = flat(sub, target) < 260;
+    const near = Math.hypot(flat(sub, target), sub.ship || target.ship ? sub.depth - target.depth : 0) < 260;
+    const seen = sight(battle, sub, target, flat(sub, target));
     let track = sub.tracks.get(target.id);
-    if (margin > 0 || near || (target.surfaced && flat(sub, target) < 5000 && sub.depth < 20)) {
+    if (margin > 0 || near || seen) {
       if (!track) track = newTrack(battle, sub, target);
       track.held = true;
       track.shared = false;
       track.margin = margin;
       track.lastHeld = battle.time;
-      const cap = near ? 1 : clamp(0.42 + margin * 0.032, 0.42, 0.97);
-      if (track.q < cap) track.q = Math.min(cap, track.q + dt * RULES.trackRate * sub.spec.guide * (battle.drill ? 4 : 1) * (1 + Math.max(0, margin) / 5) * (0.75 + sub.legs) * (near ? 12 : 1) * health(sub, 'control'));
+      // 潜望鏡のまんなかにとらえると、マストの高さから距離を測れる
+      const measured = seen && sub.scope && Math.abs(wrap(bearingTo(sub, target) - sub.scopeAim)) < 0.05;
+      const cap = near || measured ? 1 : Math.max(seen ? 0.7 : 0, clamp(0.42 + margin * 0.032, 0.42, 0.97));
+      if (track.q < cap) track.q = Math.min(cap, track.q + dt * RULES.trackRate * sub.spec.guide * (battle.drill ? 4 : 1) * (1 + Math.max(0, margin) / 5) * (0.75 + sub.legs) * (near ? 12 : measured ? 9 : seen ? 4 : 1) * health(sub, 'control'));
       else track.q = Math.max(cap, track.q - dt * 0.004);
       track.bias = clamp(track.bias + (battle.rand() - 0.5) * 0.12 * dt, -1, 1);
       track.dive = clamp(track.dive + (battle.rand() - 0.5) * 0.12 * dt, -1, 1);
@@ -282,6 +456,7 @@ function sense(battle, sub, dt) {
       if (!sub.threats.has(torpedo.id)) {
         sub.threats.set(torpedo.id, { torpedo, since: battle.time });
         if (sub.player) battle.events.push({ type: 'torpedo', torpedo, bearing: bearingTo(sub, torpedo) });
+        if (sub.ship && battle.goal) battle.datum = { x: torpedo.x - Math.sin(torpedo.heading) * 1400 + (battle.rand() - 0.5) * 900, z: torpedo.z + Math.cos(torpedo.heading) * 1400 + (battle.rand() - 0.5) * 900, time: battle.time };
       }
     } else sub.threats.delete(torpedo.id);
   }
@@ -328,6 +503,10 @@ function movePings(battle) {
       wave.seen.add(sub.id);
       if (sub.team === wave.team) continue;
       const loss = pathLoss(battle, wave.x, wave.z, wave.depth, sub.x, sub.z, sub.depth);
+      // 艦の横腹ほど音をよく返す。水上艦のソナー（spec.sonar）は、潜水艦のものより弱く数えてある
+      const strength = sub.spec.echo + Math.abs(Math.sin(bearingTo(sub, wave) - sub.heading)) ** 3 * 9;
+      const field = addDb(battle.ocean.map.ambient, wave.sub.selfNoise);
+      const back = RULES.active + (wave.sub.spec.sonar || 0) - 2 * loss + strength - field + wave.sub.spec.ear * 0.5 > 0;
       if (loss < 96 && !wave.sub.dead) {
         // 打たれた側は、相手の方位とおよその距離がわかる
         const track = sub.tracks.get(wave.sub.id) || newTrack(battle, sub, wave.sub);
@@ -336,13 +515,9 @@ function movePings(battle) {
         track.shared = false;
         estimate(sub, track);
         sub.pinged = battle.time;
-        if (sub.player) battle.events.push({ type: 'pinged', bearing: track.bearing });
+        if (sub.player) battle.events.push({ type: 'pinged', bearing: track.bearing, caught: back || !wave.sub.ship });
       }
-      // 艦の横腹ほど音をよく返す
-      const aspect = Math.abs(Math.sin(bearingTo(sub, wave) - sub.heading));
-      const strength = sub.spec.echo + aspect ** 3 * 9;
-      const field = addDb(battle.ocean.map.ambient, wave.sub.selfNoise);
-      if (RULES.active - 2 * loss + strength - field + wave.sub.spec.ear * 0.5 > 0) battle.echoes.push({ at: battle.time + r / SOUND_SPEED, from: wave.sub, target: sub });
+      if (back) battle.echoes.push({ at: battle.time + r / SOUND_SPEED, from: wave.sub, target: sub });
     }
   }
   battle.pings = battle.pings.filter((wave) => !wave.dead);
@@ -546,6 +721,13 @@ function hit(battle, sub, torpedo, along) {
   if (torpedo.dummy) { battle.events.push({ type: 'dummy', sub }); return; }   // 訓練用の魚雷は爆発しない
   explode(battle, torpedo, true);
   sub.stats.struck += 1;
+  if (sub.ship) {
+    hitShip(battle, sub, torpedo, along);
+    sub.hitBy = owner;
+    owner.stats.hits += 1;
+    battle.events.push({ type: 'hit', sub, owner, kind: torpedo.kind });
+    return;
+  }
   let from = 1;
   let index = ZONES.length - 1;
   for (let i = 0; i < ZONES.length; i += 1) { from -= ZONES[i].share; if (along >= from) { index = i; break; } }
@@ -622,13 +804,14 @@ function sinkSub(battle, sub, cause) {
 // 沈んだ艦は、画面の中で海底まで落ちていく
 function wreck(battle, sub, dt) {
   sub.speed *= 1 - 0.05 * dt;
-  sub.sink = Math.min(9, sub.sink + dt * 0.35);
+  if (sub.ship) sub.list += (sub.id % 2 ? 1 : -1) * dt * 0.006;
+  sub.sink = sub.ship ? Math.min(6, sub.sink + dt * (sub.depth < 40 ? 0.03 : 0.2)) : Math.min(9, sub.sink + dt * 0.35);
   sub.pitch = clamp(sub.pitch + dt * 0.012 * (sub.id % 2 ? 1 : -1), -0.7, 0.7);
   sub.x += Math.sin(sub.heading) * sub.speed * KNOT * dt;
   sub.z -= Math.cos(sub.heading) * sub.speed * KNOT * dt;
   const bottom = battle.ocean.floor(sub.x, sub.z);
   sub.depth = Math.min(bottom - 2, sub.depth + sub.sink * dt);
-  if (!sub.imploded && sub.cause !== '圧壊' && sub.depth > sub.spec.crush) { sub.imploded = true; battle.events.push({ type: 'implode', sub }); }
+  if (!sub.imploded && !sub.ship && sub.cause !== '圧壊' && sub.depth > sub.spec.crush) { sub.imploded = true; battle.events.push({ type: 'implode', sub }); }
 }
 
 function reload(sub, dt) {
@@ -676,6 +859,7 @@ export function step(battle, dt) {
   battle.din = Math.max(0, battle.din - dt);
   for (const sub of battle.subs) {
     if (sub.dead) { wreck(battle, sub, dt); continue; }
+    if (sub.ship) { moveShip(battle, sub, dt); makeNoise(sub, dt); reload(sub, dt); gunfire(battle, sub, dt); continue; }
     moveSub(battle, sub, dt);
     makeNoise(sub, dt);
     repair(battle, sub, dt);
@@ -685,6 +869,7 @@ export function step(battle, dt) {
   for (const a of battle.subs) for (const b of battle.subs) {
     if (a.id >= b.id || a.dead || b.dead) continue;
     const far = Math.hypot(a.x - b.x, a.z - b.z, (a.depth - b.depth) * 2);
+    if ((a.ship || b.ship) && Math.abs(a.depth - b.depth) > 25) continue;
     const room = (a.spec.length + b.spec.length) * 0.45;
     if (far < room && far > 1) {
       const push = ((room - far) / far) * 0.05 * dt;
@@ -700,6 +885,9 @@ export function step(battle, dt) {
   }
   battle.torpedoes = battle.torpedoes.filter((torpedo) => !torpedo.dead);
   battle.decoys = battle.decoys.filter((decoy) => battle.time - decoy.start < RULES.decoyLife);
+  if (battle.charges.length) moveCharges(battle, dt);
+  if (battle.mines.length) checkMines(battle);
+  if (battle.missiles.length) moveMissiles(battle, dt);
   movePings(battle);
   // 聞き取りは1隻ずつ時をずらして行い、ひとコマに計算が集まらないようにする
   for (const sub of battle.subs) {
@@ -709,7 +897,8 @@ export function step(battle, dt) {
   }
   battle.shareClock += dt;
   if (battle.shareClock >= 12) { battle.shareClock = 0; share(battle); }
-  if (!battle.result && !battle.drill) { holdZone(battle, dt); judge(battle); }
+  if (battle.script) battle.script(dt);   // 物語の作戦では、勝ち負けを mission.js が決める
+  else if (!battle.result && !battle.drill) { holdZone(battle, dt); judge(battle); }
 }
 
 // 戦いのあとの戦功
@@ -717,7 +906,9 @@ export function reward(battle, sub, pay = 1) {
   const r = RULES.reward;
   const won = battle.result && battle.result.winner === sub.team;
   const lines = [
+    ['任務', battle.goal && won ? 1 : 0, battle.pay || 0],
     ['撃沈', sub.stats.sinks, sub.stats.sinks * r.sink],
+    ['対地攻撃', sub.stats.strikes || 0, (sub.stats.strikes || 0) * 60],
     ['命中', sub.stats.hits, sub.stats.hits * r.hit],
     ['回避', sub.stats.evades, sub.stats.evades * r.evade],
     ['探知の支援', sub.stats.spot, sub.stats.spot * r.spot],

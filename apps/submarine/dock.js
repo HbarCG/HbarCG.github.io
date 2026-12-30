@@ -1,6 +1,7 @@
 // 無音潜航：母港の画面（出撃・艦・装備・箱・図鑑・任務）。
 // 見てわかることは絵と印だけで伝え、説明の文章は、絵を押したときの窓（about）にだけ出す。
-import { SUBS, SUB_ORDER, MAPS, MAP_ORDER, STAGES, stagePay } from './data.js';
+import { SUBS, SUB_ORDER, SHIPS, SHIP_ORDER, MAPS, MAP_ORDER, STAGES, stagePay } from './data.js';
+import { MISSIONS, STARS } from './story.js';
 import * as G from './growth.js';
 import { $, esc, dialog, closeDialog } from './dialog.js';
 import { openOne, openAll, chips } from './rewards.js';
@@ -37,12 +38,12 @@ export function draw() {
   const next = G.RANKS[rank + 1];
   $('wallet').innerHTML = `<span class="rank" title="${G.RANKS[rank][1]}">${insignia(rank)}${next ? meter(save.exp - G.RANKS[rank][0], next[0] - G.RANKS[rank][0]) : ''}</span><span title="戦功">${icon('merit', 'gold')}<b>${save.merit}</b></span><span title="部品">${icon('gear')}<b>${save.parts}</b></span>`;
   const badge = { boat: has(looking) ? G.freePoints(G.boatOf(save, looking)) : 0, box: boxCount(), task: tasksReady() };
-  $('tabs').innerHTML = [['home', '出撃', 'anchor'], ['boat', '艦', 'sub'], ['gear', '装備', 'gear'], ['box', '箱', 'box'], ['book', '図鑑', 'book'], ['task', '任務', 'flag']].map(([id, name, mark]) => `<button type="button" data-tab="${id}" aria-pressed="${id === tab}">${icon(mark)}<small>${name}</small>${badge[id] ? `<i>${badge[id]}</i>` : ''}</button>`).join('');
+  $('tabs').innerHTML = [['home', '出撃', 'anchor'], ['boat', '艦', 'sub'], ['gear', '装備', 'gear'], ['box', '箱', 'box'], ['book', '図鑑', 'book'], ['task', '任務', 'flag']].map(([id, name, mark]) => `<button type="button" data-tab="${id}" aria-pressed="${id === tab || (id === 'home' && tab === 'story')}">${icon(mark)}<small>${name}</small>${badge[id] ? `<i>${badge[id]}</i>` : ''}</button>`).join('');
   $('dock').dataset.tab = tab;
   const body = $('dock-body');
   const scroll = body.dataset.tab === tab ? body.scrollTop : 0;
   body.dataset.tab = tab;
-  body.innerHTML = { home, boat, gear, box, book, task }[tab]();
+  body.innerHTML = { home, story, boat, gear, box, book, task }[tab]();
   body.scrollTop = scroll;
   const picked = body.querySelector('.fleet [aria-pressed="true"]');
   if (picked) { const row = picked.parentElement; row.scrollLeft = picked.offsetLeft - row.clientWidth / 2 + picked.clientWidth / 2; }
@@ -78,9 +79,36 @@ function home() {
       <button type="button" data-do="stage" aria-label="敵の強さ">${pips(save.stage, STAGES.length)}<small>敵 Lv.${save.stage}</small></button>
       <button type="button" data-do="map" class="pic" aria-label="海域">${save.map === 'any' ? icon('dice') : art(`map:${save.map}`)}<small>${save.map === 'any' ? 'おまかせ' : MAPS[save.map].name}</small></button>
       <button type="button" data-do="setup" aria-label="設定">${icon('sliders')}<small>設定</small></button>
-      ${save.trained ? `<button type="button" class="go" data-do="go">${icon('anchor')}出撃</button>` : `<button type="button" class="go" data-do="drill">${icon('wheel')}訓練航海</button><button type="button" class="skip" data-do="go">とばして出撃</button>`}
+      ${save.trained ? '' : `<button type="button" class="go" data-do="drill">${icon('wheel')}訓練航海</button>`}
+      <button type="button" class="mode" data-do="story">${art(`scene:${nextMission().id}`)}<b>作戦</b><span>${icon('star', 'gold')}${allStars()}/${MISSIONS.length * 3}</span></button>
+      <button type="button" class="mode" data-do="go">${art('scene:hunter')}<b>遭遇戦</b><span>${icon('sub')}7 × 7</span></button>
     </div>`;
 }
+
+// ─────────────────────────────── 作戦（物語）
+
+const allStars = () => MISSIONS.reduce((sum, one) => sum + G.starCount(save.story[one.id]), 0);
+const unlocked = (i) => i === 0 || Boolean(save.story[MISSIONS[i - 1].id]);
+const nextMission = () => MISSIONS.find((one) => !save.story[one.id]) || MISSIONS[MISSIONS.length - 1];
+const starRow = (mask = 0) => `<span class="star-row">${[0, 1, 2].map((i) => `<i class="${(mask >> i) & 1 ? 'on' : ''}">${icon('star')}</i>`).join('')}</span>`;
+function story() {
+  return `<div class="boat-name"><button type="button" class="round" data-do="back" aria-label="出撃の画面へ戻る">${icon('back')}</button><h2>作戦</h2><span class="power">${icon('star', 'gold')}<b>${allStars()}</b>/${MISSIONS.length * 3}</span></div>
+    <div class="missions">${MISSIONS.map((one, i) => { const open = unlocked(i); return `<button type="button" data-mission="${one.id}" class="${one === nextMission() && open ? 'next' : ''}" ${open ? '' : 'disabled'} aria-label="作戦${i + 1} ${open ? one.name : 'まだ選べない'}">${art(`scene:${one.id}`, open ? '' : 'dim')}<em>${i + 1}</em>${open ? `<b>${one.name}</b>${starRow(save.story[one.id])}` : icon('lock', 'large')}</button>`; }).join('')}</div>`;
+}
+// 出撃の前の説明：場面の絵と、海図の矢印と、2行の文
+function briefing(id) {
+  const one = MISSIONS.find((mission) => mission.id === id);
+  const mask = save.story[id] || 0;
+  const row = (i, mark, text) => `<li class="${(mask >> i) & 1 ? 'on' : ''}">${icon('star')}${icon(mark)}${text}</li>`;
+  const limit = one.stars.includes('time') ? `${Math.round(one.limit / 60)}分以内` : '';
+  dialog(`<div class="brief"><div class="brief-top">${art(`scene:${id}`)}<h2><em>${MISSIONS.indexOf(one) + 1}</em>${one.name}</h2></div>
+      <p class="orders">${one.brief.join('<br>')}</p><div class="brief-body">${art(`plan:${id}`, 'plan', '海図。黄色い矢印がこちらの進む道、赤が敵')}<div>
+      <ul>${row(0, 'flag', '任務を果たす')}${one.stars.map((key, i) => row(i + 1, STARS[key].icon, key === 'time' ? limit : key === 'shots' ? `魚雷${one.shots}本以内` : STARS[key].text)).join('')}</ul>
+      ${mask ? '' : `<p class="prize">${art(`crate:${one.box}`)}${one.paint ? art(`boat:soryu:${one.paint}:0`) : ''}</p>`}</div></div></div>
+    <div class="row"><button type="button" data-id="no" aria-label="戻る">${icon('back', 'large')}</button><button type="button" class="main" data-id="yes">${icon('anchor')}　出撃</button></div>`, { onPress: (data) => { closeDialog(); if (data.id === 'yes') calls.onStory(id); } });
+  $('dialog').firstElementChild.classList.add('fill');
+}
+
 const chipsOf = (id) => { const s = SUBS[id]; return `<p>${s.nation}</p><p class="flags"><span>${icon(s.battery ? 'battery' : 'warhead')}${s.kind}</span><span>${icon('torpedo')}${s.tubes}門</span><span>${icon('decoys')}${s.decoys}</span></p>`; };
 
 // ─────────────────────────────── 艦（強化・塗装・名前）
@@ -129,7 +157,7 @@ function box() {
 
 // ─────────────────────────────── 図鑑
 
-const MEDAL_ICONS = { first: 'anchor', blood: 'sunk', victory: 'flag', ten: 'sunk', fifty: 'sunk', hundred: 'sunk', double: 'torpedo', ace: 'merit', dodge: 'turn', ghost: 'noise', home: 'home', ears: 'ear', zone: 'zone', quiet: 'noise', deep: 'depth', rocket: 'cav', prey: 'book', fleet: 'sub', master: 'wheel', plus: 'hammer', legend: 'gear', stage5: 'hull', stage10: 'warhead', painter: 'pen' };
+const MEDAL_ICONS = { first: 'anchor', blood: 'sunk', victory: 'flag', ten: 'sunk', fifty: 'sunk', hundred: 'sunk', double: 'torpedo', ace: 'merit', dodge: 'turn', ghost: 'noise', home: 'home', ears: 'ear', zone: 'zone', quiet: 'noise', deep: 'depth', rocket: 'cav', prey: 'book', fleet: 'sub', master: 'wheel', plus: 'hammer', legend: 'gear', stage5: 'hull', stage10: 'warhead', painter: 'pen', giant: 'ship', surface: 'ship', arrow: 'missile', story5: 'flag', story10: 'flag', stars: 'star' };
 export const medalArt = (id, have) => medal(Object.keys(G.MEDALS).indexOf(id), MEDAL_ICONS[id] || 'merit', have, G.MEDALS[id].box);
 
 function book() {
@@ -137,7 +165,7 @@ function book() {
   const head = (mark, key) => `<h3>${icon(mark)}${all.parts[key][0]}<small>/ ${all.parts[key][1]}</small></h3>`;
   return `<div class="boat-name"><h2>${icon('book')}${all.percent}%</h2><span>${icon('merit', 'gold')}+${all.bonus}%</span></div>${meter(all.percent, 100)}
     <section>${head('sub', 'boats')}<div class="cells wide-cells">${SUB_ORDER.map((id) => `<button type="button" data-about="boat:${id}" class="${has(id) ? 'have' : ''}" aria-label="${SUBS[id].name}">${has(id) ? boatArt(id) : art(`boat:${id}:black`, 'shade')}</button>`).join('')}</div></section>
-    <section>${head('sunk', 'prey')}<div class="cells">${SUB_ORDER.map((id) => { const n = save.prey[id] || 0; return `<button type="button" data-about="boat:${id}" class="${n ? 'have foe' : ''}" aria-label="沈めた ${SUBS[id].name}">${art(`side:${id}`, n ? '' : 'shade')}${n ? `<b>×${n}</b>` : ''}</button>`; }).join('')}</div></section>
+    <section>${head('sunk', 'prey')}<div class="cells">${SUB_ORDER.map((id) => { const n = save.prey[id] || 0; return `<button type="button" data-about="boat:${id}" class="${n ? 'have foe' : ''}" aria-label="沈めた ${SUBS[id].name}">${art(`side:${id}`, n ? '' : 'shade')}${n ? `<b>×${n}</b>` : ''}</button>`; }).join('')}${SHIP_ORDER.map((id) => { const n = save.prey[id] || 0; return `<button type="button" data-about="ship:${id}" class="${n ? 'have foe' : ''}" aria-label="沈めた ${SHIPS[id].name}">${art(`side:${id}`, n ? '' : 'shade')}${n ? `<b>×${n}</b>` : ''}</button>`; }).join('')}</div></section>
     <section>${head('gear', 'gear')}<div class="cells">${G.GEAR_IDS.map((id) => { const seen = save.seen[id] || []; const { only } = G.GEAR[id]; return `<button type="button" data-about="gear:${id}" class="${seen.length ? 'have' : ''}" aria-label="${seen.length ? G.GEAR[id].name : 'まだ見つけていない装備'}">${art(`gear:${id}`, seen.length ? '' : 'shade')}<span class="seen">${G.RARITY.map((rare, i) => (only && i < 4 ? '' : `<i class="${seen.includes(i) ? 'on' : ''}" style="--r:${rare.color}"></i>`)).join('')}</span></button>`; }).join('')}</div></section>
     <section>${head('pen', 'paints')}<div class="cells wide-cells">${G.PAINT_IDS.map((id) => { const have = save.paints.includes(id); return `<button type="button" data-about="paint:${id}" class="${have ? 'have' : ''}" ${color(G.PAINTS[id].rarity)} aria-label="${have ? G.PAINTS[id].name : 'まだ持っていない塗装'}">${art(have ? `boat:soryu:${id}:0` : 'boat:soryu:black', have ? '' : 'shade')}</button>`; }).join('')}</div></section>
     <section>${head('merit', 'medals')}<div class="cells">${Object.entries(G.MEDALS).map(([id, one]) => { const have = save.medals.includes(id); return `<button type="button" data-about="medal:${id}" class="${have ? 'have' : ''}" aria-label="勲章 ${one.name}">${medalArt(id, have)}${have ? '' : meter(one.now(save), one.n)}</button>`; }).join('')}</div></section>`;
@@ -161,12 +189,13 @@ function about(what) {
     const spec = SUBS[id];
     html = `${has(id) ? boatArt(id, 'hero') : art(`boat:${id}:black`, 'hero')}<h2>${spec.full}</h2><div class="split">${radar(id)}<div class="facts">${chipsOf(id)}<p>${icon('sunk')} ${save.prey[id] || 0}</p></div></div><p>${spec.text}</p>`;
   }
+  if (kind === 'ship') html = `${art(`side:${id}`, save.prey[id] ? 'hero' : 'hero shade')}<h2>${save.prey[id] ? SHIPS[id].name : '？？？'}</h2><p>${save.prey[id] ? `${SHIPS[id].kind}　全長${SHIPS[id].length}m　最大${SHIPS[id].vmax}kn` : '作戦で出会う。'}</p><p>${icon('sunk')} ${save.prey[id] || 0}</p>`;
   if (kind === 'gear') {
     const seen = save.seen[id] || [];
     const one = G.GEAR[id];
     html = seen.length ? `${art(`gear:${id}`, 'hero')}<h2>${one.name}</h2>${chips({ [one.main[0]]: one.main[1] * G.RARITY[Math.max(...seen)].power })}<p>${one.text}</p>` : `${art(`gear:${id}`, 'hero shade')}<h2>？？？</h2><p>${one.only ? '<span style="--r:#ffc545" class="rare">伝説</span>だけの一品。' : 'まだ見つけていない。'}箱から出る。</p>`;
   }
-  if (kind === 'paint') html = save.paints.includes(id) ? `${art(`boat:soryu:${id}:0`, 'hero')}<h2>${G.PAINTS[id].name}</h2><p>${G.PAINTS[id].text}</p>` : `${art('boat:soryu:black', 'hero shade')}<h2>？？？</h2><p><span class="rare" ${color(G.PAINTS[id].rarity)}>${G.RARITY[G.PAINTS[id].rarity].name}</span>の塗装。箱から出る。</p>`;
+  if (kind === 'paint') html = save.paints.includes(id) ? `${art(`boat:soryu:${id}:0`, 'hero')}<h2>${G.PAINTS[id].name}</h2><p>${G.PAINTS[id].text}</p>` : `${art('boat:soryu:black', 'hero shade')}<h2>？？？</h2><p><span class="rare" ${color(G.PAINTS[id].rarity)}>${G.RARITY[G.PAINTS[id].rarity].name}</span>の塗装。${G.PAINTS[id].only ? '最後の作戦を果たすと手に入る。' : '箱から出る。'}</p>`;
   if (kind === 'medal') { const one = G.MEDALS[id]; const have = save.medals.includes(id); html = `<div class="hero">${medalArt(id, have)}</div><h2>${one.name}</h2><p>${one.text}</p>${have ? '' : `${meter(one.now(save), one.n)}<p class="row-line">${Math.min(one.n, one.now(save))} / ${one.n}　${art(`crate:${one.box}`, 'mini')}</p>`}`; }
   dialog(`<div class="about">${html}</div><div class="row"><button type="button" class="main" data-id="close">閉じる</button></div>`, { onPress: closeDialog });
 }
@@ -185,6 +214,7 @@ function press(button) {
   const data = button.dataset;
   const one = G.boatOf(save, looking);
   if (data.about) { about(data.about); return; }
+  if (data.mission) { briefing(data.mission); return; }
   if (data.boat) { looking = data.boat; chosen = null; if (has(looking)) save.pick = looking; refresh3d(); } else if (data.tree) {
     const n = one.points[data.tree] = (one.points[data.tree] || 0) + 1;
     const tree = G.TREES[data.tree];
@@ -233,6 +263,8 @@ function confirm(html, items) { dialog(`<div class="about">${html}<p>分解し�
 
 function act(name, one) {
   if (name === 'go') { calls.onSortie(); return false; }
+  if (name === 'story') { tab = 'story'; return true; }
+  if (name === 'back') { tab = 'home'; return true; }
   if (name === 'drill') { calls.onDrill(); return false; }
   if (name === 'guide') { calls.onGuide(); return false; }
   if (name === 'setup') { calls.onSetup(); return false; }

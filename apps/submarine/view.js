@@ -4,6 +4,8 @@ import * as THREE from './three.module.min.js';
 import { SUBS, KNOT } from './data.js';
 import { fbm, seeded } from './ocean.js';
 import { makeSub, makeGhost, makeTorpedo, dispose } from './models.js';
+import { makeShip, makeMine, shipOutline } from './shipyard.js';
+import { startSurface, drawSurface } from './surface.js';
 
 // ─────────────────────────────── 水の色
 // 遠くのものが水の色にとけ込む「霧」を、見る向きで変える（上は明るく、下は暗い）
@@ -387,6 +389,8 @@ export function startBattle(battle) {
     fragmentShader: 'uniform vec3 color; varying vec2 u; varying float far; void main() { float s = step(0.94, fract(u.x * 72.0)) + step(0.985, fract(u.y * 14.0)); gl_FragColor = vec4(color * s * 0.22 * exp(-far * far * 0.0000009), 1.0); }',
   }));
   world.zone.position.set(battle.zone.x, -350, battle.zone.z);
+  Object.assign(world, { mines: new Map(), charges: new Map() });
+  if (battle.mission) startSurface(battle, battle.mission.sky, light);   // 物語の作戦では、海の上の景色も用意する
   scene.add(world.zone);
   world.flash = new THREE.PointLight('#ffd9a0', 0, 900, 1.2);
   scene.add(world.flash);
@@ -448,10 +452,11 @@ export function drawBattle(view, me, dt, sdt) {
 
   // 見える距離にいる艦だけ姿を描く
   const near = battle.subs.filter((sub) => sub === me || Math.hypot(sub.x - me.x, sub.z - me.z) < 1500 || (view.subject !== me && Math.hypot(sub.x - view.subject.x, sub.z - view.subject.z) < 1300));
-  sync(world.subs, near, (sub) => makeSub(sub.type, underwater, sub));
+  sync(world.subs, near, (sub) => (sub.ship ? makeShip(sub.type, underwater) : makeSub(sub.type, underwater, sub)));
   for (const sub of near) {
     const model = world.subs.get(sub.id);
     place(model, sub);
+    if (sub.ship) { model.position.y += sub.spec.draft * 0.6; model.rotation.z = -(sub.list || 0); }   // 船の形は水線が高さ0
     const { screws, rudders, bowPlanes } = model.userData;
     const spin = sub.speed * sdt * (9 / Math.sqrt(sub.spec.beam)) * 0.35;
     screws.forEach((screw, i) => { screw.rotation.z += Math.min(1.2, spin) * (i ? -1 : 1); });
@@ -472,19 +477,25 @@ export function drawBattle(view, me, dt, sdt) {
     };
     if (!sub.dead && sub.cavitating) puff(130, -0.52, 0.8, 3, 2.6);
     if (!sub.dead && sub.blow && sub.mbt < 1) { puff(140, 0.3, 1.8, 9, 3.4); puff(140, -0.3, 1.8, 9, 3.4); }
+    if (sub.ship) { if (sub.speed > 4 && !sub.dead) puff(60, -0.5, 1.1, 3, 2.4); if (sub.dead || sub.leak > 0) puff(70, sub.wound || 0, 2, 7, 5); continue; }
     if (sub.dead) puff(sub.depth < battle.ocean.floor(sub.x, sub.z) - 4 ? 110 : 14, (Math.random() - 0.5) * 0.7, 2, 7, 6);
     else sub.zones.forEach((zone, i) => { if (zone.breach > 0.005 && zone.flood < zone.size * 0.98) puff(Math.min(90, 22 + zone.breach * 200), 0.4 - i * 0.2, 1.5, 6, 4); });
   }
 
   // 探知した敵の推定像
   const seen = [...me.tracks.values()].filter((track) => track.q > 0.55 && !me.dead);
-  sync(world.ghosts, seen, (track) => makeGhost(track.target.type));
+  sync(world.ghosts, seen, (track) => (track.target.ship ? shipGhost(track.target.type) : makeGhost(track.target.type)));
   for (const track of seen) {
     const ghost = world.ghosts.get(track.id);
     place(ghost, { x: track.x, z: track.z, depth: track.depth, heading: Math.atan2(track.vx, -track.vz) });
     ghost.material.opacity = 0.12 + (track.q - 0.55) * 0.75;
     ghost.visible = Math.hypot(track.x - me.x, track.z - me.z) > 60;
   }
+
+  // 見つけた機雷と、沈んでくる爆雷
+  sync(world.mines, battle.mines.filter((mine) => mine.known && Math.hypot(mine.x - me.x, mine.z - me.z) < 1200), (mine) => { const model = makeMine(underwater, Math.min(120, battle.ocean.floor(mine.x, mine.z) - mine.depth)); model.scale.setScalar(2.2); model.position.set(mine.x, -mine.depth, mine.z); return model; });
+  sync(world.charges, battle.charges.filter((charge) => charge.wait <= 0), () => new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.6, 14), underwater(new THREE.MeshStandardMaterial({ color: '#59625f', roughness: 0.5, metalness: 0.5 }))));
+  for (const charge of battle.charges) { const model = world.charges.get(charge.id); if (model) { model.position.set(charge.x, -charge.depth, charge.z); model.rotation.set(charge.depth * 0.05, 0, 1.2); if (Math.random() < dt * 40) bubbles.userData.add(charge.x, -charge.depth + 2, charge.z, 0, 2, 0, 2, 0.9); } }
 
   sync(world.torpedoes, battle.torpedoes, (torpedo) => makeTorpedo(torpedo.kind, underwater));
   for (const torpedo of battle.torpedoes) {
@@ -559,10 +570,19 @@ export function drawBattle(view, me, dt, sdt) {
     ray.rotation.y = Math.atan2(camera.position.x - ray.position.x, camera.position.z - ray.position.z);
   }
   world.snow.material.uniforms.glow.value = 0.6 + light * 0.6;
-  world.zone.material.uniforms.color.value.set(battle.zone.contested ? '#ffd277' : battle.zone.holder === 0 ? '#6fd0ff' : battle.zone.holder === 1 ? '#ff7a62' : '#9fdfe8');
+  if (battle.goal) {   // 物語の作戦では、光の壁が「いまの目的地」を示す
+    const { goal } = battle;
+    world.zone.visible = goal.r > 0 && goal.kind !== 'guard';
+    world.zone.position.set(goal.x || 0, -350, goal.z || 0);
+    world.zone.scale.set((goal.r || 1) / battle.zone.r, 1, (goal.r || 1) / battle.zone.r);
+  }
+  world.zone.material.uniforms.color.value.set(battle.goal ? '#ffd277' : battle.zone.contested ? '#ffd277' : battle.zone.holder === 0 ? '#6fd0ff' : battle.zone.holder === 1 ? '#ff7a62' : '#9fdfe8');
   bubbles.userData.flush();
   renderer.render(scene, camera);
 }
+const shipGhost = (type) => new THREE.LineSegments(shipOutline(type), new THREE.LineBasicMaterial({ color: '#ff5a48', transparent: true, opacity: 0.4, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+// 海の上の景色を、同じ描画装置で映す（潜望鏡・命中やミサイルの場面）
+export function drawAbove(lens, dt, sdt) { drawSurface(renderer, lens, dt, sdt); }
 const clampAngle = (v) => Math.max(-1, Math.min(1, v || 0));
 
 // 3Dの場所が、画面のどこに映るか。後ろにあるときは null

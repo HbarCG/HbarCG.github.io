@@ -6,13 +6,17 @@ import * as THREE from './three.module.min.js';
 import { makeSub, makeTorpedo, propeller, foil, dispose } from './models.js';
 import { makeOcean } from './ocean.js';
 import { terrain } from './chart.js';
+import { SHIPS, RULES } from './data.js';
+import { makeShip, makeMissile, makeMine, makeBase } from './shipyard.js';
+import { makeScenery, makeWake } from './surface.js';
+import { missionOf } from './mission.js';
 
 const done = new Map();     // 絵の名前 → 画像のアドレス
 const queue = [];
 let busy = false;
 
 // 絵の大きさ。届く前から場所をとっておき、画面がずれないようにする
-const SIZE = { boat: [400, 170], side: [300, 90], gear: [220, 220], crate: [260, 220], torpedo: [240, 56], map: [220, 220] };
+const SIZE = { boat: [400, 170], side: [300, 90], gear: [220, 220], crate: [260, 220], torpedo: [240, 56], map: [220, 220], base: [220, 160], scene: [400, 220], plan: [300, 300] };
 export const art = (name, kind = '', alt = '') => `<img class="art ${kind}" width="${SIZE[name.split(':')[0]][0]}" height="${SIZE[name.split(':')[0]][1]}" alt="${alt}" draggable="false" ${done.has(name) ? `src="${done.get(name)}"` : `data-art="${name}"`}>`;
 
 // 戦いの前などに、使う絵を先に描いておく
@@ -98,15 +102,116 @@ function shoot(object, w, h, turn, lift, fill = 0.94, bright = 1.15) {
 async function draw(name) {
   const [kind, id, more, extra] = name.split(':');
   if (kind === 'boat') return address(shoot(makeSub(id, undefined, { paint: more, kills: Number(extra) || 0 }), 400, 170, -Math.PI / 2 - 0.42, 0.2, 0.97, more === 'black' ? 2.6 : 1.5));
+  if (kind === 'side' && SHIPS[id]) return address(shoot(makeShip(id), 300, 90, -Math.PI / 2, 0.03, 0.98, 2.2));
   if (kind === 'side') return address(shoot(makeSub(id), 300, 90, -Math.PI / 2, 0.02, 0.98, 3));
   if (kind === 'gear') return address(shoot(GEARS[id](), 220, 220, ...(VIEW[id] || [-0.6, 0.42])));
   if (kind === 'crate') return address(shoot(crate(id, more === 'open'), 260, 220, -0.55, 0.36));
+  if (kind === 'base') return address(shoot(id === 'mine' ? makeMine(undefined, 4) : makeBase(id), 220, 160, 0.4, 0.22, 0.96, 1.6));
+  if (kind === 'scene') return address(scene(missionOf(id)));
+  if (kind === 'plan') return address(plan(missionOf(id)));
+  if (name === 'torpedo:missile') return address(shoot(makeMissile(), 240, 56, -Math.PI / 2 - 0.3, 0.12, 0.98, 1.4));
   if (kind === 'torpedo') return address(shoot(makeTorpedo(id), 240, 56, -Math.PI / 2 - 0.3, 0.12, 0.98, 2.6));
   if (kind === 'map') {
     const canvas = terrain(makeOcean(id, 4), 220);
     return address(canvas);
   }
   throw new Error('知らない絵');
+}
+
+// ─────────────────────────────── 作戦の場面と海図
+
+// 作戦ごとの一枚絵。海の上の景色（surface.js）の中に、その作戦の主役を置いて写す
+function scene(mission) {
+  if (!studio) setStage();
+  const [w, h] = SIZE.scene;
+  const copy = document.createElement('canvas');
+  copy.width = w; copy.height = h;
+  const c = copy.getContext('2d');
+  if (mission.hero === 'mine') {   // 機雷だけは海の中の絵
+    const water = c.createLinearGradient(0, 0, 0, h);
+    water.addColorStop(0, '#3c98a4'); water.addColorStop(0.5, '#125264'); water.addColorStop(1, '#041c28');
+    c.fillStyle = water; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(190, 245, 250, .10)';
+    for (let i = 0; i < 6; i += 1) { c.beginPath(); c.moveTo(40 + i * 66, 0); c.lineTo(58 + i * 66, 0); c.lineTo(16 + i * 62, h); c.lineTo(-22 + i * 62, h); c.fill(); }
+    for (const [x, y, s, a] of [[40, 40, 62, 0.35], [330, 26, 70, 0.4], [262, 74, 96, 0.65], [104, 18, 190, 1]]) { c.globalAlpha = a; c.drawImage(shoot(makeMine(undefined, 5), 200, 220, 0.4, 0.1, 0.96, 1.2), x, y, s, s * 1.1); }
+    c.globalAlpha = 1;
+    return copy;
+  }
+  const { canvas, renderer } = studio;
+  const world = makeScenery(mission.sky, true);
+  const ship = (type, x, z, turn = 0) => { const model = makeShip(type, world.hazy); model.position.set(x, 0, z); model.rotation.y = turn; model.add(makeWake(SHIPS[type], mission.sky === 'night' ? 0.25 : 1)); world.scene.add(model); };
+  const hill = (x, z, r, high) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), world.hazy(new THREE.MeshStandardMaterial({ color: mission.map === 'fjord' ? '#a9b8bd' : '#4c5a41', roughness: 1 }))); m.scale.set(r, high, r * 0.7); m.position.set(x, -4, z); world.scene.add(m); };
+  let far = 330; let turn = 0.7; let up = 9; let at = 16; let fov = 30;
+  const { hero } = mission;
+  if (mission.id === 'convoy') { ship('cargo', 0, 0); ship('cargo', 150, 260); ship('cargo', -210, 330); far = 300; }
+  if (mission.id === 'photo') { ship('battleship', 0, 0); hill(-900, 1500, 900, 330); hill(500, 1900, 1100, 460); far = 640; turn = 0.95; }
+  if (mission.id === 'hunter') { ship('frigate', 0, 0); ship('frigate', 260, 420); far = 210; turn = 0.6; }
+  if (mission.id === 'glanz') { ship('battleship', 0, 0); ship('destroyer', -260, 520); far = 350; turn = 0.55; at = 26; }
+  if (mission.id === 'carrier') { ship('carrier', 0, 0); ship('destroyer', 420, 300); far = 430; turn = 0.5; at = 26; }
+  if (mission.id === 'escort' || mission.id === 'shore') {
+    const boat = makeSub(mission.id === 'escort' ? 'typhoon' : 'kilo', world.hazy, { paint: 'black' });
+    boat.position.y = mission.id === 'escort' ? -3 : -1.5;
+    world.scene.add(boat);
+    [far, turn, at, up] = mission.id === 'escort' ? [280, 0.75, 8, 11] : [130, 0.9, 7, 6];
+    if (mission.id === 'shore') { hill(-700, 1000, 700, 150); hill(300, 1300, 900, 210); }
+  }
+  if (hero === 'radar' || hero === 'launch') {
+    const base = makeBase(hero, world.hazy);
+    base.position.y = 34;
+    world.scene.add(base);
+    hill(0, 0, 330, 44); hill(-600, 500, 700, 160); hill(600, 700, 800, 200);
+    [far, turn, at, up] = [330, 0.35, 48, 34];
+    if (hero === 'radar') { const missile = makeMissile(world.hazy); missile.scale.setScalar(4.4); missile.position.set(-62, 62, -130); missile.rotation.set(-0.12, Math.PI + 0.35, 0, 'YXZ'); world.scene.add(missile); }
+  }
+  const camera = new THREE.PerspectiveCamera(fov, w / h, 0.5, 14000);
+  camera.position.set(-Math.sin(turn) * far, up, -Math.cos(turn) * far);
+  camera.lookAt(0, at, 0);
+  world.update(3, camera.position);
+  renderer.setSize(w, h, false);
+  renderer.toneMappingExposure = mission.sky === 'night' ? 2.6 : 1.1;   // 夜の絵は、小さくても見えるように明るく写す
+  renderer.render(world.scene, camera);
+  world.scene.traverse((one) => { if (one.geometry) one.geometry.dispose(); if (one.material) one.material.dispose(); });
+  c.drawImage(canvas, 0, 0);
+  if (mission.id === 'photo') {   // 潜望鏡でのぞいた絵にする
+    c.fillStyle = 'rgba(2, 8, 12, .93)'; c.beginPath(); c.rect(0, 0, w, h); c.moveTo(w / 2 + h * 0.48, h / 2); c.arc(w / 2, h / 2, h * 0.48, 0, 7); c.fill('evenodd');
+    c.strokeStyle = 'rgba(10, 20, 24, .85)'; c.lineWidth = 1; c.beginPath(); c.moveTo(w / 2, 6); c.lineTo(w / 2, h - 6); c.moveTo(w / 2 - 100, h / 2 + 12); c.lineTo(w / 2 + 100, h / 2 + 12);
+    for (let i = -9; i <= 9; i += 1) { c.moveTo(w / 2 + i * 10, h / 2 + 12); c.lineTo(w / 2 + i * 10, h / 2 + (i % 3 ? 8 : 3)); } c.stroke();
+  }
+  return copy;
+}
+
+// 作戦の海図：自艦の出発点から目的地への道と、わかっている敵の動き
+function plan(mission) {
+  const size = SIZE.plan[0];
+  const ocean = makeOcean(mission.map, mission.seed);
+  const sheet = terrain(ocean, 420);
+  const copy = document.createElement('canvas');
+  copy.width = copy.height = size;
+  const c = copy.getContext('2d');
+  const half = RULES.half + 150;
+  const cut = (half / ocean.reach) * 210;
+  c.drawImage(sheet, 210 - cut, 210 - cut, cut * 2, cut * 2, 0, 0, size, size);
+  const X = (v) => Math.min(size - 8, Math.max(8, ((v + half) / (half * 2)) * size));
+  c.lineCap = c.lineJoin = 'round';
+  const arrow = (points, color, wide, dash = []) => {
+    c.strokeStyle = c.fillStyle = color; c.lineWidth = wide; c.setLineDash(dash);
+    c.beginPath(); points.forEach(([x, z], i) => (i ? c.lineTo(X(x), X(z)) : c.moveTo(X(x), X(z)))); c.stroke(); c.setLineDash([]);
+    const [a, b] = points.slice(-2); const t = Math.atan2(X(b[1]) - X(a[1]), X(b[0]) - X(a[0]));
+    c.beginPath(); for (const k of [0, 2.5, -2.5]) c.lineTo(X(b[0]) + Math.cos(t + k) * wide * 3.4, X(b[1]) + Math.sin(t + k) * wide * 3.4); c.fill();
+  };
+  c.shadowColor = '#021118'; c.shadowBlur = 4;
+  if (mission.mines) { c.fillStyle = 'rgba(255, 182, 72, .85)'; for (let i = 0; i < 34; i += 1) { const z = mission.mines.to + ((i * 7) % 34) / 34 * (mission.mines.from - mission.mines.to); const x = Math.sin(z / 1500) * 520 + ((i * 13) % 34 - 17) * 55; c.beginPath(); c.arc(X(x), X(z), 2.6, 0, 7); c.fill(); } }
+  for (const unit of mission.units) if (!unit.step && unit.route) { const mark = unit.tag === 'mark'; arrow([unit.at, ...(unit.loop ? unit.route.slice(0, 1) : unit.route)], unit.team === 0 ? '#62c4ff' : mark ? '#ff5b45' : 'rgba(255, 130, 110, .75)', mark || unit.team === 0 ? 4 : 2.5, unit.loop ? [4, 6] : []); }
+  const first = mission.units.find((unit) => unit.tag === 'mark' || unit.tag === 'wolf');
+  const goals = mission.steps.filter((step) => step.x !== undefined && step.kind !== 'guard').map((step) => [step.x, step.z]);
+  if (!goals.length && first) goals.push([(first.at[0] + first.route[0][0]) / 2, (first.at[1] + first.route[0][1]) / 2 + 500]);
+  arrow([mission.start, ...goals], '#ffd873', 4);
+  for (const step of mission.steps) if (step.r && step.kind !== 'guard') { c.strokeStyle = '#ffd873'; c.lineWidth = 2.5; c.beginPath(); c.arc(X(step.x), X(step.z), (step.r / (half * 2)) * size, 0, 7); c.stroke(); }
+  const spot = (x, z, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(X(x), X(z), r, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke(); };
+  if (mission.base) { spot(...mission.base.at, 9, '#ff5b45'); }
+  for (const unit of mission.units) if (unit.moored) spot(...unit.at, 9, '#ff5b45');
+  spot(mission.start[0], mission.start[1], 7, '#1d7f8c');
+  return copy;
 }
 
 // ─────────────────────────────── 形を組み立てる道具

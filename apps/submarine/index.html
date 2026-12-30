@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>無音潜航（試作版） | HbarCG</title>
-  <meta name="description" content="潜水艦7隻対7隻の3D海戦ゲーム。HPゲージはなく、ソナーで聞き、魚雷を誘導し、浸水と浮力で生死が決まる。艦を鍛え、装備を集める。スマホとPCのブラウザで遊べる試作版。">
+  <meta name="description" content="潜水艦の3D海戦ゲーム。戦艦を沈め、敵の岸へ忍びよってミサイルを撃つ10の作戦と、7隻対7隻の遭遇戦。HPゲージはなく、ソナーで聞き、浸水と浮力で生死が決まる。スマホとPCのブラウザで遊べる試作版。">
   <link rel="canonical" href="https://hbarcg.github.io/apps/submarine/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HbarCG">
   <meta property="og:title" content="無音潜航（試作版）">
-  <meta property="og:description" content="潜水艦7隻対7隻の3D海戦ゲーム。ソナーで聞き、魚雷を誘導し、浸水と浮力で生死が決まる。">
+  <meta property="og:description" content="潜水艦の3D海戦ゲーム。戦艦を沈め、敵の岸へ忍びよる10の作戦と、7隻対7隻の遭遇戦。">
   <meta property="og:url" content="https://hbarcg.github.io/apps/submarine/">
   <meta property="og:image" content="https://hbarcg.github.io/brand/og-image.png">
   <meta property="og:locale" content="ja_JP">
@@ -26,6 +26,8 @@
 </head>
 <body>
   <canvas id="stage" aria-label="海の中の景色"></canvas>
+  <div id="scope" aria-hidden="true" hidden><svg viewBox="-100 -100 200 200"></svg></div>
+  <div id="film" aria-hidden="true" hidden></div>
   <canvas id="marks" aria-hidden="true"></canvas>
 
   <!-- 戦いの表示 -->
@@ -38,12 +40,15 @@
         <span class="boats" id="boats-1"></span>
         <div id="hold"><i></i><i></i></div>
       </div>
+      <div id="mission" hidden><span id="m-pic"></span><p id="m-what"></p><div id="m-now"></div><span id="heat" role="img" aria-label="発見度"></span></div>
       <button type="button" id="btn-rate" aria-label="時間の速さ">×4</button>
     </div>
     <canvas id="compass" aria-hidden="true"></canvas>
     <ol id="log" aria-live="polite"></ol>
     <button type="button" id="btn-chart" aria-label="海図とソナーを開く"><canvas id="mini"></canvas></button>
     <button type="button" id="btn-cam" hidden>魚雷を見る</button>
+    <button type="button" id="btn-scope" aria-label="潜望鏡" aria-pressed="false" hidden></button>
+    <button type="button" id="btn-lens" aria-label="倍率" hidden></button>
     <p id="alert" role="alert" hidden></p>
     <div id="gains" aria-live="polite"></div>
     <div id="coach" hidden><p><span id="coach-at" role="img"></span><button type="button" id="btn-skip" aria-label="訓練をやめる">✕</button></p><p id="coach-text" aria-live="polite"></p></div>

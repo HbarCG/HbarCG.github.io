@@ -2,7 +2,8 @@
 //
 // 艦の練度・装備・塗装・勲章・任務・階級と、記録（セーブ）の形をここで決める。
 // お金は一切かからない。期限つきの報酬や、日ごとの参加をうながす仕組みも入れない。
-import { SUBS, SUB_ORDER, STAGES } from './data.js';
+import { SUBS, SUB_ORDER, SHIPS, SHIP_ORDER, STAGES } from './data.js';
+import { MISSIONS } from './story.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -160,6 +161,7 @@ export const PAINTS = {
   tiger: { name: '虎', rarity: 3, pattern: 'waves', colors: ['#b4702a', '#17130f', '#3a2412'], text: '名高い艦長だけが許された柄。' },
   aurora: { name: '極光', rarity: 4, pattern: 'aurora', colors: ['#12283a', '#3fe0b0', '#6a4bd0'], text: '北の海の下から見た空。' },
   gold: { name: '黄金艦', rarity: 4, pattern: 'plain', colors: ['#c79a35', '', '#7a4a16'], text: '静けさには何の役にも立たない。' },
+  dawn: { name: '沈黙の朝', rarity: 4, pattern: 'aurora', only: 'story', colors: ['#2a2350', '#ff9a4a', '#d0486a'], text: '最後の作戦を果たした艦だけがまとう、夜明けの色。' },
 };
 export const PAINT_IDS = Object.keys(PAINTS);
 
@@ -196,7 +198,7 @@ export function openBox(save, kind, rand = Math.random) {
   }
   if (rand() < box.paint) {
     const rarity = drawRarity(box.rates, rand);
-    const list = PAINT_IDS.filter((id) => id !== 'black' && PAINTS[id].rarity === rarity);
+    const list = PAINT_IDS.filter((id) => id !== 'black' && !PAINTS[id].only && PAINTS[id].rarity === rarity);
     const paint = list[Math.floor(rand() * list.length)];
     const fresh = !save.paints.includes(paint);
     if (fresh) save.paints.push(paint);
@@ -301,6 +303,10 @@ export function claimTask(save, i) {
 // ─────────────────────────────── 勲章
 
 const preyKinds = (save) => SUB_ORDER.filter((id) => save.prey[id]).length;
+const shipKinds = (save) => SHIP_ORDER.filter((id) => save.prey[id]).length;
+export const storyDone = (save) => MISSIONS.filter((one) => save.story[one.id]).length;
+export const starCount = (mask = 0) => (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
+const storyStars = (save) => MISSIONS.reduce((sum, one) => sum + starCount(save.story[one.id]), 0);
 const bestLevel = (save) => Math.max(1, ...Object.values(save.boats).map((boat) => boat.level));
 export const MEDALS = {
   first: { name: '初陣', text: 'はじめて出撃する', n: 1, now: (s) => s.count.fights, box: 'salvage' },
@@ -326,6 +332,12 @@ export const MEDALS = {
   legend: { name: '伝説を引き揚げる', text: '伝説の装備を手に入れる', n: 1, now: (s) => Object.values(s.seen).filter((list) => list.includes(4)).length, box: 'naval' },
   stage5: { name: '船団の盾', text: '作戦の第5段階で勝つ', n: 5, now: (s) => s.best.stage, box: 'naval' },
   stage10: { name: '沈黙の王', text: '作戦の第10段階で勝つ', n: 10, now: (s) => s.best.stage, box: 'secret' },
+  giant: { name: '巨艦を沈める', text: '戦艦を沈める', n: 1, now: (s) => s.prey.battleship || 0, box: 'secret' },
+  surface: { name: '海の上の敵', text: '5種の水上艦をすべて沈める', n: 5, now: shipKinds, box: 'secret' },
+  arrow: { name: '無音の矢', text: '巡航ミサイルを10発命中させる', n: 10, now: (s) => s.count.strikes, box: 'naval' },
+  story5: { name: '敵の海の中へ', text: '作戦を5つ果たす', n: 5, now: storyDone, box: 'naval' },
+  story10: { name: '沈黙の朝', text: '作戦をすべて果たす', n: MISSIONS.length, now: storyDone, box: 'secret' },
+  stars: { name: '完全な航海', text: '作戦の星をすべて集める', n: MISSIONS.length * 3, now: storyStars, box: 'secret' },
   painter: { name: '塗装工', text: '塗装を8種そろえる', n: 8, now: (s) => s.paints.length, box: 'naval' },
 };
 export function newMedals(save) {
@@ -344,7 +356,7 @@ export function newMedals(save) {
 export function collection(save) {
   const gearAll = GEAR_IDS.reduce((sum, id) => sum + (GEAR[id].only ? 1 : 5), 0);
   const gear = Object.values(save.seen).reduce((sum, list) => sum + list.length, 0);
-  const parts = { boats: [save.owned.length, SUB_ORDER.length], gear: [gear, gearAll], paints: [save.paints.length, PAINT_IDS.length], prey: [preyKinds(save), SUB_ORDER.length], medals: [save.medals.length, Object.keys(MEDALS).length] };
+  const parts = { boats: [save.owned.length, SUB_ORDER.length], gear: [gear, gearAll], paints: [save.paints.length, PAINT_IDS.length], prey: [preyKinds(save) + shipKinds(save), SUB_ORDER.length + SHIP_ORDER.length], story: [storyStars(save), MISSIONS.length * 3], medals: [save.medals.length, Object.keys(MEDALS).length] };
   const have = Object.values(parts).reduce((sum, [n]) => sum + n, 0);
   const all = Object.values(parts).reduce((sum, [, n]) => sum + n, 0);
   const percent = Math.floor((have / all) * 100);
@@ -370,7 +382,15 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
   add('clean', facts.won && facts.alive && !facts.struck ? 1 : 0); add('deep', facts.deep && facts.alive ? 1 : 0); add('rocket', facts.rocket);
   for (const type of facts.prey) save.prey[type] = (save.prey[type] || 0) + 1;
   save.best.sinks = Math.max(save.best.sinks, facts.sinks);
-  if (facts.won) {
+  add('strikes', facts.strikes || 0);
+  // 物語の作戦：取れた星を書き足す。はじめて果たしたとき、星が3つそろったときに、特別な箱がある
+  if (facts.story && facts.won) {
+    const before = save.story[facts.story] || 0;
+    const now = facts.stars.reduce((sum, on, i) => sum + (on ? 1 << i : 0), 0) | before;
+    save.story[facts.story] = now;
+    change.story = { before, now };
+  }
+  if (facts.won && !facts.story) {
     save.best.stage = Math.max(save.best.stage, facts.stage);
     if (facts.stage >= save.open && save.open < STAGES.length) { save.open += 1; change.unlocked = save.open; }
   }
@@ -380,6 +400,11 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
   give(lot());
   if (facts.won) give(lot());
   if (facts.sinks >= 3) give('naval');
+  if (change.story) {
+    const mission = MISSIONS.find((one) => one.id === facts.story);
+    if (!change.story.before) { give(mission.box); if (mission.paint && !save.paints.includes(mission.paint)) { save.paints.push(mission.paint); change.paint = mission.paint; } }
+    if (change.story.now === 7 && change.story.before !== 7) give('secret');
+  }
   change.to = { level: boat.level, exp: boat.exp };
   change.rankTo = rankIndex(save.exp);
   for (let i = change.rankFrom; i < change.rankTo; i += 1) give('secret');
@@ -391,8 +416,8 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
 
 const blank = () => ({
   version: 2, merit: 0, exp: 0, parts: 0, owned: ['kilo'], pick: 'kilo', boats: {}, items: [], seen: {}, paints: ['black'], boxes: { salvage: 0, naval: 0, secret: 0 }, dry: 0,
-  tasks: [], lastTask: '', medals: [], prey: {}, best: { sinks: 0, stage: 0, plus: 0 }, stage: 1, open: 1, map: 'any', rate: 4, trained: false, helper: null, light: null, full: null,
-  count: { fights: 0, wins: 0, sinks: 0, hits: 0, evades: 0, spots: 0, zone: 0, survive: 0, doubles: 0, clean: 0, deep: 0, rocket: 0, boxes: 0, upgrades: 0, tasks: 0 },
+  tasks: [], lastTask: '', medals: [], prey: {}, best: { sinks: 0, stage: 0, plus: 0 }, story: {}, stage: 1, open: 1, map: 'any', rate: 4, trained: false, helper: null, light: null, full: null,
+  count: { fights: 0, wins: 0, sinks: 0, hits: 0, evades: 0, spots: 0, zone: 0, survive: 0, doubles: 0, clean: 0, deep: 0, rocket: 0, strikes: 0, boxes: 0, upgrades: 0, tasks: 0 },
 });
 
 // 保存してあった記録を読む。はじめの版の記録も、失わないように引きつぐ

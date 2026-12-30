@@ -73,6 +73,39 @@ button:disabled { opacity: .4; cursor: default; }
 @keyframes rise { 0% { opacity: 0; transform: translateY(16px); } 12%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-22px); } }
 @keyframes stamp { 0% { opacity: 0; transform: scale(1.7); } 9% { opacity: 1; transform: scale(.96); } 14%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
+/* 物語の作戦：目的・発見度・潜望鏡・映像 */
+#mission { flex: 1; max-width: 340px; display: grid; grid-template-columns: 66px 1fr 40px; grid-template-rows: auto auto; align-items: center; gap: 1px 9px; padding: 4px 6px; background: var(--glass); border: 1px solid var(--line); border-radius: 6px; }
+#m-pic { grid-row: 1 / 3; display: grid; place-items: center; }
+#m-pic .art { display: block; width: 66px; max-height: 40px; object-fit: contain; }
+#m-pic .ic { color: #ffd873; }
+#m-what { font-weight: 700; font-size: 13px; line-height: 1.35; white-space: nowrap; color: #ffd873; }
+#m-what .ic { width: 16px; height: 16px; margin-right: 4px; }
+#m-now { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 9px; min-height: 19px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#m-now .ic { width: 14px; height: 14px; margin-right: 2px; }
+#m-now .meter { flex: 1; }
+.ok { color: #7fe39c; }
+.ng { color: #ffb648; }
+.ships { display: flex; gap: 4px; }
+.ships i { width: 16px; height: 9px; background: var(--foe); clip-path: polygon(0 30%, 100% 30%, 84% 100%, 14% 100%); }
+.ships .gone { opacity: .25; }
+#heat { --heat: 0%; grid-area: 1 / 3 / 3 / 4; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #8fd6cf; background: radial-gradient(circle, #0a2c37 58%, transparent 60%), conic-gradient(var(--foe) var(--heat), rgba(255, 255, 255, .16) 0); }
+#heat .ic { width: 21px; height: 21px; }
+#heat.warm { color: var(--warn); }
+#heat.caught { color: #ff8a76; animation: beckon .7s infinite; }
+#btn-scope, #btn-lens { position: absolute; top: calc(306px + var(--safe-t)); right: calc(8px + var(--safe-r)); width: 56px; height: 48px; font-weight: 700; }
+#btn-lens { right: calc(68px + var(--safe-r)); }
+#btn-scope[aria-pressed="true"] { background: #1f6f78; border-color: #9ff0e4; }
+#scope { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% var(--y, 40%), transparent calc(var(--r, 150px) - 9px), rgba(1, 7, 10, .97) var(--r, 150px)); }
+#scope.off { display: none; }
+#scope svg { position: absolute; left: 50%; top: var(--y); width: calc(var(--r) * 2); height: calc(var(--r) * 2); transform: translate(-50%, -50%); fill: none; stroke: rgba(4, 14, 18, .75); stroke-width: .55; }
+#film { position: fixed; inset: 0; pointer-events: none; }
+#film.bars { border: solid #000; border-width: 9vh 0; display: grid; align-content: end; justify-content: end; padding: 14px; color: rgba(255, 255, 255, .7); }
+#film.bars .ic { width: 30px; height: 30px; }
+#film.flash { background: #fff; animation: flash .7s ease-out both; }
+@keyframes flash { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+#hud.cut > :not(#alert):not(#gains) { visibility: hidden; }
+#hud.cut > * > * { visibility: inherit; }
+
 /* 訓練航海の説明と、いま触る場所の印 */
 #coach { position: absolute; top: calc(112px + var(--safe-t)); left: calc(8px + var(--safe-l)); width: min(420px, 100% - 140px - var(--safe-l) - var(--safe-r)); padding: 8px 11px; background: rgba(244, 249, 246, .95); color: #0d2b33; border-radius: 6px; font-size: 14px; line-height: 1.55; }
 #coach p:first-child { display: flex; justify-content: space-between; align-items: center; }
@@ -328,6 +361,50 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 #veil { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: #04161e; }
 #veil .ic { width: 90px; height: 90px; color: #5fb3ae; animation: beckon 1s infinite; }
 
+/* 作戦の一覧と、出撃前の説明 */
+.sortie .mode { grid-column: span 3; min-height: 92px; padding: 0; border: 2px solid var(--go); display: grid; align-content: space-between; justify-items: start; }
+.mode .art, .missions .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mode b { position: relative; padding: 5px 9px; font-size: 20px; letter-spacing: .06em; text-shadow: 0 1px 5px #000, 0 0 12px #000; }
+.mode span .ic { margin-right: 4px; }
+.mode span { position: relative; padding: 0 9px 5px; font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
+#dock[data-tab="story"] #dock-body { height: calc(100% - 140px - var(--safe-t)); }
+.missions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.missions button { position: relative; aspect-ratio: 400 / 220; overflow: hidden; padding: 0; border: 2px solid var(--line); }
+.missions button:disabled { opacity: 1; border-style: dashed; }
+.missions .dim { filter: grayscale(.8) brightness(.32); }
+.missions .next { border-color: var(--go); box-shadow: 0 0 16px rgba(242, 193, 78, .45); }
+.missions em, .brief em { display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 12px; background: var(--go); color: #1a2420; font: 700 14px/1 system-ui, sans-serif; }
+.missions em { position: absolute; left: 6px; top: 6px; }
+.missions :disabled em { background: #6c8386; }
+.missions b { position: absolute; left: 8px; bottom: 4px; font-size: 14px; text-shadow: 0 1px 4px #000, 0 0 9px #000; }
+.missions > button > .ic { position: absolute; inset: 0; margin: auto; }
+.star-row { position: absolute; right: 6px; top: 6px; display: flex; gap: 1px; }
+.star-row i { color: rgba(255, 255, 255, .55); filter: drop-shadow(0 1px 2px #000); }
+.star-row .ic { width: 17px; height: 17px; display: block; }
+.star-row .on { color: var(--go); }
+.star-row .on .ic, .stars .on .large, .brief .on .ic:first-child { fill: var(--go); }
+.box.fill { padding: 0; }
+.fill > .row { padding: 0 14px 14px; margin-top: 0; }
+.fill > .row button:first-child { flex: 0 0 64px; }
+.brief-top { position: relative; }
+.brief-top .art { display: block; width: 100%; max-height: 42vh; object-fit: cover; }
+.brief-top h2 { position: absolute; left: 14px; bottom: 6px; margin: 0; display: flex; align-items: center; gap: 9px; font-size: 24px; text-shadow: 0 1px 5px #000, 0 0 14px #000; }
+.brief-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px 14px; align-items: start; }
+.brief .plan { width: 100%; border: 1px solid var(--line); border-radius: 5px; }
+.brief .orders { margin: 0; padding: 10px 14px 0; font-size: 15px; font-weight: 600; }
+.brief ul { list-style: none; display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.brief li .ic { width: 17px; height: 17px; margin-right: 5px; }
+.brief .on { color: var(--go); }
+.prize { display: flex; align-items: center; gap: 8px; margin: 6px 0 0 !important; }
+.prize .art { width: 52px; }
+.prize .art + .art { width: 92px; }
+.stars { display: flex; justify-content: center; gap: 14px; margin: 4px 0 8px; }
+.stars span { display: grid; justify-items: center; gap: 2px; color: rgba(255, 255, 255, .28); }
+.stars .large { width: 54px; height: 54px; stroke-width: 1.2; }
+.stars .on { color: var(--go); animation: pop .5s ease-out both; }
+.stars span:nth-child(2) { animation-delay: .25s; }
+.stars span:nth-child(3) { animation-delay: .5s; }
+
 /* 窓 */
 #dialog { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 12px; background: rgba(2, 14, 20, .7); }
 .box { width: min(560px, 100%); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 18px; background: #0b2a35; border: 1px solid var(--line); border-radius: 8px; -webkit-user-select: text; user-select: text; }
@@ -335,7 +412,7 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 .box h3 { font-size: 15px; margin: 14px 0 2px; color: #bfe8e2; }
 .box p { margin-bottom: 6px; }
 .box .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.box .row button { flex: 1 1 90px; min-height: 48px; padding: 4px 12px; font-weight: 600; }
+.box .row button { flex: 1 1 90px; white-space: nowrap; min-height: 48px; padding: 4px 12px; font-weight: 600; }
 .box .main { background: var(--go); color: #1a2420; border: 0; }
 .picks { display: grid; gap: 6px; }
 .picks button { min-height: 48px; padding: 8px 12px; text-align: left; font-weight: 600; }
@@ -474,8 +551,15 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   /* 横持ちのスマホ：出撃の画面は、艦の列と出撃ボタンだけにしぼる */
   #dock[data-tab="home"] .slots { display: none; }
   #dock[data-tab="home"] .sortie { grid-template-columns: repeat(9, 1fr); }
-  .sortie .go { grid-column: span 3; }
-  .sortie .skip { grid-row: 2; }
+  .sortie .go { grid-column: 1 / -1; min-height: 46px; }
+  #dock[data-tab="home"] .sortie button:not(.mode):not(.go) { grid-column: span 3; }
+  #dock[data-tab="home"] .sortie .mode { grid-column: 1 / -1; min-height: 60px; }
+  #dock[data-tab="home"] .sortie .mode { grid-column: span 4; }
+  #dock[data-tab="home"] .sortie .mode:last-child { grid-column: span 5; }
+  #btn-scope, #btn-lens { top: calc(114px + var(--safe-t)); }
+  #mission { max-width: 290px; flex: 0 0 290px; }
+  .brief-top .art { max-height: 26vh; }
+  .brief-body { grid-template-columns: 150px 1fr; }
   .sortie .go { font-size: 17px; letter-spacing: 0; }
   .box { padding: 12px 16px; }
   .cards { width: min(760px, 100%); grid-template-columns: repeat(4, 1fr); }
@@ -488,6 +572,7 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #btn-chart { width: 190px; }
   #mini { width: 188px; height: 188px; }
   #btn-cam { top: 340px; width: 190px; }
+  #btn-scope, #btn-lens { top: 390px; }
   #log { font-size: 14px; }
   #dock h1 { font-size: 34px; }
 }

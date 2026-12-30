@@ -52,6 +52,14 @@ const LINES = {
   dice: 'M4 4h16v16H4zM8.500 8.500v0M15.500 8.500v0M12 12v0M8.500 15.500v0M15.500 15.500v0',
   back: 'M15 4l-8 8 8 8',
   home: 'M3 12l9-8 9 8M6 10v10h12V10',
+  scope: 'M9 3h9v4h-5v14H9zM18 3l3 2-3 2M6 21h10',
+  ship: 'M2 14h20l-3 6H5zM6 14V9h6v5M12 11h5v3M9 9V4M9 5h5',
+  missile: 'M4 20l3-7L17 3c2-1 4-1 4-1s0 2-1 4L10 16zM7 13l-4 1M10 16l-1 5M15 7v0',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 9.500a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+  mine: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',
+  landing: 'M2 15c3 5 17 5 20 0l-3-2H5zM8 13V8M12 13V6M16 13V8M8 6v0M12 4v0M16 6v0',
+  star: 'M12 2.500l2.900 6 6.600.9-4.800 4.600 1.200 6.500-5.900-3.200-5.900 3.200 1.200-6.500L2.500 9.400l6.600-.9z',
+  skip: 'M4 5l8 7-8 7zM12 5l8 7-8 7z',
   warn: 'M12 3l10 18H2zM12 10v5M12 18v0',
 };
 export const icon = (name, kind = '') => `<svg class="ic ${kind}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name] || LINES.info}"/></svg>`;
