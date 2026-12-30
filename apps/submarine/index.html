@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>無音潜航（試作版） | HbarCG</title>
-  <meta name="description" content="潜水艦7隻対7隻の3D海戦ゲーム。HPゲージはなく、ソナーで聞き、魚雷を誘導し、浸水と浮力で生死が決まる。スマホとPCのブラウザで遊べる試作版。">
+  <meta name="description" content="潜水艦7隻対7隻の3D海戦ゲーム。HPゲージはなく、ソナーで聞き、魚雷を誘導し、浸水と浮力で生死が決まる。艦を鍛え、装備を集める。スマホとPCのブラウザで遊べる試作版。">
   <link rel="canonical" href="https://hbarcg.github.io/apps/submarine/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HbarCG">
@@ -15,6 +15,10 @@
   <meta property="og:locale" content="ja_JP">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#06202a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="無音潜航">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/apps/submarine/style.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c3945604e04946f68c8212fdc5cfbfeb"}'></script>
@@ -41,36 +45,36 @@
     <button type="button" id="btn-chart" aria-label="海図とソナーを開く"><canvas id="mini"></canvas><span>海図・ソナー</span></button>
     <button type="button" id="btn-cam" hidden>魚雷を見る</button>
     <p id="alert" role="alert" hidden></p>
-    <div id="hint" hidden><p></p><button type="button">説明を消す</button></div>
+    <div id="gains" aria-live="polite"></div>
+    <div id="coach" hidden><p><b id="coach-at"></b><button type="button" id="btn-skip">訓練をやめる</button></p><p id="coach-text" aria-live="polite"></p></div>
 
+    <!-- 操艦と兵器。並べ方は、画面の縦横と、副長にまかせているかどうかで style.css が変える -->
     <div id="panel">
+      <canvas id="damage" aria-label="艦の損傷"></canvas>
+      <p id="state"></p>
+      <dl id="read">
+        <div><dt>速力</dt><dd id="r-speed"></dd></div>
+        <div><dt>針路</dt><dd id="r-course"></dd></div>
+        <div><dt>深度</dt><dd id="r-depth"></dd></div>
+        <div><dt>騒音</dt><dd id="r-noise"></dd></div>
+        <div id="r-power-row"><dt>電池</dt><dd id="r-power"></dd></div>
+      </dl>
       <div class="levers">
         <div class="lever" id="throttle" role="slider" tabindex="0" aria-label="速力"></div>
         <div class="lever" id="diver" role="slider" tabindex="0" aria-label="深度"><i class="layer"></i><i class="floor"></i><i class="test"></i><i class="now"></i><i class="want"></i><b></b></div>
       </div>
-      <div class="middle">
-        <dl id="read">
-          <div><dt>速力</dt><dd id="r-speed"></dd></div>
-          <div><dt>針路</dt><dd id="r-course"></dd></div>
-          <div><dt>深度</dt><dd id="r-depth"></dd></div>
-          <div><dt>騒音</dt><dd id="r-noise"></dd></div>
-          <div id="r-power-row"><dt>電池</dt><dd id="r-power"></dd></div>
-        </dl>
-        <canvas id="damage" aria-label="艦の損傷"></canvas>
-        <p id="state"></p>
-        <div id="helm" role="slider" tabindex="0" aria-label="舵"><i></i><span>舵</span></div>
+      <button type="button" id="btn-auto" aria-pressed="false">副長</button>
+      <div id="helm" role="slider" tabindex="0" aria-label="舵"><i></i><span>舵</span></div>
+      <div id="stances" role="group" aria-label="副長への号令"></div>
+      <div class="tools">
+        <button type="button" id="btn-ping">探信</button>
+        <button type="button" id="btn-decoy">囮</button>
+        <button type="button" id="btn-silent" aria-pressed="false">無音</button>
+        <button type="button" id="btn-blow">浮上</button>
       </div>
-      <div class="arms">
-        <div class="tools">
-          <button type="button" id="btn-ping">探信</button>
-          <button type="button" id="btn-decoy">囮</button>
-          <button type="button" id="btn-silent" aria-pressed="false">無音</button>
-          <button type="button" id="btn-blow">浮上</button>
-        </div>
-        <button type="button" id="btn-target">標的</button>
-        <button type="button" id="btn-weapon">高速魚雷</button>
-        <button type="button" id="btn-fire">発射</button>
-      </div>
+      <button type="button" id="btn-target">標的</button>
+      <button type="button" id="btn-weapon">高速魚雷</button>
+      <button type="button" id="btn-fire">発射</button>
     </div>
   </div>
 
@@ -88,12 +92,14 @@
     <header>
       <p class="back"><a href="/apps/">← Apps</a></p>
       <h1>無音潜航<small>潜水艦 7対7</small></h1>
-      <p id="merit"></p>
+      <p id="wallet"></p>
     </header>
     <div id="dock-body"><p class="loading">潜航の準備をしています…</p></div>
+    <nav id="tabs" aria-label="母港の画面"></nav>
     <noscript><p>このゲームを遊ぶには JavaScript が必要です。</p></noscript>
   </main>
 
+  <p id="veil" hidden>潜航中…</p>
   <div id="dialog" role="dialog" aria-modal="true" hidden></div>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // 無音潜航：ほかの艦の艦長（味方も敵も同じ考え方）。
 // 本当の位置は見ない。自分の艦が聞き取った目標（tracks）と魚雷の音（threats）だけで判断する。
-import { RULES, SKILLS } from './data.js';
+import { RULES, ALLY_STAGE, captainOf } from './data.js';
 import { clamp, wrap, bearingTo, flat, cavitationSpeed, fire, dropDecoy, ping, readyTubes, maxSpeed } from './engine.js';
 
 const toward = (sub, angle, far) => ({ x: sub.x + Math.sin(angle) * far, z: sub.z - Math.cos(angle) * far });
@@ -64,7 +64,7 @@ function evade(battle, sub, skill, threat) {
   steer(battle, sub, from + ai.dodge.turn);
   sub.order = 1;
   dive(battle, sub, ai.below);
-  if (far < 1500 && battle.time - sub.decoyAt > 24 && battle.rand() < skill.decoy) {
+  if (!skill.helper && far < 1500 && battle.time - sub.decoyAt > 24 && battle.rand() < skill.decoy) {
     dropDecoy(battle, sub);
     ai.dodge.turn *= battle.rand() < 0.35 ? -1 : 1;
   }
@@ -77,11 +77,11 @@ function attack(battle, sub, skill) {
     const far = flat(sub, track);
     if (track.q < 0.4 || far > 7000) continue;
     const running = battle.torpedoes.filter((one) => one.team === sub.team && one.targetId === track.id).length;
-    const score = track.q * 3 - far / 2600 - running * 0.9;
+    const score = (track === ai.focus ? 2 : 0) + track.q * 3 - far / 2600 - running * 0.9;
     if (!best || score > best.score) best = { track, far, running, score };
   }
   ai.target = best;
-  if (!best || !readyTubes(sub) || battle.time < ai.fireAt || sub.surfaced) return;
+  if (skill.helper || !best || !readyTubes(sub) || battle.time < ai.fireAt || sub.surfaced) return;
   const { track, far, running } = best;
   const sure = track.q >= skill.aim || (far < 1700 && track.q > 0.45) || (battle.time - (sub.pinged || -99) < 20 && track.q > 0.5);
   if (!sure || running >= 2 || far < 350) return;
@@ -95,18 +95,54 @@ function attack(battle, sub, skill) {
   }
 }
 
-export function think(battle, sub, dt, level) {
+// 副長に操艦をまかせたとき（stance は 号令：advance 進撃 / wait 待機 / leave 離脱 / goto 指した場所へ）。
+// 撃つ・囮・探信は艦長（遊ぶ人）の仕事なので、副長は手を出さない
+const HELPER = { ...captainOf(8), helper: true };
+export function assist(battle, sub, dt, stance, target) {
   const { ai } = sub;
-  const skill = SKILLS[sub.team === 1 ? level : 'normal'];
   if (!ai.route) plan(battle, sub);
   ai.think -= dt;
   if (ai.think > 0) return;
+  if (stance === 'advance') { ai.think = 0; ai.focus = target; decide(battle, sub, HELPER); return; }
   ai.think = 1.5;
+  if (saveBoat(sub)) return;
+  const danger = nearestTorpedo(battle, sub, HELPER);
+  if (danger) { evade(battle, sub, HELPER, danger.threat); return; }
+  if (stance === 'goto') {   // target は海図で指した場所
+    dive(battle, sub, true);
+    steer(battle, sub, bearingTo(sub, target));
+    speedOrder(sub, cavitationSpeed(sub) * 0.92);
+    return;
+  }
+  const foe = target || [...sub.tracks.values()].sort((a, b) => flat(sub, a) - flat(sub, b))[0];
+  dive(battle, sub, true);
+  if (stance === 'leave') {
+    steer(battle, sub, foe ? wrap(foe.bearing + Math.PI) : sub.team === 0 ? Math.PI : 0);
+    speedOrder(sub, cavitationSpeed(sub) * 0.95);
+    return;
+  }
+  // 待機：静かに聞きながら、針路をゆっくり振って距離を割り出す
+  if (!ai.leg || battle.time > ai.leg.until) ai.leg = { until: battle.time + 60, side: ai.leg ? -ai.leg.side : 1 };
+  steer(battle, sub, (foe ? foe.bearing : sub.team === 0 ? 0 : Math.PI) + ai.leg.side * 0.9);
+  speedOrder(sub, 4);
+}
 
-  // 浸水で重くなったら、ためらわずタンクを吹いて浮き上がる
+export function think(battle, sub, dt, stage) {
+  const { ai } = sub;
+  if (!ai.route) plan(battle, sub);
+  ai.think -= dt;
+  if (ai.think > 0) return;
+  decide(battle, sub, captainOf(sub.team === 1 ? stage : ALLY_STAGE));
+}
+
+// 浸水で重くなったら、ためらわずタンクを吹いて浮き上がる
+function saveBoat(sub) {
   if (sub.water > sub.spec.disp * sub.spec.reserve * 0.42 && !sub.blow && sub.air > 0) { sub.blow = true; sub.air -= 1; sub.silent = false; }
-  if (sub.blow && sub.water < sub.spec.disp * sub.spec.reserve * 0.2) { sub.blow = false; }
+  if (sub.blow && sub.water < sub.spec.disp * sub.spec.reserve * 0.2) sub.blow = false;
+  return sub.blow;
+}
 
+function nearestTorpedo(battle, sub, skill) {
   let danger = null;
   for (const threat of sub.threats.values()) {
     if (battle.time - threat.since < skill.react) continue;
@@ -115,6 +151,14 @@ export function think(battle, sub, dt, level) {
     const aimed = Math.abs(wrap(bearingTo(torpedo, sub) - torpedo.heading)) < 0.75;
     if (far < 3600 && aimed && (!danger || far < danger.far)) danger = { threat, far };
   }
+  return danger;
+}
+
+function decide(battle, sub, skill) {
+  const { ai } = sub;
+  ai.think = 1.5;
+  saveBoat(sub);
+  const danger = nearestTorpedo(battle, sub, skill);
   if (danger) {
     evade(battle, sub, skill, danger.threat);
     if (danger.far > 900) attack(battle, sub, skill);
@@ -133,7 +177,7 @@ export function think(battle, sub, dt, level) {
     const lean = far > 4200 ? 0.45 : far > 2200 ? 0.85 : 1.35;
     steer(battle, sub, bearingTo(sub, track) + ai.leg.side * lean);
     speedOrder(sub, sub.spec.battery ? 5 : 8);
-    if (track.q > 0.3 && track.q < skill.aim && far < 3800 && battle.time - track.lastHeld < 40 && battle.rand() < 0.012 * skill.nerve) ping(battle, sub);
+    if (track.q > 0.3 && track.q < skill.aim && far < 3800 && !skill.helper && battle.time - track.lastHeld < 40 && battle.rand() < 0.012 * skill.nerve) ping(battle, sub);
     return;
   }
 

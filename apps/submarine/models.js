@@ -2,6 +2,7 @@
 // 艦首が -Z、上が +Y。1 = 1メートル。
 import * as THREE from './three.module.min.js';
 import { SUBS } from './data.js';
+import { PAINTS } from './growth.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -135,12 +136,92 @@ function propeller(radius, blades) {
   return group;
 }
 
+const baseColor = (spec, paintId) => PAINTS[paintId].colors[0] || `#${tone(spec)}`;
+
+// 塗装の柄を描く。横は艦首から艦尾、縦は真上が 0 と 1、真下が 0.5
+function drawPaint(c, w, h, { pattern, colors }, rand) {
+  const [, mark, under] = colors;
+  const belly = (color, from, soft) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    [[0, 0], [from - soft, 0], [from, 1], [1 - from, 1], [1 - from + soft, 0], [1, 0]].forEach(([at, on]) => { c.globalAlpha = 1; g.addColorStop(at, on ? color : `${color}00`); });
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  };
+  c.fillStyle = mark;
+  if (pattern === 'blotch') for (let i = 0; i < 90; i += 1) {
+    const x = rand() * w;
+    const y = rand() * h;
+    for (let k = 0; k < 5; k += 1) { c.beginPath(); c.ellipse(x + (rand() - 0.5) * 90, y + (rand() - 0.5) * 34, 14 + rand() * 46, 5 + rand() * 15, rand() * 3, 0, 7); c.fill(); }
+  }
+  if (pattern === 'waves') for (let x = -60; x < w + 60; x += 62 + rand() * 40) {
+    const thick = 12 + rand() * 20;
+    const phase = rand() * 6;
+    c.beginPath();
+    for (let y = 0; y <= h; y += 8) c.lineTo(x + Math.sin((y / h) * 12.57 + phase) * 26, y);
+    for (let y = h; y >= 0; y -= 8) c.lineTo(x + thick * (0.5 + 0.5 * Math.sin((y / h) * 12.57 + phase * 2)) + Math.sin((y / h) * 12.57 + phase) * 26, y);
+    c.fill();
+  }
+  if (pattern === 'dazzle') for (let x = -200; x < w; x += 70 + rand() * 80) for (const side of [0, 1]) {
+    const lean = (rand() - 0.5) * 420;
+    const thick = 22 + rand() * 56;
+    const y0 = side ? h / 2 : 0;
+    c.beginPath(); c.moveTo(x, y0); c.lineTo(x + thick, y0); c.lineTo(x + thick * 0.4 + lean, y0 + h / 2); c.lineTo(x + lean, y0 + h / 2); c.fill();
+  }
+  if (pattern === 'aurora') for (let i = 0; i < 9; i += 1) {
+    const g = c.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, `${mark}00`); g.addColorStop(0.3 + rand() * 0.2, i % 2 ? `${mark}99` : `${under}bb`); g.addColorStop(0.75, i % 2 ? `${under}aa` : `${mark}88`); g.addColorStop(1, `${under}00`);
+    c.fillStyle = g;
+    const y = (i / 9) * h;
+    c.beginPath();
+    for (let x = 0; x <= w; x += 16) c.lineTo(x, y + Math.sin(x / 170 + i) * 26);
+    for (let x = w; x >= 0; x -= 16) c.lineTo(x, y + 20 + Math.sin(x / 130 + i * 2) * 34 + 22);
+    c.fill();
+  }
+  if (pattern === 'half' || pattern === 'shark') belly(under, 0.25, 0.01);
+  else if (pattern !== 'aurora') belly(under || '#62221c', 0.3, 0.02);
+  if (pattern === 'shark') for (const [mid, up] of [[0.3, -1], [0.7, 1]]) {   // 口と目。up は背中の側
+    const Y = (v) => (mid + up * v) * h;
+    const lip = (x) => 0.05 * Math.sin((x - 0.02) * 26);          // 口の線のうねり
+    c.fillStyle = '#8f1610';
+    c.beginPath();
+    for (let x = 0.02; x <= 0.16; x += 0.01) c.lineTo(w * x, Y(lip(x) + 0.055 * (1 - x / 0.17)));
+    for (let x = 0.16; x >= 0.02; x -= 0.01) c.lineTo(w * x, Y(lip(x) - 0.055 * (1 - x / 0.17)));
+    c.fill();
+    c.fillStyle = '#fbfbf2';
+    for (let i = 0; i < 9; i += 1) for (const jaw of [1, -1]) {
+      const x = 0.022 + i * 0.014;
+      const gap = 0.06 * (1 - x / 0.17);
+      c.beginPath(); c.moveTo(w * x, Y(lip(x) + jaw * gap)); c.lineTo(w * (x + 0.013), Y(lip(x + 0.013) + jaw * gap)); c.lineTo(w * (x + 0.0065), Y(lip(x) + jaw * gap * 0.15)); c.fill();
+    }
+    c.beginPath(); c.ellipse(w * 0.125, Y(0.15), 22, 13, 0, 0, 7); c.fill();
+    c.fillStyle = '#0a0a0a'; c.beginPath(); c.ellipse(w * 0.12, Y(0.15), 9, 9, 0, 0, 7); c.fill();
+  }
+}
+
+// 撃沈した数を、セイルの横に白い艦の印で描く（5隻ごとに段を変え、40隻まで）
+function killMarks(count) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 128;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#eef3ee';
+  for (let i = 0; i < Math.min(40, count); i += 1) {
+    const x = 6 + (i % 8) * 31;
+    const y = 8 + Math.floor(i / 8) * 24;
+    c.beginPath(); c.ellipse(x + 13, y + 10, 12, 4.2, 0, 0, 7); c.fill();
+    c.fillRect(x + 9, y + 1, 7, 7);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 // 船体の模様：吸音タイルの継ぎ目・ハッチ・水あか・塗り分け
 // 水中では暗く沈んで見えるので、塗料の色を実物より少し明るくする
 const tone = (spec) => new THREE.Color(spec.shape.color).multiplyScalar(2.6).getHexString();
 const skins = new Map();
-function hullSkin(type) {
-  if (skins.has(type)) return skins.get(type);
+function hullSkin(type, paintId) {
+  const key = `${type}/${paintId}`;
+  if (skins.has(key)) return skins.get(key);
   const spec = SUBS[type];
   const w = 2048;
   const h = 512;
@@ -150,18 +231,13 @@ function hullSkin(type) {
   bump.width = w; bump.height = h;
   const c = paint.getContext('2d');
   const b = bump.getContext('2d');
-  c.fillStyle = `#${tone(spec)}`;
+  c.fillStyle = baseColor(spec, paintId);
   c.fillRect(0, 0, w, h);
   b.fillStyle = '#808080';
   b.fillRect(0, 0, w, h);
   let s = 7;
   const rand = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  // v は真上が 0 と 1、真下が 0.5。喫水線より下は暗い赤の防汚塗料
-  const low = c.createLinearGradient(0, 0, 0, h);
-  const red = 'rgba(98, 34, 28, .72)';
-  [[0, 'transparent'], [0.27, 'transparent'], [0.30, red], [0.70, red], [0.73, 'transparent'], [1, 'transparent']].forEach(([at, color]) => low.addColorStop(at, color));
-  c.fillStyle = low;
-  c.fillRect(0, 0, w, h);
+  drawPaint(c, w, h, PAINTS[paintId], rand);
   // タイル1枚ごとに、わずかに色と高さを変える
   const tw = w / (spec.length / 1.6);
   const th = h / 36;
@@ -203,18 +279,21 @@ function hullSkin(type) {
     return texture;
   };
   const skin = { map: make(paint, true), bumpMap: make(bump, false) };
-  skins.set(type, skin);
+  skins.set(key, skin);
   return skin;
 }
 
 // tune(material) は、水中の光を足すために view.js から渡される
-export function makeSub(type, tune = (m) => m) {
+// look は { paint 塗装, kills 撃沈した数 }
+export function makeSub(type, tune = (m) => m, look = {}) {
+  const paintId = PAINTS[look.paint] ? look.paint : 'black';
   const spec = SUBS[type];
   const { shape, length: L, beam: B } = spec;
   const group = new THREE.Group();
-  const skin = hullSkin(type);
-  const hullPaint = tune(new THREE.MeshStandardMaterial({ map: skin.map, bumpMap: skin.bumpMap, bumpScale: 1.2, roughness: 0.62, metalness: 0.15 }));
-  const paint = tune(new THREE.MeshStandardMaterial({ color: `#${tone(spec)}`, roughness: 0.6, metalness: 0.15 }));
+  const skin = hullSkin(type, paintId);
+  const shine = paintId === 'gold' ? { roughness: 0.3, metalness: 0.75 } : { roughness: 0.6, metalness: 0.15 };
+  const hullPaint = tune(new THREE.MeshStandardMaterial({ map: skin.map, bumpMap: skin.bumpMap, bumpScale: 1.2, ...shine }));
+  const paint = tune(new THREE.MeshStandardMaterial({ color: baseColor(spec, paintId), ...shine }));
   const dark = tune(new THREE.MeshStandardMaterial({ color: '#07090a', roughness: 0.8 }));
   const steel = tune(new THREE.MeshStandardMaterial({ color: '#4b5356', roughness: 0.45, metalness: 0.6 }));
   const add = (geometry, material, parent = group) => { const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh; };
@@ -238,7 +317,17 @@ export function makeSub(type, tune = (m) => m) {
   }
   for (const side of [-1, 1]) {   // 艦橋の窓
     const glass = add(new THREE.BoxGeometry(0.12, 0.45, sailLen * 0.05), dark);
-    glass.position.set(side * wide * 0.44, top + sailH * 0.8, sailZ - sailLen * 0.28);
+    glass.position.set(side * wide * 0.27, top + sailH * 0.8, sailZ - sailLen * 0.28);
+  }
+
+  if (look.kills) {
+    const badge = tune(new THREE.MeshStandardMaterial({ map: killMarks(look.kills), transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }));
+    for (const side of [-1, 1]) {
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(sailLen * 0.6, sailLen * 0.3), badge);
+      plate.rotation.y = side * Math.PI / 2;
+      plate.position.set(side * (wide * 0.27 + 0.12), top + sailH * 0.5, sailZ - sailLen * 0.08);
+      group.add(plate);
+    }
   }
 
   // 潜舵

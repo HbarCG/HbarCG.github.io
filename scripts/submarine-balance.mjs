@@ -1,11 +1,12 @@
 // 「無音潜航」の釣り合いを確かめる。全艦を自動の艦長にまかせて何度も戦わせ、
 // 戦いの長さ・勝ち方・魚雷の命中率・艦ごとの成績を数える。
-// 使い方: node scripts/submarine-balance.mjs [回数]（CPUの数だけ手分けして計算する）
+// 使い方: node scripts/submarine-balance.mjs [回数] [作戦の段階]（CPUの数だけ手分けして計算する）
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { SUBS, SUB_ORDER, MAP_ORDER, RULES } from '../apps/submarine/data.js';
 import { createBattle, step } from '../apps/submarine/engine.js';
 import { think } from '../apps/submarine/ai.js';
+import { stageMods } from '../apps/submarine/growth.js';
 import { makeRosters } from '../apps/submarine/roster.js';
 import { seeded } from '../apps/submarine/ocean.js';
 
@@ -15,14 +16,14 @@ const blank = () => ({
 });
 
 // from 番目から stride おきに戦わせる
-function run(rounds, from, stride) {
+function run(rounds, from, stride, stage) {
   const { boats, count } = blank();
   for (let i = from; i < rounds; i += stride) {
     const mine = SUB_ORDER[i % SUB_ORDER.length];
-    const battle = createBattle({ mapId: MAP_ORDER[i % MAP_ORDER.length], seed: 1000 + i * 77, rosters: makeRosters(mine, seeded(500 + i)) });
+    const battle = createBattle({ stage, player: { mods: stageMods(stage, 0.6) }, mapId: MAP_ORDER[i % MAP_ORDER.length], seed: 1000 + i * 77, rosters: makeRosters(mine, seeded(500 + i)) });
     let first = 0;
     while (!battle.result && battle.time < RULES.timeLimit + 5) {
-      for (const sub of battle.subs) if (!sub.dead) think(battle, sub, 0.2, 'normal');
+      for (const sub of battle.subs) if (!sub.dead) think(battle, sub, 0.2, stage);
       step(battle, 0.2);
       for (const event of battle.events) {
         if (event.type === 'fire' && !first) first = battle.time;
@@ -57,7 +58,7 @@ if (isMainThread) {
   const hands = Math.min(rounds, availableParallelism());
   const total = blank();
   const parts = await Promise.all(Array.from({ length: hands }, (_, i) => new Promise((done, fail) => {
-    new Worker(new URL(import.meta.url), { workerData: [rounds, i, hands] }).on('message', done).on('error', fail);
+    new Worker(new URL(import.meta.url), { workerData: [rounds, i, hands, Number(process.argv[3]) || 4] }).on('message', done).on('error', fail);
   })));
   parts.forEach((part) => add(total, part));
   report(rounds, total);

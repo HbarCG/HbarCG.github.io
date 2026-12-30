@@ -24,8 +24,8 @@ export function fit(canvas) {
 // ─────────────────────────────── 海図
 
 let sheet = null;
-export function drawSheet(ocean) {
-  const size = 900;
+export function drawSheet(ocean, light) {
+  const size = light ? 560 : 900;
   sheet = document.createElement('canvas');
   sheet.width = sheet.height = size;
   sheet.reach = ocean.reach;

@@ -4,6 +4,7 @@
 // 時間はすべてゲームの中の秒。画面側が「実際の何倍で進めるか」を決めて step(dt) を呼ぶ。
 import { SUBS, ZONES, TORPEDOES, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
 import { makeOcean, seeded } from './ocean.js';
+import { applyMods, stageMods } from './growth.js';
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const wrap = (a) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
@@ -13,27 +14,29 @@ const RAD = Math.PI / 180;
 const addDb = (a, b) => 10 * Math.log10(10 ** (a / 10) + 10 ** (b / 10));
 
 // 泡（キャビテーション）が出はじめる速力。深いほど水圧で泡が抑えられ、速く走れる
-export const cavitationSpeed = (sub) => 4.6 * Math.sqrt((10 + sub.depth) / 10) * (sub.gear.includes('prop') ? 1.2 : 1);
+export const cavitationSpeed = (sub) => 4.6 * Math.sqrt((10 + sub.depth) / 10) * sub.spec.cav;
 
 // 音が距離で弱まる量（近くは球状に、遠くは海面と海底のあいだで円筒状に広がる）
 export const spreading = (r) => 20 * Math.log10(clamp(r, 10, 1000)) + 10 * Math.log10(Math.max(r / 1000, 1)) + r / 1000;
 
-export function createBattle({ mapId, seed, rosters, playerGear = [] }) {
+// stage は作戦の段階（敵味方の艦の鍛えられ方）、player は自分の艦の強化と塗装。drill は訓練（勝敗をつけない）
+export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, drill = false }) {
   const ocean = makeOcean(mapId, seed);
   const battle = {
     ocean, rand: seeded(seed ^ 0x5bd1e995), time: 0, subs: [], torpedoes: [], decoys: [], pings: [], echoes: [],
     zone: { x: 0, z: 0, r: RULES.zoneRadius, points: [0, 0], holder: -1, contested: false },
-    events: [], result: null, din: 0, senseClock: 0, shareClock: 0, nextId: 1,
+    events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
   };
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
-    const player = team === 0 && i === 0;
-    battle.subs.push(createSub(battle, type, team, i, player ? playerGear : [], player));
+    const mine = team === 0 && i === 0;
+    const mods = mine ? player.mods : stageMods(stage, team ? 1 : 0.6);
+    battle.subs.push(createSub(battle, type, team, i, mods, mine, mine ? player : {}));
   }));
   return battle;
 }
 
-function createSub(battle, type, team, index, gear, player) {
-  const spec = SUBS[type];
+function createSub(battle, type, team, index, mods, player, look) {
+  const spec = applyMods(SUBS[type], mods);
   const side = team === 0 ? 1 : -1;
   // 中央から左右交互に並ぶ
   const slot = (index % 2 ? 1 : -1) * Math.ceil(index / 2);
@@ -42,17 +45,17 @@ function createSub(battle, type, team, index, gear, player) {
   const floor = battle.ocean.floor(x, z);
   const depth = clamp(70 + battle.rand() * 60, 25, floor - 40);
   return {
-    id: battle.nextId++, type, spec, team, player, gear, name: `${team === 0 ? 'アオ' : 'アカ'}${index + 1}`,
+    id: battle.nextId++, type, spec, team, player, paint: look.paint, kills: look.kills || 0, senseClock: battle.rand() * 0.5, name: `${team === 0 ? 'アオ' : 'アカ'}${index + 1}`,
     x, z, depth, heading: team === 0 ? 0 : Math.PI, pitch: 0, speed: 5, rudder: 0, yaw: 0, sink: 0,
     order: 0.3, helm: 0, course: team === 0 ? 0 : Math.PI, orderDepth: depth, silent: false,
     battery: 1, mbt: 0, blow: false, air: 2, water: 0, net: 0, surfaced: false,
     zones: ZONES.map((zone) => ({ size: spec.disp * PERMEABILITY * zone.water, flood: 0, breach: 0, down: 0 })),
     tubes: Array.from({ length: spec.tubes }, () => ({ ready: true, left: 0 })),
-    stock: spec.stock - spec.tubes, shkval: spec.shkval, decoys: spec.decoys + (gear.includes('decoys') ? 4 : 0),
+    stock: spec.stock - spec.tubes, shkval: spec.shkval, decoys: spec.decoys,
     noise: spec.noise, cavitating: false, transient: 0, transientTime: 0, legs: 0, trail: { heading: 0, time: 0 },
     tracks: new Map(), threats: new Map(), pingAt: -99, decoyAt: -99, groundAt: -99, creakAt: -99, hitBy: null, hitAt: -999,
     dead: false, deadAt: 0, cause: '', ai: {},
-    stats: { fired: 0, hits: 0, sinks: 0, spot: 0, zone: 0 },
+    stats: { fired: 0, hits: 0, sinks: 0, spot: 0, zone: 0, evades: 0, struck: 0 },
   };
 }
 
@@ -96,7 +99,7 @@ function moveSub(battle, sub, dt) {
   const lag = 24 + Math.cbrt(spec.disp) * 1.3;
   sub.speed += ((want - sub.speed) / lag) * dt;
 
-  const radius = spec.length * (spec.shape.tail === 'x' ? 2.6 : 3.1);
+  const radius = spec.length * (spec.shape.tail === 'x' ? 2.6 : 3.1) / spec.turn;
   sub.yaw = (sub.rudder * sub.speed * KNOT * (0.4 + 0.6 * health(sub, 'stern'))) / radius;
   sub.heading = wrap(sub.heading + sub.yaw * dt);
 
@@ -166,7 +169,6 @@ function makeNoise(sub, dt) {
   sub.cavitating = v > cavity;
   let level = sub.spec.noise + 0.85 * Math.max(0, v - 5) - Math.max(0, 5 - v) * 0.6;
   if (sub.cavitating) level += 8 + Math.min(12, (v - cavity) * 1.6);
-  if (sub.gear.includes('tiles')) level -= 2.5;
   if (sub.silent) level -= 5;
   if (sub.snorkel) level = addDb(level, sub.spec.noise + 18);
   if (sub.surfaced) level += 5;
@@ -178,14 +180,16 @@ function makeNoise(sub, dt) {
   sub.selfNoise = 58 + 1.45 * Math.max(0, v - 7) + (sub.cavitating ? 9 : 0) + (sub.transientTime > 0 ? 4 : 0);
 }
 
-// 2点のあいだで音が弱まる量。層をまたぐ・海底にさえぎられると大きくなる
-export function pathLoss(battle, ax, az, ad, bx, bz, bd) {
-  const { ocean } = battle;
+const SHADOW = 22;   // 海底の陰に入ったときの弱まり
+// 2点のあいだで音が弱まる量（海底の陰は数えない）。水温の境目をまたぐと大きくなる
+function openLoss(ocean, ax, az, ad, bx, bz, bd) {
   const r = Math.hypot(ax - bx, az - bz, ad - bd);
   let loss = spreading(r);
   if ((ad < ocean.map.layer) !== (bd < ocean.map.layer)) loss += ocean.map.layerLoss * clamp(r / 1400, 0.25, 1);
-  if (ocean.blocked(ax, az, ad, bx, bz, bd)) loss += 22;
   return loss;
+}
+export function pathLoss({ ocean }, ax, az, ad, bx, bz, bd) {
+  return openLoss(ocean, ax, az, ad, bx, bz, bd) + (ocean.blocked(ax, az, ad, bx, bz, bd) ? SHADOW : 0);
 }
 
 // 曳航ソナーは、ゆっくり、まっすぐ走っているときだけ働く
@@ -193,14 +197,16 @@ export const towedReady = (sub) => sub.spec.towed > 0 && sub.speed > 2 && sub.sp
 
 // 聞こえ方の余裕（0より大きければ聞こえる）
 export function hearing(battle, sub, target, level) {
-  const loss = pathLoss(battle, sub.x, sub.z, sub.depth, target.x, target.z, target.depth);
+  const { ocean } = battle;
+  const loss = openLoss(ocean, sub.x, sub.z, sub.depth, target.x, target.z, target.depth);
   const rel = Math.abs(wrap(bearingTo(sub, target) - sub.heading));
   let ear = sub.spec.ear - (rel > 2.62 ? 18 : 0);
   if (towedReady(sub)) ear = Math.max(ear, sub.spec.towed - (rel < 0.35 ? 12 : 0));
-  if (sub.gear.includes('array')) ear += 2.5;
   ear *= 0.75 + 0.25 * health(sub, 'control');
   const field = addDb(battle.ocean.map.ambient + (battle.din > 0 ? 7 : 0), sub.selfNoise);
-  return level - loss - field + ear - RULES.passive + 24;
+  const margin = level - loss - field + ear - RULES.passive + 24;
+  // 海底の陰かどうかは調べるのに手間がかかるので、陰でなければ聞こえる相手だけ調べる
+  return margin > -4 && ocean.blocked(sub.x, sub.z, sub.depth, target.x, target.z, target.depth) ? margin - SHADOW : margin;
 }
 
 function newTrack(battle, sub, target) {
@@ -232,56 +238,54 @@ function estimate(sub, track) {
 
 export const trackError = (track, from) => Math.max(25, flat(from, track) * (1 - track.q) * 0.4 + 20);
 
-function sense(battle, dt) {
-  const alive = battle.subs.filter((sub) => !sub.dead);
-  for (const sub of alive) {
-    // 自艦が針路を変えるほど、方位の変化から距離を割り出しやすい（目標運動解析）
-    if (battle.time - sub.trail.time > 60) { sub.trail = { heading: sub.heading, time: battle.time, old: sub.trail.heading }; }
-    sub.legs = clamp(Math.abs(wrap(sub.heading - (sub.trail.old ?? sub.trail.heading))) / 0.7, 0, 1);
+function sense(battle, sub, dt) {
+  const alive = battle.subs.filter((one) => !one.dead);
+  // 自艦が針路を変えるほど、方位の変化から距離を割り出しやすい（目標運動解析）
+  if (battle.time - sub.trail.time > 60) { sub.trail = { heading: sub.heading, time: battle.time, old: sub.trail.heading }; }
+  sub.legs = clamp(Math.abs(wrap(sub.heading - (sub.trail.old ?? sub.trail.heading))) / 0.7, 0, 1);
 
-    for (const target of alive) {
-      if (target.team === sub.team) continue;
-      const margin = hearing(battle, sub, target, target.noise);
-      const near = flat(sub, target) < 260;
-      let track = sub.tracks.get(target.id);
-      if (margin > 0 || near || (target.surfaced && flat(sub, target) < 5000 && sub.depth < 20)) {
-        if (!track) track = newTrack(battle, sub, target);
-        track.held = true;
-        track.shared = false;
-        track.margin = margin;
-        track.lastHeld = battle.time;
-        const cap = near ? 1 : clamp(0.42 + margin * 0.032, 0.42, 0.97);
-        if (track.q < cap) track.q = Math.min(cap, track.q + dt * RULES.trackRate * (1 + Math.max(0, margin) / 5) * (0.75 + sub.legs) * (near ? 12 : 1) * health(sub, 'control'));
-        else track.q = Math.max(cap, track.q - dt * 0.004);
-        track.bias = clamp(track.bias + (battle.rand() - 0.5) * 0.12 * dt, -1, 1);
-        track.dive = clamp(track.dive + (battle.rand() - 0.5) * 0.12 * dt, -1, 1);
-        estimate(sub, track);
-      } else if (track) {
-        // 聞こえなくなったら、最後の動きのまま進んでいると仮定する
-        track.held = false;
-        track.margin = margin;
-        track.x += track.vx * dt;
-        track.z += track.vz * dt;
-        track.bearing = bearingTo(sub, track);
-        track.q -= dt * 0.0035;
-        if (track.q < 0.02 || battle.time - track.lastHeld > 260) sub.tracks.delete(target.id);
-      }
+  for (const target of alive) {
+    if (target.team === sub.team) continue;
+    const margin = hearing(battle, sub, target, target.noise);
+    const near = flat(sub, target) < 260;
+    let track = sub.tracks.get(target.id);
+    if (margin > 0 || near || (target.surfaced && flat(sub, target) < 5000 && sub.depth < 20)) {
+      if (!track) track = newTrack(battle, sub, target);
+      track.held = true;
+      track.shared = false;
+      track.margin = margin;
+      track.lastHeld = battle.time;
+      const cap = near ? 1 : clamp(0.42 + margin * 0.032, 0.42, 0.97);
+      if (track.q < cap) track.q = Math.min(cap, track.q + dt * RULES.trackRate * sub.spec.guide * (battle.drill ? 4 : 1) * (1 + Math.max(0, margin) / 5) * (0.75 + sub.legs) * (near ? 12 : 1) * health(sub, 'control'));
+      else track.q = Math.max(cap, track.q - dt * 0.004);
+      track.bias = clamp(track.bias + (battle.rand() - 0.5) * 0.12 * dt, -1, 1);
+      track.dive = clamp(track.dive + (battle.rand() - 0.5) * 0.12 * dt, -1, 1);
+      estimate(sub, track);
+    } else if (track) {
+      // 聞こえなくなったら、最後の動きのまま進んでいると仮定する
+      track.held = false;
+      track.margin = margin;
+      track.x += track.vx * dt;
+      track.z += track.vz * dt;
+      track.bearing = bearingTo(sub, track);
+      track.q -= dt * 0.0035;
+      if (track.q < 0.02 || battle.time - track.lastHeld > 260) sub.tracks.delete(target.id);
     }
-    for (const [id, track] of sub.tracks) if (track.target.dead) sub.tracks.delete(id);
-
-    // 魚雷の音
-    for (const torpedo of battle.torpedoes) {
-      if (torpedo.team === sub.team) continue;
-      const margin = hearing(battle, sub, torpedo, torpedo.noise) + (torpedo.mode === 'home' ? 12 : 0);
-      if (margin > 0) {
-        if (!sub.threats.has(torpedo.id)) {
-          sub.threats.set(torpedo.id, { torpedo, since: battle.time });
-          if (sub.player) battle.events.push({ type: 'torpedo', torpedo, bearing: bearingTo(sub, torpedo) });
-        }
-      } else sub.threats.delete(torpedo.id);
-    }
-    for (const [id, threat] of sub.threats) if (threat.torpedo.dead) sub.threats.delete(id);
   }
+  for (const [id, track] of sub.tracks) if (track.target.dead) sub.tracks.delete(id);
+
+  // 魚雷の音
+  for (const torpedo of battle.torpedoes) {
+    if (torpedo.team === sub.team) continue;
+    const margin = hearing(battle, sub, torpedo, torpedo.noise) + (torpedo.mode === 'home' ? 12 : 0);
+    if (margin > 0) {
+      if (!sub.threats.has(torpedo.id)) {
+        sub.threats.set(torpedo.id, { torpedo, since: battle.time });
+        if (sub.player) battle.events.push({ type: 'torpedo', torpedo, bearing: bearingTo(sub, torpedo) });
+      }
+    } else sub.threats.delete(torpedo.id);
+  }
+  for (const [id, threat] of sub.threats) if (threat.torpedo.dead) sub.threats.delete(id);
 }
 
 // 水中通話：味方がつかんだ目標を、少し遅れて、少しあらく受け取る
@@ -336,7 +340,7 @@ function movePings(battle) {
       }
       // 艦の横腹ほど音をよく返す
       const aspect = Math.abs(Math.sin(bearingTo(sub, wave) - sub.heading));
-      const strength = sub.spec.echo + aspect ** 3 * 9 - (sub.gear.includes('tiles') ? 3 : 0);
+      const strength = sub.spec.echo + aspect ** 3 * 9;
       const field = addDb(battle.ocean.map.ambient, wave.sub.selfNoise);
       if (RULES.active - 2 * loss + strength - field + wave.sub.spec.ear * 0.5 > 0) battle.echoes.push({ at: battle.time + r / SOUND_SPEED, from: wave.sub, target: sub });
     }
@@ -407,10 +411,10 @@ export function dropDecoy(battle, sub) {
 }
 
 // 目標が探信音を返す強さ（向きで変わる）
-const echoOf = (sub, from) => sub.spec.echo + Math.abs(Math.sin(bearingTo(sub, from) - sub.heading)) ** 3 * 9 - (sub.gear.includes('tiles') ? 3 : 0);
+const echoOf = (sub, from) => sub.spec.echo + Math.abs(Math.sin(bearingTo(sub, from) - sub.heading)) ** 3 * 9;
 
 function seek(battle, torpedo) {
-  const reach = torpedo.spec.seeker * (torpedo.owner.gear.includes('seeker') ? 1.2 : 1);
+  const reach = torpedo.spec.seeker * torpedo.owner.spec.seeker;
   let best = null;
   const consider = (thing, strength, decoy) => {
     const far = Math.hypot(thing.x - torpedo.x, thing.z - torpedo.z, thing.depth - torpedo.depth);
@@ -427,7 +431,7 @@ function seek(battle, torpedo) {
     if (decoy.team === torpedo.team || torpedo.fooled.has(decoy.id)) continue;
     const age = (battle.time - decoy.start) / RULES.decoyLife;
     // 誘導装置は、止まっている囮をときどき見破る
-    if (battle.rand() < (torpedo.owner.gear.includes('seeker') ? 0.07 : 0.03)) { torpedo.fooled.add(decoy.id); continue; }
+    if (battle.rand() < 0.03 * torpedo.owner.spec.wise) { torpedo.fooled.add(decoy.id); continue; }
     consider(decoy, 23 - age * 12, true);
   }
   return best;
@@ -457,6 +461,7 @@ function moveTorpedo(battle, torpedo, dt) {
         if (found) {
           torpedo.lost = 0;
           if (torpedo.mode !== 'home') torpedo.mode = 'home';
+          if (!found.decoy) (torpedo.hunted ||= new Set()).add(found.thing);
           if (!was && !found.decoy && found.thing.player) battle.events.push({ type: 'locked', torpedo });
         } else if (torpedo.mode === 'home') {
           torpedo.lost += 1;
@@ -502,6 +507,7 @@ function moveTorpedo(battle, torpedo, dt) {
       if (near.far < sub.spec.beam / 2 + (torpedo.kind === 'shkval' ? 13 : 5)) {
         torpedo.dead = true;
         Object.assign(torpedo, near.at);
+        torpedo.struck = sub;
         hit(battle, sub, torpedo, near.along);
         return;
       }
@@ -537,11 +543,13 @@ function explode(battle, at, onSub) {
 // along は船尾が 0、艦首が 1
 function hit(battle, sub, torpedo, along) {
   const { owner } = torpedo;
+  if (torpedo.dummy) { battle.events.push({ type: 'dummy', sub }); return; }   // 訓練用の魚雷は爆発しない
   explode(battle, torpedo, true);
+  sub.stats.struck += 1;
   let from = 1;
   let index = ZONES.length - 1;
   for (let i = 0; i < ZONES.length; i += 1) { from -= ZONES[i].share; if (along >= from) { index = i; break; } }
-  const power = 0.62 * (torpedo.spec.warhead / 290) * sub.spec.hull * (0.45 + 0.75 * battle.rand());
+  const power = 0.62 * (torpedo.spec.warhead / 290) * owner.spec.warhead * sub.spec.hull * (0.45 + 0.75 * battle.rand());
   const before = sub.water;
   // もう水びたしの区画に当たったときは、隔壁が破れて隣の区画へ広がる
   const burst = sub.zones[index].flood > sub.zones[index].size * 0.5;
@@ -561,15 +569,15 @@ function hit(battle, sub, torpedo, along) {
     if (track && track.held) mate.stats.spot += 1;
   }
   battle.zone.points[sub.team] *= 0.5;
-  battle.events.push({ type: 'hit', sub, owner, zone: index, before });
+  battle.events.push({ type: 'hit', sub, owner, kind: torpedo.kind, zone: index, before });
 }
 
 // ─────────────────────────────── 浸水と応急
 
 function repair(battle, sub, dt) {
   const { spec } = sub;
-  const crew = (sub.gear.includes('pumps') ? 1.6 : 1) * (0.35 + 0.65 * health(sub, 'middle'));
-  let pumps = spec.pump * crew * (sub.silent ? 0.25 : 1);
+  const crew = spec.crew * (0.35 + 0.65 * health(sub, 'middle'));
+  let pumps = spec.pump * (0.35 + 0.65 * health(sub, 'middle')) * (sub.silent ? 0.25 : 1);
   for (const zone of sub.zones) {
     if (zone.breach > 0) {
       // 流れ込む速さは、破れ目の広さと水圧で決まる（トリチェリの定理）
@@ -601,6 +609,7 @@ function repair(battle, sub, dt) {
 }
 
 function sinkSub(battle, sub, cause) {
+  if (battle.drill && sub.player) { for (const zone of sub.zones) Object.assign(zone, { flood: 0, breach: 0 }); sub.depth = Math.min(sub.depth, sub.spec.test); return; }
   sub.dead = true;
   sub.deadAt = battle.time;
   sub.cause = cause;
@@ -628,7 +637,7 @@ function reload(sub, dt) {
   if (left <= 0) return;
   const tube = sub.tubes.find((one) => !one.ready);
   if (!tube) return;
-  tube.left += (dt / (sub.spec.reload * (sub.gear.includes('loader') ? 0.75 : 1))) * health(sub, 'bow');
+  tube.left += (dt / sub.spec.reload) * health(sub, 'bow');
   if (tube.left >= 1) { tube.ready = true; tube.left = 0; sub.stock -= 1; }
 }
 
@@ -684,14 +693,23 @@ export function step(battle, dt) {
     }
   }
   for (const torpedo of battle.torpedoes) moveTorpedo(battle, torpedo, dt);
+  for (const torpedo of battle.torpedoes) {
+    if (!torpedo.dead || !torpedo.hunted) continue;
+    // 一度は捕捉した相手に当たらないまま終わった魚雷は、「かわした」と数える
+    for (const sub of torpedo.hunted) if (sub !== torpedo.struck && !sub.dead) { sub.stats.evades += 1; if (sub.player) battle.events.push({ type: 'evade', sub }); }
+  }
   battle.torpedoes = battle.torpedoes.filter((torpedo) => !torpedo.dead);
   battle.decoys = battle.decoys.filter((decoy) => battle.time - decoy.start < RULES.decoyLife);
   movePings(battle);
-  battle.senseClock += dt;
-  if (battle.senseClock >= 0.5) { sense(battle, battle.senseClock); battle.senseClock = 0; }
+  // 聞き取りは1隻ずつ時をずらして行い、ひとコマに計算が集まらないようにする
+  for (const sub of battle.subs) {
+    if (sub.dead) continue;
+    sub.senseClock += dt;
+    if (sub.senseClock >= 0.5) { sense(battle, sub, sub.senseClock); sub.senseClock = 0; }
+  }
   battle.shareClock += dt;
   if (battle.shareClock >= 12) { battle.shareClock = 0; share(battle); }
-  if (!battle.result) { holdZone(battle, dt); judge(battle); }
+  if (!battle.result && !battle.drill) { holdZone(battle, dt); judge(battle); }
 }
 
 // 戦いのあとの戦功
@@ -701,6 +719,7 @@ export function reward(battle, sub, pay = 1) {
   const lines = [
     ['撃沈', sub.stats.sinks, sub.stats.sinks * r.sink],
     ['命中', sub.stats.hits, sub.stats.hits * r.hit],
+    ['回避', sub.stats.evades, sub.stats.evades * r.evade],
     ['探知の支援', sub.stats.spot, sub.stats.spot * r.spot],
     ['海域の確保', Math.round(sub.stats.zone), sub.stats.zone * r.zone],
     ['生還', sub.dead ? 0 : 1, sub.dead ? 0 : r.survive],

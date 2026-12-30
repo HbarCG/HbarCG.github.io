@@ -94,18 +94,6 @@ export const TORPEDOES = {
   shkval: { name: 'シクヴァル', short: '超高速', speed: 195, run: 9000, turn: 2, noise: 165, warhead: 210, seeker: 0, wire: false, text: '泡に包まれて195ノットで直進する。誘導はなく、照準の正確さがすべて' },
 };
 
-// 出撃前に2つまで積める装備
-export const GEAR = {
-  tiles: { name: '厚い吸音タイル', cost: 250, text: '出す音を 2.5dB 減らし、探信音にも映りにくくなる' },
-  array: { name: 'ソナー処理装置の更新', cost: 300, text: '聞く力が 2.5dB 上がる' },
-  loader: { name: '装填装置の改良', cost: 250, text: '魚雷を込める時間が 25% 短くなる' },
-  pumps: { name: '応急員の増員', cost: 200, text: '排水と、破れ目をふさぐ速さが 1.6 倍になる' },
-  decoys: { name: '囮の増載', cost: 150, text: '囮が4つ増える' },
-  prop: { name: '低雑音の推進器', cost: 300, text: '泡（キャビテーション）が出はじめる速さが 20% 上がる' },
-  seeker: { name: '魚雷誘導の更新', cost: 300, text: '魚雷が目標を捉える距離が 20% 伸び、囮にだまされにくくなる' },
-};
-export const GEAR_SLOTS = 2;
-
 // 海域。layer は水温躍層の深さ、layerLoss は層をまたぐ音の弱まり、ambient は海の雑音
 export const MAPS = {
   seamount: { name: '海山群', text: '海山が立ち並ぶ深い海。山の陰に入れば音も探信も届かない。', layer: 130, layerLoss: 11, ambient: 63, water: '#0d4a5e' },
@@ -128,14 +116,22 @@ export const RULES = {
   strandTime: 80,        // 浮いたまま潜れない艦が、戦いから外れるまでの時間
   pingWait: 18,
   decoyLife: 85,
-  reward: { sink: 130, hit: 45, spot: 45, zone: 0.9, win: 150, draw: 60, lose: 40, survive: 40 },
+  reward: { sink: 130, hit: 45, spot: 45, evade: 20, zone: 0.9, win: 150, draw: 60, lose: 40, survive: 40 },
 };
 
-export const SKILLS = {
-  easy: { name: '訓練', text: '敵の反応が遅い', react: 26, aim: 0.86, decoy: 0.45, nerve: 0.6, pay: 0.8 },
-  normal: { name: '実戦', text: '敵も味方と同じ腕前', react: 12, aim: 0.74, decoy: 0.75, nerve: 0.8, pay: 1 },
-  hard: { name: '精鋭', text: '敵の判断が速い', react: 5, aim: 0.64, decoy: 0.95, nerve: 1, pay: 1.3 },
-};
+// 作戦の段階。勝つと次の段階へ進める。進むほど敵の艦長は手ごわく、艦も鍛えられ、得るものも増える
+export const STAGES = ['沿岸の訓練海域', '近海哨戒', '外洋哨戒', '海峡封鎖', '船団をめぐる戦い', '狼群', '対潜網', '深海の檻', '精鋭艦隊', '沈黙の海'];
+export function captainOf(stage) {
+  const k = Math.min(1, Math.max(0, (stage - 1) / 9));
+  return {
+    react: 27 - k * 24,        // 魚雷の音を聞いてから動きだすまでの秒数
+    aim: 0.88 - k * 0.27,      // 撃ってよいと考える照準のまとまり
+    decoy: 0.4 + k * 0.6,      // 囮をためらわず使う度合い
+    nerve: 0.5 + k * 0.5,      // 思いきりのよさ
+  };
+}
+export const ALLY_STAGE = 4;   // 味方の艦長の腕（いつも同じ）
+export const stagePay = (stage) => 0.8 + stage * 0.2;
 
 // 艦の格。編成を組むとき、選んだ艦と近い格の艦を集める
 export const TIERS = { kilo: 1, t209: 1, la: 2, alfa: 2, soryu: 2, akula: 3, seawolf: 4, typhoon: 4 };

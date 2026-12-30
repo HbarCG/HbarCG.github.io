@@ -55,7 +55,7 @@ function underwater(material) {
       }
       #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'underwater';
+  material.customProgramCacheKey = () => `underwater-${material.type}`;
   return material;
 }
 
@@ -66,17 +66,25 @@ let scene;
 let camera;
 let world = null;
 let quality = 1;
-const maxQuality = Math.min(1.75, window.devicePixelRatio || 1);
+let light = false;   // 軽い描画（スマホ向け）：影を省き、画素と粒を減らす
+const maxQuality = () => Math.min(light ? 1.35 : 1.75, window.devicePixelRatio || 1);
 const sunColor = new THREE.Color('#bfeaf2');
 
-export function initView(canvas) {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+export function setLight(value) {
+  light = value;
+  quality = maxQuality();
+  if (renderer) { renderer.shadowMap.enabled = !light; resize(); }
+}
+
+export function initView(canvas, lightly) {
+  light = lightly;
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !light, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !light;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   camera = new THREE.PerspectiveCamera(55, 1, 1.5, 9000);
-  quality = maxQuality;
+  quality = maxQuality();
   resize();
   window.addEventListener('resize', resize);
   canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
@@ -160,7 +168,7 @@ let ground = null;
 function makeSeabed(ocean) {
   const group = new THREE.Group();
   ground ||= groundTexture();
-  const material = underwater(new THREE.MeshStandardMaterial({ vertexColors: true, map: ground, bumpMap: ground, bumpScale: 5, roughness: 0.95 }));
+  const material = underwater(light ? new THREE.MeshLambertMaterial({ vertexColors: true, map: ground }) : new THREE.MeshStandardMaterial({ vertexColors: true, map: ground, bumpMap: ground, bumpScale: 5, roughness: 0.95 }));
   const sand = new THREE.Color('#86836c');
   const mud = new THREE.Color('#4d5650');
   const rock = new THREE.Color('#2e3331');
@@ -217,7 +225,7 @@ function makeSeabed(ocean) {
   }
   stone.computeVertexNormals();
   // 岩は広い海に散らばるので、区切りごとに分けて、見えない分は描かない
-  const rocks = underwater(new THREE.MeshStandardMaterial({ color: '#3c423e', map: ground, roughness: 1 }));
+  const rocks = underwater(new THREE.MeshLambertMaterial({ color: '#3c423e', map: ground }));
   const matrix = new THREE.Matrix4();
   for (let bz = 0; bz < 6; bz += 1) for (let bx = 0; bx < 6; bx += 1) {
     const many = new THREE.InstancedMesh(stone, rocks, 60);
@@ -282,7 +290,7 @@ function makeRays() {
 
 // 水中をただよう細かな粒（マリンスノー）。カメラのまわりだけに、くり返し並べる
 function makeSnow() {
-  const count = 1500;
+  const count = light ? 700 : 1500;
   const span = 260;
   const position = new Float32Array(count * 3);
   for (let i = 0; i < position.length; i += 1) position[i] = Math.random() * span;
@@ -421,7 +429,7 @@ export function blast(x, z, depth, big) {
   wave.position.copy(at);
   scene.add(core, wave);
   world.blasts.push({ core, wave, age: 0, big });
-  spray(big ? 420 : 200, x, -depth, z, big ? 34 : 22, 6, 2.6, 0.9);
+  spray((big ? 420 : 200) * (light ? 0.5 : 1), x, -depth, z, big ? 34 : 22, 6, 2.6, 0.9);
   spray(big ? 130 : 50, x, -depth, z, 15, 0.9, 4, 1.9);
   const far = at.distanceTo(camera.position);
   world.shake = Math.max(world.shake, Math.min(1, 260 / Math.max(60, far)) * (big ? 1 : 0.6));
@@ -440,7 +448,7 @@ export function drawBattle(view, me, dt, sdt) {
 
   // 見える距離にいる艦だけ姿を描く
   const near = battle.subs.filter((sub) => sub === me || Math.hypot(sub.x - me.x, sub.z - me.z) < 1500 || (view.subject !== me && Math.hypot(sub.x - view.subject.x, sub.z - view.subject.z) < 1300));
-  sync(world.subs, near, (sub) => makeSub(sub.type, underwater));
+  sync(world.subs, near, (sub) => makeSub(sub.type, underwater, sub));
   for (const sub of near) {
     const model = world.subs.get(sub.id);
     place(model, sub);
@@ -569,7 +577,7 @@ export function project(x, z, depth) {
 
 // ─────────────────────────────── 母港（艦を選ぶ画面）
 
-export function showDock(type) {
+export function showDock(type, look) {
   if (!world || world.mode !== 'dock') {
     clear();
     const lights = baseScene(new THREE.Color('#0f4452'));
@@ -591,7 +599,7 @@ export function showDock(type) {
     scene.add(world.rays, world.snow, sand);
   }
   if (world.model) { scene.remove(world.model); dispose(world.model); }
-  world.model = makeSub(type, underwater);
+  world.model = makeSub(type, underwater, look);
   scene.add(world.model);
   world.type = type;
   setShadowBox(world.lights.sun, SUBS[type].length * 0.6);
@@ -611,6 +619,7 @@ export function drawDock(dt, shift) {
   const far = (tall ? 34 : 26) + length * (tall ? 1.12 : 0.95);
   camera.position.set(Math.sin(world.turn) * Math.cos(world.tilt) * far, Math.sin(world.tilt) * far + 4, Math.cos(world.turn) * Math.cos(world.tilt) * far);
   camera.lookAt(0, 0, 0);
+  world.lights.sun.color.copy(sunColor);
   // 下の案内板に隠れないよう、艦を画面の上寄り（横長なら左寄り）に映す
   camera.setViewOffset(innerWidth, innerHeight, tall ? 0 : shift * innerWidth, tall ? shift * innerHeight : 0, innerWidth, innerHeight);
   world.lights.sun.position.set(50, 170, 60);
