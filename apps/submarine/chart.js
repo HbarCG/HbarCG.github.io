@@ -1,0 +1,420 @@
+// 無音潜航：平面に描く表示（海図・小さな海図・方位の帯・ソナーの滝・艦の損傷図・画面上の目印）。
+import { ZONES, RULES, TORPEDOES } from './data.js';
+import { wrap, bearingTo, flat, hearing, trackError, intercept, clamp, waterLimit } from './engine.js';
+import { project } from './view.js';
+
+const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
+export const COLORS = { me: '#f4fbfa', ally: '#62c4ff', foe: '#ff6b57', warn: '#ffb648', calm: '#8fd6cf', dim: 'rgba(190, 225, 225, .55)' };
+export const degrees = (angle) => String((Math.round((angle * 180) / Math.PI) + 360) % 360).padStart(3, '0');
+export const range = (m) => (m < 1000 ? `${Math.round(m / 50) * 50}m` : `${(m / 1000).toFixed(1)}km`);
+// 照準がまとまるにつれて、相手のことがわかってくる
+export const nameOf = (track) => (track.q > 0.6 ? track.target.spec.name : track.q > 0.38 ? (track.target.spec.battery ? '通常動力艦' : '原子力艦') : '不明音');
+
+// 画面の細かさに合わせて canvas の大きさをそろえる
+export function fit(canvas) {
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+  const c = canvas.getContext('2d');
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return { c, w, h };
+}
+
+// ─────────────────────────────── 海図
+
+let sheet = null;
+export function drawSheet(ocean) {
+  const size = 900;
+  sheet = document.createElement('canvas');
+  sheet.width = sheet.height = size;
+  sheet.reach = ocean.reach;
+  const c = sheet.getContext('2d');
+  const image = c.createImageData(size, size);
+  const step = (ocean.reach * 2) / size;
+  const depth = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) depth[y * size + x] = ocean.floor(x * step - ocean.reach, y * step - ocean.reach);
+  const shallow = [118, 154, 138];
+  const middle = [26, 82, 96];
+  const deep = [7, 28, 44];
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+    const k = y * size + x;
+    const d = depth[k];
+    const right = depth[k + (x < size - 1 ? 1 : 0)];
+    const below = depth[k + (y < size - 1 ? size : 0)];
+    const t = clamp(d / 560, 0, 1);
+    const [a, b, m] = t < 0.35 ? [shallow, middle, t / 0.35] : [middle, deep, (t - 0.35) / 0.65];
+    let light = 1 + clamp((d - right + d - below) / step * 0.35, -0.35, 0.35);
+    for (const line of [50, 100]) if (Math.floor(d / line) !== Math.floor(right / line) || Math.floor(d / line) !== Math.floor(below / line)) light *= 1.16;
+    for (let i = 0; i < 3; i += 1) image.data[k * 4 + i] = (a[i] + (b[i] - a[i]) * m) * light;
+    image.data[k * 4 + 3] = 255;
+  }
+  c.putImageData(image, 0, 0);
+}
+
+function boat(c, x, y, heading, size, color, solid) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(heading);
+  c.beginPath();
+  c.moveTo(0, -size);
+  c.quadraticCurveTo(size * 0.55, -size * 0.3, size * 0.42, size * 0.8);
+  c.lineTo(-size * 0.42, size * 0.8);
+  c.quadraticCurveTo(-size * 0.55, -size * 0.3, 0, -size);
+  c.fillStyle = color;
+  c.strokeStyle = color;
+  c.lineWidth = 1.6;
+  if (solid) c.fill(); else c.stroke();
+  c.restore();
+}
+
+// near が true なら自艦のまわり、false なら海域の全体。画面と海の座標を行き来する関数を返す
+export function drawChart(canvas, battle, me, options) {
+  const { c, w, h } = fit(canvas);
+  const { near, small, target, waypoint, blink } = options;
+  const reach = near ? 2300 : RULES.half + 200;
+  const scale = Math.min(w, h) / (reach * 2);
+  const cx = near ? me.x : 0;
+  const cz = near ? me.z : 0;
+  const X = (x) => w / 2 + (x - cx) * scale;
+  const Y = (z) => h / 2 + (z - cz) * scale;
+  c.fillStyle = '#061a28';
+  c.fillRect(0, 0, w, h);
+  if (sheet) { c.imageSmoothingEnabled = true; c.drawImage(sheet, X(-sheet.reach), Y(-sheet.reach), sheet.reach * 2 * scale, sheet.reach * 2 * scale); }
+  const px = small ? 0.62 : 1;
+
+  if (!small) {   // 1kmごとの目盛り
+    c.strokeStyle = 'rgba(200, 235, 235, .10)';
+    c.lineWidth = 1;
+    c.beginPath();
+    for (let k = -5000; k <= 5000; k += 1000) { c.moveTo(X(k), 0); c.lineTo(X(k), h); c.moveTo(0, Y(k)); c.lineTo(w, Y(k)); }
+    c.stroke();
+  }
+  const edge = RULES.half;
+  c.strokeStyle = 'rgba(255, 180, 90, .45)';
+  c.setLineDash([6, 5]);
+  c.strokeRect(X(-edge), Y(-edge), edge * 2 * scale, edge * 2 * scale);
+  c.setLineDash([]);
+
+  // 管制海域
+  const { zone } = battle;
+  const tone = zone.contested ? COLORS.warn : zone.holder === 0 ? COLORS.ally : zone.holder === 1 ? COLORS.foe : '#d6efec';
+  c.beginPath();
+  c.arc(X(zone.x), Y(zone.z), zone.r * scale, 0, 7);
+  c.globalAlpha = 0.12; c.fillStyle = tone; c.fill();
+  c.globalAlpha = 0.9; c.strokeStyle = tone; c.lineWidth = 1.5; c.stroke();
+  zone.points.forEach((points, team) => {
+    if (points <= 0) return;
+    c.beginPath();
+    c.lineWidth = 4 * px;
+    c.strokeStyle = team ? COLORS.foe : COLORS.ally;
+    c.arc(X(zone.x), Y(zone.z), zone.r * scale + 4 + team * 5, -Math.PI / 2, -Math.PI / 2 + (points / 100) * Math.PI * 2);
+    c.stroke();
+  });
+  c.globalAlpha = 1;
+
+  // 艦首ソナーの死角（真後ろ）
+  if (!me.dead) {
+    c.beginPath();
+    c.moveTo(X(me.x), Y(me.z));
+    c.arc(X(me.x), Y(me.z), (small ? 26 : 90), me.heading + Math.PI / 2 - 0.52, me.heading + Math.PI / 2 + 0.52);
+    c.closePath();
+    c.fillStyle = options.towed ? 'rgba(140, 255, 220, .10)' : 'rgba(0, 0, 0, .33)';
+    c.fill();
+  }
+  if (waypoint && !me.dead) {
+    c.setLineDash([3, 5]);
+    c.strokeStyle = COLORS.me;
+    c.lineWidth = 1.4;
+    c.beginPath(); c.moveTo(X(me.x), Y(me.z)); c.lineTo(X(waypoint.x), Y(waypoint.z)); c.stroke();
+    c.setLineDash([]);
+    c.beginPath(); c.arc(X(waypoint.x), Y(waypoint.z), 5, 0, 7); c.stroke();
+  }
+
+  c.font = `600 11px ${FONT}`;
+  c.textAlign = 'center';
+  // 目標
+  for (const track of me.tracks.values()) {
+    const x = X(track.x);
+    const y = Y(track.z);
+    const chosen = track.id === target;
+    c.strokeStyle = COLORS.foe;
+    c.globalAlpha = track.held ? 0.7 : 0.35;
+    c.lineWidth = 1;
+    if (track.held && !track.shared) {   // 聞こえている方位の線
+      c.beginPath();
+      c.moveTo(X(me.x), Y(me.z));
+      const far = track.q < 0.4 ? 9000 : flat(me, track);
+      c.lineTo(X(me.x + Math.sin(track.bearing) * far), Y(me.z - Math.cos(track.bearing) * far));
+      c.stroke();
+    }
+    const long = trackError(track, me) * scale;
+    c.save();
+    c.translate(x, y);
+    c.rotate(track.bearing);
+    c.beginPath();
+    c.ellipse(0, 0, Math.max(5 * px, long * 0.4), Math.max(6 * px, long), 0, 0, 7);
+    c.fillStyle = 'rgba(255, 100, 80, .16)';
+    c.fill();
+    c.stroke();
+    c.restore();
+    c.globalAlpha = track.held || track.shared ? 1 : 0.6;
+    if (track.q > 0.35) boat(c, x, y, Math.atan2(track.vx, -track.vz), (small ? 5 : 9), COLORS.foe, track.held);
+    else { c.fillStyle = COLORS.foe; c.beginPath(); c.arc(x, y, 3 * px, 0, 7); c.fill(); }
+    if (chosen) {
+      c.strokeStyle = '#fff';
+      c.lineWidth = 1.5;
+      c.strokeRect(x - 11 * px, y - 11 * px, 22 * px, 22 * px);
+      if (!small && track.q > 0.4) {
+        const lead = intercept(me, track, TORPEDOES.fast.speed);
+        c.setLineDash([2, 4]); c.beginPath(); c.moveTo(x, y); c.lineTo(X(lead.x), Y(lead.z)); c.stroke(); c.setLineDash([]);
+        c.beginPath(); c.arc(X(lead.x), Y(lead.z), 4, 0, 7); c.stroke();
+      }
+    }
+    if (!small) { c.fillStyle = '#ffd9d2'; c.fillText(`${nameOf(track)} ${range(flat(me, track))}`, x, y - 16); }
+    c.globalAlpha = 1;
+  }
+  // 味方と自艦
+  for (const sub of battle.subs) {
+    if (sub.team !== me.team || sub === me) continue;
+    if (sub.dead) { if (small) continue; c.strokeStyle = 'rgba(160, 190, 200, .6)'; c.lineWidth = 1.5; const x = X(sub.x); const y = Y(sub.z); c.beginPath(); c.moveTo(x - 4, y - 4); c.lineTo(x + 4, y + 4); c.moveTo(x + 4, y - 4); c.lineTo(x - 4, y + 4); c.stroke(); continue; }
+    boat(c, X(sub.x), Y(sub.z), sub.heading, small ? 5 : 8, COLORS.ally, true);
+    if (near) { c.fillStyle = '#cfeaff'; c.fillText(`${sub.name} ${sub.spec.name}`, X(sub.x), Y(sub.z) + 21); }
+  }
+  // 魚雷
+  for (const torpedo of battle.torpedoes) {
+    const mine = torpedo.team === me.team;
+    if (!mine && !me.threats.has(torpedo.id)) continue;
+    const x = X(torpedo.x);
+    const y = Y(torpedo.z);
+    c.strokeStyle = c.fillStyle = mine ? '#9ff3ff' : blink ? '#ffe08a' : COLORS.warn;
+    if (torpedo.owner === me && torpedo.wire) { c.globalAlpha = 0.35; c.lineWidth = 1; c.beginPath(); c.moveTo(X(me.x), Y(me.z)); c.lineTo(x, y); c.stroke(); c.globalAlpha = 1; }
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x - Math.sin(torpedo.heading) * 11 * px, y + Math.cos(torpedo.heading) * 11 * px); c.stroke();
+    c.beginPath(); c.arc(x, y, mine ? 2 : 3.5 * px + 1, 0, 7); c.fill();
+  }
+  c.fillStyle = '#d9fffa';
+  for (const decoy of battle.decoys) if (decoy.team === me.team) { c.beginPath(); c.arc(X(decoy.x), Y(decoy.z), 2.4, 0, 7); c.fill(); }
+  // 探信音の波面
+  for (const wave of battle.pings) {
+    if (wave.team !== me.team) continue;
+    c.strokeStyle = `rgba(150, 240, 255, ${Math.max(0, 0.7 - wave.r / 9000)})`;
+    c.lineWidth = 1.5;
+    c.beginPath(); c.arc(X(wave.x), Y(wave.z), wave.r * scale, 0, 7); c.stroke();
+  }
+  boat(c, X(me.x), Y(me.z), me.heading, small ? 7 : 11, me.dead ? '#8a9a9a' : COLORS.me, true);
+  if (small && options.view !== undefined) {   // 見ている向き
+    c.strokeStyle = 'rgba(255, 255, 255, .6)'; c.lineWidth = 1;
+    c.beginPath();
+    for (const off of [-0.5, 0.5]) { c.moveTo(X(me.x), Y(me.z)); c.lineTo(X(me.x) + Math.sin(options.view + off) * 32, Y(me.z) - Math.cos(options.view + off) * 32); }
+    c.stroke();
+  }
+  return { sea: (x, y) => ({ x: (x - w / 2) / scale + cx, z: (y - h / 2) / scale + cz }), screen: (p) => ({ x: X(p.x), y: Y(p.z) }) };
+}
+
+// ─────────────────────────────── ソナーの滝（横が方位、下へ行くほど昔の音）
+
+const fall = document.createElement('canvas');
+fall.width = 360;
+fall.height = 150;
+export function clearFall() { const c = fall.getContext('2d'); c.fillStyle = '#02100d'; c.fillRect(0, 0, 360, 150); }
+export function feedFall(battle, me) {
+  const c = fall.getContext('2d');
+  c.drawImage(fall, 0, 1);
+  const row = new Float32Array(360);
+  const base = clamp((me.selfNoise - 58) / 40, 0, 0.5) + (battle.din > 0 ? 0.35 : 0);
+  for (let i = 0; i < 360; i += 1) row[i] = base * (0.5 + Math.random() * 0.5) + Math.random() * 0.24;
+  const add = (thing, noise, extra = 0) => {
+    const margin = hearing(battle, me, thing, noise) + extra;
+    if (margin < -5) return;
+    const at = ((bearingTo(me, thing) * 180) / Math.PI + 360) % 360;
+    const wide = 1.1 + clamp(margin / 12, 0, 3);
+    for (let k = -9; k <= 9; k += 1) { const i = (Math.round(at) + k + 360) % 360; row[i] += clamp((margin + 7) / 16, 0, 1.1) * Math.exp(-((k / wide) ** 2)); }
+  };
+  if (!me.dead) {
+    for (const sub of battle.subs) if (sub !== me && !sub.dead) add(sub, sub.noise);
+    for (const torpedo of battle.torpedoes) if (torpedo.owner !== me || torpedo.run > 300) add(torpedo, torpedo.noise);
+  }
+  const image = c.createImageData(360, 1);
+  for (let i = 0; i < 360; i += 1) {
+    const v = clamp(row[i], 0, 1.3);
+    image.data.set([Math.max(0, v - 0.6) * 300, 22 + v * 215, 16 + v * 120, 255], i * 4);
+  }
+  c.putImageData(image, 0, 0);
+}
+export function drawFall(canvas, me, target) {
+  const { c, w, h } = fit(canvas);
+  c.imageSmoothingEnabled = false;
+  c.drawImage(fall, 0, 16, w, h - 16);
+  c.fillStyle = '#04150f';
+  c.fillRect(0, 0, w, 16);
+  c.font = `600 10px ${FONT}`;
+  c.textAlign = 'center';
+  c.fillStyle = '#7fd8b4';
+  for (let a = 30; a < 360; a += 30) c.fillText(String(a).padStart(3, '0'), (a / 360) * w, 12);
+  const mark = (angle, color) => { const x = ((((angle * 180) / Math.PI) + 360) % 360) / 360 * w; c.fillStyle = color; c.beginPath(); c.moveTo(x - 5, 16); c.lineTo(x + 5, 16); c.lineTo(x, 24); c.fill(); };
+  mark(me.heading, '#fff');
+  if (target) mark(target.bearing, COLORS.foe);
+}
+
+// ─────────────────────────────── 上の方位の帯
+
+export function drawCompass(canvas, battle, me, bearing, target, blink) {
+  const { c, w, h } = fit(canvas);
+  c.clearRect(0, 0, w, h);
+  const span = Math.min(2.6, w / 170);
+  const X = (angle) => w / 2 + (wrap(angle - bearing) / span) * w;
+  c.textAlign = 'center';
+  c.fillStyle = c.strokeStyle = 'rgba(220, 245, 242, .85)';
+  c.lineWidth = 1;
+  for (let a = 0; a < 360; a += 5) {
+    const x = X((a * Math.PI) / 180);
+    if (x < 4 || x > w - 4) continue;
+    const big = a % 30 === 0;
+    c.globalAlpha = Math.min(1, Math.min(x, w - x) / 40);
+    c.beginPath(); c.moveTo(x, h - 13); c.lineTo(x, h - 13 - (big ? 8 : a % 10 ? 3 : 5)); c.stroke();
+    if (big) { c.font = `600 11px ${FONT}`; c.fillText({ 0: '北', 90: '東', 180: '南', 270: '西' }[a] || String(a).padStart(3, '0'), x, h - 25); }
+  }
+  c.globalAlpha = 1;
+  const pip = (angle, color, size = 5) => {
+    const off = wrap(angle - bearing) / span;
+    const x = clamp(w / 2 + off * w, 6, w - 6);
+    c.fillStyle = color;
+    c.beginPath();
+    if (Math.abs(off) > 0.49) { const s = Math.sign(off); c.moveTo(x + s * 5, h - 7); c.lineTo(x - s * 4, h - 12); c.lineTo(x - s * 4, h - 2); } else { c.moveTo(x, h - 12); c.lineTo(x - size, h - 2); c.lineTo(x + size, h - 2); }
+    c.fill();
+  };
+  pip(bearingTo(me, battle.zone), 'rgba(214, 239, 236, .75)', 4);
+  for (const track of me.tracks.values()) if (track.held || track.shared) pip(track.bearing, COLORS.foe, track === target ? 7 : 4);
+  for (const { torpedo } of me.threats.values()) pip(bearingTo(me, torpedo), blink ? '#fff0b8' : COLORS.warn, 7);
+  c.strokeStyle = COLORS.me;
+  c.lineWidth = 2;
+  const x = X(me.heading);
+  if (x > 0 && x < w) { c.beginPath(); c.moveTo(x, h - 22); c.lineTo(x, h - 12); c.stroke(); }
+  c.fillStyle = '#fff';
+  c.beginPath(); c.moveTo(w / 2 - 4, 0); c.lineTo(w / 2 + 4, 0); c.lineTo(w / 2, 5); c.fill();
+}
+
+// ─────────────────────────────── 艦の損傷図
+
+export function drawDamage(canvas, me) {
+  const { c, w, h } = fit(canvas);
+  c.clearRect(0, 0, w, h);
+  const x0 = 5;
+  const long = w - 10;
+  const tall = Math.min(24, h * 0.4);
+  const y0 = h * 0.42;
+  const { shape } = me.spec;
+  const outline = () => {
+    c.beginPath();
+    c.moveTo(x0, y0 + tall / 2);
+    c.bezierCurveTo(x0, y0, x0 + long * 0.08, y0, x0 + long * 0.16, y0);
+    c.lineTo(x0 + long * (shape.sail - 0.07), y0);
+    c.lineTo(x0 + long * (shape.sail - 0.055), y0 - tall * 0.42);
+    c.lineTo(x0 + long * (shape.sail + 0.075), y0 - tall * 0.42);
+    c.lineTo(x0 + long * (shape.sail + 0.09), y0);
+    c.lineTo(x0 + long * 0.72, y0);
+    c.lineTo(x0 + long * 0.95, y0 + tall * 0.42);
+    c.lineTo(x0 + long, y0 + tall * 0.42);
+    c.lineTo(x0 + long, y0 + tall * 0.58);
+    c.lineTo(x0 + long * 0.95, y0 + tall * 0.58);
+    c.lineTo(x0 + long * 0.72, y0 + tall);
+    c.lineTo(x0 + long * 0.14, y0 + tall);
+    c.bezierCurveTo(x0 + long * 0.07, y0 + tall, x0, y0 + tall, x0, y0 + tall / 2);
+    c.closePath();
+  };
+  c.save();
+  outline();
+  c.fillStyle = 'rgba(150, 195, 195, .20)';
+  c.fill();
+  c.clip();
+  let x = x0;
+  me.zones.forEach((zone, i) => {
+    const wide = long * ZONES[i].share;
+    const wet = zone.flood / zone.size;
+    if (zone.down > 0) { c.fillStyle = 'rgba(255, 170, 60, .4)'; c.fillRect(x, y0 - tall, wide, tall * 2); }
+    if (zone.breach > 0.003) { c.fillStyle = 'rgba(255, 90, 70, .55)'; c.fillRect(x, y0 - tall, wide, tall * 2); }
+    c.fillStyle = '#3ea4e8';
+    c.fillRect(x, y0 + tall * (1 - wet), wide, tall * wet);
+    x += wide;
+    if (i < 4) { c.fillStyle = 'rgba(5, 25, 30, .8)'; c.fillRect(x - 0.75, y0, 1.5, tall); }
+  });
+  c.restore();
+  outline();
+  c.strokeStyle = 'rgba(214, 240, 236, .85)';
+  c.lineWidth = 1.2;
+  c.stroke();
+  // 浸水の合計（右端まで来たら沈む）。中の印は、ふだんの釣り合いで支えられる限界
+  const y = h - 8;
+  const share = clamp(me.water / waterLimit(me), 0, 1);
+  c.fillStyle = 'rgba(255, 255, 255, .16)';
+  c.fillRect(x0, y, long, 5);
+  c.fillStyle = share > 0.7 ? COLORS.foe : share > RULES.autoTrim ? COLORS.warn : '#3ea4e8';
+  c.fillRect(x0, y, long * share, 5);
+  c.fillStyle = '#fff';
+  c.fillRect(x0 + long * RULES.autoTrim, y - 2, 1.5, 9);
+}
+
+// ─────────────────────────────── 3Dの景色に重ねる目印
+
+let marks = [];
+export const markAt = (x, y) => marks.filter((one) => Math.hypot(one.x - x, one.y - y) < 40).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+
+export function drawMarks(canvas, battle, me, target, blink, aimSpeed) {
+  const { c, w, h } = fit(canvas);
+  c.clearRect(0, 0, w, h);
+  marks = [];
+  c.textAlign = 'center';
+  c.lineJoin = 'round';
+  const text = (value, x, y, color, size = 12) => { c.font = `600 ${size}px ${FONT}`; c.lineWidth = 3; c.strokeStyle = 'rgba(2, 18, 24, .75)'; c.strokeText(value, x, y); c.fillStyle = color; c.fillText(value, x, y); };
+  for (const sub of battle.subs) {
+    if (sub.team !== me.team || sub === me || sub.dead) continue;
+    const p = project(sub.x, sub.z, sub.depth - sub.spec.beam);
+    if (!p) continue;
+    const far = flat(me, sub);
+    c.globalAlpha = far > 2500 ? 0.45 : 0.9;
+    c.fillStyle = COLORS.ally;
+    c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - 5, p.y - 8); c.lineTo(p.x + 5, p.y - 8); c.fill();
+    if (far < 2500) text(`${sub.name} ${sub.spec.name}`, p.x, p.y - 13, '#cfeaff', 11);
+  }
+  c.globalAlpha = 1;
+  for (const track of me.tracks.values()) {
+    const p = project(track.x, track.z, track.depth);
+    if (!p) continue;
+    marks.push({ x: p.x, y: p.y, track });
+    const chosen = track === target;
+    c.globalAlpha = track.held || track.shared ? 1 : 0.5;
+    const r = chosen ? 21 : 13;
+    c.strokeStyle = 'rgba(255, 120, 100, .35)';
+    c.lineWidth = chosen ? 3 : 2;
+    c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke();
+    // 輪の満ち具合が、照準のまとまり
+    c.strokeStyle = COLORS.foe;
+    c.beginPath(); c.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + track.q * Math.PI * 2); c.stroke();
+    if (track.q < 0.35) {   // 方位だけがわかっている
+      const g = c.createLinearGradient(0, p.y - 90, 0, p.y + 90);
+      g.addColorStop(0, 'rgba(255, 107, 87, 0)'); g.addColorStop(0.5, 'rgba(255, 107, 87, .55)'); g.addColorStop(1, 'rgba(255, 107, 87, 0)');
+      c.fillStyle = g; c.fillRect(p.x - 1.5, p.y - 90, 3, 180);
+    }
+    if (chosen || track.q > 0.35) text(nameOf(track), p.x, p.y - r - 8, '#ffd9d2', chosen ? 13 : 11);
+    text(chosen ? `${range(flat(me, track))}・深${Math.round(track.depth / 10) * 10}` : range(flat(me, track)), p.x, p.y + r + 14, '#ffd9d2', 11);
+    c.globalAlpha = 1;
+    if (chosen && track.q > 0.4) {   // 魚雷が着くころの予想位置
+      const lead = intercept(me, track, aimSpeed);
+      const q = project(lead.x, lead.z, lead.depth);
+      if (q) { c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(q.x - 8, q.y); c.lineTo(q.x + 8, q.y); c.moveTo(q.x, q.y - 8); c.lineTo(q.x, q.y + 8); c.stroke(); c.setLineDash([3, 4]); c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke(); c.setLineDash([]); }
+    }
+  }
+  for (const torpedo of battle.torpedoes) {
+    const mine = torpedo.team === me.team;
+    if (mine ? torpedo.owner !== me : !me.threats.has(torpedo.id)) continue;
+    const p = project(torpedo.x, torpedo.z, torpedo.depth);
+    if (!p) continue;
+    c.fillStyle = mine ? '#9ff3ff' : blink ? '#fff0b8' : COLORS.warn;
+    c.save(); c.translate(p.x, p.y); c.rotate(Math.PI / 4); const s = mine ? 5 : 8; c.fillRect(-s / 2, -s / 2, s, s); c.restore();
+    if (!mine) text(`魚雷 ${range(flat(me, torpedo))}`, p.x, p.y - 12, '#ffdf9e', 12);
+    else if (torpedo.mode === 'home') text(torpedo.onDecoy ? '囮？' : '捕捉', p.x, p.y - 9, '#9ff3ff', 11);
+  }
+  const p = project(battle.zone.x, battle.zone.z, 120);
+  if (p && flat(me, battle.zone) > battle.zone.r) text(`管制海域 ${range(flat(me, battle.zone))}`, p.x, p.y, 'rgba(214, 239, 236, .9)', 11);
+}

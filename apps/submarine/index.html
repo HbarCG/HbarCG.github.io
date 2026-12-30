@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>無音潜航（試作版） | HbarCG</title>
+  <meta name="description" content="潜水艦7隻対7隻の3D海戦ゲーム。HPゲージはなく、ソナーで聞き、魚雷を誘導し、浸水と浮力で生死が決まる。スマホとPCのブラウザで遊べる試作版。">
+  <link rel="canonical" href="https://hbarcg.github.io/apps/submarine/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HbarCG">
+  <meta property="og:title" content="無音潜航（試作版）">
+  <meta property="og:description" content="潜水艦7隻対7隻の3D海戦ゲーム。ソナーで聞き、魚雷を誘導し、浸水と浮力で生死が決まる。">
+  <meta property="og:url" content="https://hbarcg.github.io/apps/submarine/">
+  <meta property="og:image" content="https://hbarcg.github.io/brand/og-image.png">
+  <meta property="og:locale" content="ja_JP">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#06202a">
+  <link rel="stylesheet" href="/apps/submarine/style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c3945604e04946f68c8212fdc5cfbfeb"}'></script>
+  <script type="module" src="/apps/submarine/main.js"></script>
+</head>
+<body>
+  <canvas id="stage" aria-label="海の中の景色"></canvas>
+  <canvas id="marks" aria-hidden="true"></canvas>
+
+  <!-- 戦いの表示 -->
+  <div id="hud" hidden>
+    <div id="top">
+      <button type="button" id="btn-menu" aria-label="中断">Ⅱ</button>
+      <div id="score">
+        <span class="boats" id="boats-0"></span>
+        <span id="clock"></span>
+        <span class="boats" id="boats-1"></span>
+        <div id="hold"><i></i><i></i></div>
+      </div>
+      <button type="button" id="btn-rate" aria-label="時間の速さ">×4</button>
+    </div>
+    <canvas id="compass" aria-hidden="true"></canvas>
+    <ol id="log" aria-live="polite"></ol>
+    <button type="button" id="btn-chart" aria-label="海図とソナーを開く"><canvas id="mini"></canvas><span>海図・ソナー</span></button>
+    <button type="button" id="btn-cam" hidden>魚雷を見る</button>
+    <p id="alert" role="alert" hidden></p>
+    <div id="hint" hidden><p></p><button type="button">説明を消す</button></div>
+
+    <div id="panel">
+      <div class="levers">
+        <div class="lever" id="throttle" role="slider" tabindex="0" aria-label="速力"></div>
+        <div class="lever" id="diver" role="slider" tabindex="0" aria-label="深度"><i class="layer"></i><i class="floor"></i><i class="test"></i><i class="now"></i><i class="want"></i><b></b></div>
+      </div>
+      <div class="middle">
+        <dl id="read">
+          <div><dt>速力</dt><dd id="r-speed"></dd></div>
+          <div><dt>針路</dt><dd id="r-course"></dd></div>
+          <div><dt>深度</dt><dd id="r-depth"></dd></div>
+          <div><dt>騒音</dt><dd id="r-noise"></dd></div>
+          <div id="r-power-row"><dt>電池</dt><dd id="r-power"></dd></div>
+        </dl>
+        <canvas id="damage" aria-label="艦の損傷"></canvas>
+        <p id="state"></p>
+        <div id="helm" role="slider" tabindex="0" aria-label="舵"><i></i><span>舵</span></div>
+      </div>
+      <div class="arms">
+        <div class="tools">
+          <button type="button" id="btn-ping">探信</button>
+          <button type="button" id="btn-decoy">囮</button>
+          <button type="button" id="btn-silent" aria-pressed="false">無音</button>
+          <button type="button" id="btn-blow">浮上</button>
+        </div>
+        <button type="button" id="btn-target">標的</button>
+        <button type="button" id="btn-weapon">高速魚雷</button>
+        <button type="button" id="btn-fire">発射</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 海図とソナー -->
+  <div id="chart" role="dialog" aria-modal="true" aria-label="海図とソナー" hidden>
+    <div class="chart-head"><p id="chart-info"></p><button type="button" id="btn-zoom">自艦のまわり</button><button type="button" id="btn-close">閉じる</button></div>
+    <canvas id="map"></canvas>
+    <p class="note" id="chart-note">海図を押すとその場所へ向かう。赤い目標を押すと標的にする。</p>
+    <canvas id="fall"></canvas>
+    <p class="note">ソナー：横が方位、下へ行くほど昔の音。明るい筋が、何かが音を出している方位。</p>
+  </div>
+
+  <!-- 母港 -->
+  <main id="dock">
+    <header>
+      <p class="back"><a href="/apps/">← Apps</a></p>
+      <h1>無音潜航<small>潜水艦 7対7</small></h1>
+      <p id="merit"></p>
+    </header>
+    <div id="dock-body"><p class="loading">潜航の準備をしています…</p></div>
+    <noscript><p>このゲームを遊ぶには JavaScript が必要です。</p></noscript>
+  </main>
+
+  <div id="dialog" role="dialog" aria-modal="true" hidden></div>
+</body>
+</html>
