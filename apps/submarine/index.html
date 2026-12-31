@@ -44,7 +44,6 @@
       <button type="button" id="btn-rate" aria-label="時間の速さ">×4</button>
     </div>
     <canvas id="compass" aria-hidden="true"></canvas>
-    <button type="button" class="ask" id="btn-ask" aria-label="説明を見る">？</button>
     <!-- こちらに気づいている敵。いるときだけ出る -->
     <div id="seen" hidden></div>
     <ol id="log" aria-live="polite"></ol>
@@ -89,7 +88,7 @@
 
   <!-- 海図とソナー -->
   <div id="chart" role="dialog" aria-modal="true" aria-label="海図とソナー" hidden>
-    <div class="chart-head"><p id="chart-info"></p><button type="button" class="ask" aria-label="説明を見る">？</button><button type="button" id="btn-zoom">自艦のまわり</button><button type="button" id="btn-close">閉じる</button></div>
+    <div class="chart-head"><p id="chart-info"></p><button type="button" id="btn-zoom">自艦のまわり</button><button type="button" id="btn-close">閉じる</button></div>
     <canvas id="map"></canvas>
     <p class="note" id="chart-note" hidden></p>
     <canvas id="fall"></canvas>
@@ -98,7 +97,7 @@
   <!-- 母港 -->
   <main id="dock">
     <header>
-      <p class="back"><a href="/apps/">← Apps</a><button type="button" class="ask" aria-label="説明を見る">？ 説明</button></p>
+      <p class="back"><a href="/apps/">← Apps</a></p>
       <h1>無音潜航</h1>
       <p id="wallet"></p>
     </header>
@@ -110,7 +109,6 @@
   <!-- 訓練航海で、触る場所を示す指 -->
   <div id="hand" aria-hidden="true" hidden><span></span></div>
   <!-- 触れると出る説明（help.js） -->
-  <button type="button" id="ask-bar" hidden><span>知りたいところに触れる</span><b>おわる</b></button>
   <div id="help" role="status" hidden></div>
   <p id="veil" hidden></p>
   <div id="dialog" role="dialog" aria-modal="true" hidden></div>

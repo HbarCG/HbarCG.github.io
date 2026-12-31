@@ -88,6 +88,27 @@ export const maxSpeed = (sub) => {
 // これ以上水が入ると、すべてのタンクを空にしても浮いていられない量
 export const waterLimit = (sub) => sub.spec.disp * sub.spec.reserve;
 
+// このまま放っておくとどうなるかの見通し。画面に「あと何発で沈むか」を出すのに使う（戦いの計算には影響しない）
+//   wet  いま沈むまでの、どこまで来たか（0〜1）
+//   soon true なら、もう撃たなくても沈む
+//   hits 沈めるのに、あと何発いりそうか（まんなかの威力の魚雷で数える）
+export function fate(sub) {
+  if (sub.ship) {
+    const end = sub.flood + sub.leak;
+    return { wet: Math.min(1, sub.flood), soon: end >= 1, hits: Math.max(1, Math.ceil((1 - end) * sub.spec.tough)) };
+  }
+  const limit = waterLimit(sub);
+  let water = sub.water;
+  // 破れ目のある区画が、2分半でどこまで水びたしになるかを先に数える
+  for (const zone of sub.zones) {
+    if (zone.breach <= 0.003) continue;
+    const lasting = zone.breach < 0.06 ? 60 : 150;
+    water += Math.min(zone.size - zone.flood, 0.6 * zone.breach * Math.sqrt(2 * 9.8 * Math.max(12, sub.depth * 0.6)) * lasting);
+  }
+  const usual = sub.spec.disp * PERMEABILITY * 0.19;   // 1発で水びたしになる、ふつうの区画の大きさ
+  return { wet: Math.min(1, sub.water / limit), soon: water >= limit, hits: Math.max(1, Math.ceil((limit - water) / usual)) };
+}
+
 const forward = (o) => ({ x: Math.sin(o.heading) * Math.cos(o.pitch), z: -Math.cos(o.heading) * Math.cos(o.pitch), d: Math.sin(o.pitch) });
 export { forward };
 

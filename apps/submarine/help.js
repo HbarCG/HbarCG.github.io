@@ -3,7 +3,6 @@
 //   触れても何も起きない印や計器 … 触れると説明が出る
 //   戦いで使うボタン ……………… はじめて触れたときだけ、使う前に説明が出る。2度目からは、そのまま使える
 //   どのボタンでも ………………… 押しつづけると説明が出る
-//   「？」のボタン ………………… 押してから触れると、使わずに説明だけが出る
 //
 // 説明が出ているあいだ、戦いの時間は止まる（main.js が helping() を見て止める）。
 // 文章の足しかた：HTMLの部品に data-help="名札" を付け、下の表に同じ名札で [名前, 文章] を書く。
@@ -93,11 +92,11 @@ const HELP = {
   '#btn-decoy': ['囮', '泡と音のかたまりを放し、追ってくる魚雷をだます。「魚雷」と出たら、押してから横へ逃げる。右上の数字は残り。'],
   '#btn-silent': ['無音', '艦の中の音を止めて、さらに静かになる。そのあいだは5ノットまでしか出せず、魚雷の装填も止まる。'],
   '#btn-blow': ['浮上', 'タンクに空気を送り、一気に浮き上がる。沈みそうなときの切り札。右上の数字は、使える回数。'],
-  '#btn-target': ['標的', 'ねらっている敵。下の帯は位置の確かさで、半分をこえたら撃ちどき。押すと、次の敵に変わる。画面の赤い輪に触れて選んでもよい。'],
+  '#btn-target': ['標的', 'ねらっている敵。下の帯は位置の確かさで、半分をこえたら撃ちどき。「あと約2発」は、沈めるのに要る魚雷の目安。押すと、次の敵に変わる。画面の赤い輪に触れて選んでもよい。'],
   '#btn-fire': ['発射', '選んだ魚雷を、標的へ撃つ。赤く光っているときが撃ちどき。白い丸は、すぐ撃てる発射管の数。撃つと音で居場所を知られやすいので、すぐ動く。'],
   // 海図
   '#map': ['海図', '白が自艦、赤が敵、青が味方。青いところが深く、明るいところが浅い。触れた場所へ、艦が向かう。'],
-  '#fall': ['ソナーの記録', '横が方角、縦が時間（上ほど新しい）。明るい筋は、その方角から音が聞こえているしるし。'],
+  '#fall': ['音の記録', '音がどちらから聞こえるか。まんなかが艦の前、左が左、両はしが後ろ。いちばん上が今で、下ほど前の音。赤い筋が敵、黄色が魚雷、青が味方、「？」はまだ正体のわからない音。'],
   '#btn-zoom': ['海図の広さ', '海域の全体と、自艦のまわりを切りかえる。'],
   '#btn-close': ['閉じる', '戦いの画面に戻る。'],
   sea: ['海の中', 'なぞると見回せる。2本の指で、近づいたり離れたりする。赤い輪は敵の印で、線の先が敵のいそうな場所。輪が満ちるほど確か。触れると標的になる。目の印が付いた敵は、こちらに気づいている。'],
@@ -273,11 +272,10 @@ function touched(event) {
 let state = { told: () => [], keep: () => {}, drilling: () => false };   // main.js が、記録と訓練中かどうかを教える
 let open = null;      // いま出している説明
 let last = null;      // 触れはじめに閉じた説明（同じ所に触れたら、閉じるだけにする）
-let asking = false;   // 「？」を押したあとか
 let swallow = false;  // 説明を出したので、このひと触れではボタンを動かさない
 let hold = null;
 
-export const helping = () => asking || Boolean(open && open.stop);
+export const helping = () => Boolean(open && open.stop);
 export function closeHelp() {
   if (!open) return;
   open.element.classList.remove('asked');
@@ -310,12 +308,6 @@ export function helpOnce(key, element, options) {
   showHelp({ element, name: found[0], text: found[1], key }, options);
   return true;
 }
-export function setAsking(on) {
-  asking = on;
-  closeHelp();
-  document.body.classList.toggle('asking', on);
-  $('ask-bar').hidden = !on;
-}
 
 // 使う前に、一度だけ説明するボタン
 const FIRST = '#btn-auto, #btn-ping, #btn-decoy, #btn-silent, #btn-blow, #btn-target, #btn-weapon, #btn-fire, #btn-scope, #btn-rate, #stances button, [data-tree], [data-up], [data-scrap], [data-do="reset"]';
@@ -328,16 +320,7 @@ export function startHelp(options) {
     last = open;
     swallow = false;
     clearTimeout(hold);
-    if (event.target.closest('#ask-bar, .ask')) return;
     closeHelp();
-    if (asking) {   // レバーや海も、動かさずに説明だけを出す
-      event.preventDefault();
-      event.stopPropagation();
-      swallow = true;
-      const found = findHelp(touched(event));
-      if (found) showHelp(found);
-      return;
-    }
     const spot = touched(event);
     if (spot.closest('#help') || isLever(spot)) return;
     const from = { x: event.clientX, y: event.clientY };
@@ -351,8 +334,6 @@ export function startHelp(options) {
 
   // 指を離したとき：ボタンなら動かし、ただの印なら説明を出す
   document.addEventListener('click', (event) => {
-    if (event.target.closest('.ask')) { event.stopPropagation(); setAsking(!asking); return; }
-    if (event.target.closest('#ask-bar')) { event.stopPropagation(); setAsking(false); return; }
     if (swallow) { swallow = false; event.preventDefault(); event.stopPropagation(); return; }
     const spot = touched(event);
     if (spot.closest('#help, #stage, #map')) return;

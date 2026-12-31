@@ -1,12 +1,14 @@
-// 無音潜航：平面に描く表示（海図・小さな海図・方位の帯・ソナーの滝・艦の損傷図・画面上の目印）。
+// 無音潜航：平面に描く表示（海図・小さな海図・方位の帯・ソナーの記録・艦の損傷図・画面上の目印）。
 import { ZONES, RULES, TORPEDOES } from './data.js';
-import { wrap, bearingTo, flat, hearing, trackError, intercept, clamp, waterLimit, watchers } from './engine.js';
+import { wrap, bearingTo, flat, hearing, trackError, intercept, clamp, waterLimit, watchers, fate } from './engine.js';
 import { project } from './view.js';
 import { surfaceProject, shipHigh } from './surface.js';
 
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
 export const COLORS = { me: '#f4fbfa', ally: '#62c4ff', foe: '#ff6b57', warn: '#ffb648', calm: '#8fd6cf', dim: 'rgba(190, 225, 225, .55)' };
 export const GOAL = '#ffd873';
+// 敵があとどれくらいで沈むか（目安）
+export const fateText = (sub) => { const { soon, hits } = fate(sub); return soon ? 'まもなく沈む' : `あと約${hits}発`; };
 export const degrees = (angle) => String((Math.round((angle * 180) / Math.PI) + 360) % 360).padStart(3, '0');
 export const range = (m) => (m < 1000 ? `${Math.round(m / 50) * 50}m` : `${(m / 1000).toFixed(1)}km`);
 // 目の印。こちらに気づいている敵に付ける。赤は正確につかまれている、黄色は気づかれかけている
@@ -296,49 +298,86 @@ export function drawChart(canvas, battle, me, options) {
   return { sea: (x, y) => ({ x: (x - w / 2) / scale + cx, z: (y - h / 2) / scale + cz }), screen: (p) => ({ x: X(p.x), y: Y(p.z) }) };
 }
 
-// ─────────────────────────────── ソナーの滝（横が方位、下へ行くほど昔の音）
+// ─────────────────────────────── ソナーの記録
+// 横が音のする方向（まんなかが艦の前、両はしが後ろ）、縦が時間（上がいま）。
+// 音の筋は、正体で色を分ける：赤＝敵、青＝味方、黄＝魚雷、白っぽい緑＝まだわからない音
 
-const fall = document.createElement('canvas');
+const fall = document.createElement('canvas');   // 横の1点が1°（北が左はし）。縦の1行が0.2秒
 fall.width = 360;
 fall.height = 150;
-export function clearFall() { const c = fall.getContext('2d'); c.fillStyle = '#02100d'; c.fillRect(0, 0, 360, 150); }
+export function clearFall() { const c = fall.getContext('2d'); c.fillStyle = '#02100d'; c.fillRect(0, 0, 360, 150); heard = []; }
+const TONES = { foe: [255, 84, 66], ally: [38, 98, 160], torpedo: [255, 206, 70], unknown: [170, 255, 205] };
+let heard = [];   // いま聞こえているもの { kind, bearing, name }
+let loud = 0;     // 自艦の音が、どれだけじゃましているか
 export function feedFall(battle, me) {
   const c = fall.getContext('2d');
   c.drawImage(fall, 0, 1);
-  const row = new Float32Array(360);
-  const base = clamp((me.selfNoise - 58) / 40, 0, 0.5) + (battle.din > 0 ? 0.35 : 0);
-  for (let i = 0; i < 360; i += 1) row[i] = base * (0.5 + Math.random() * 0.5) + Math.random() * 0.24;
-  const add = (thing, noise, extra = 0) => {
-    const margin = hearing(battle, me, thing, noise) + extra;
+  const row = new Float32Array(360 * 3);
+  loud = clamp((me.selfNoise - 58) / 40, 0, 0.5);
+  const base = loud + (battle.din > 0 ? 0.35 : 0);
+  for (let i = 0; i < 360; i += 1) { const hiss = base * (0.5 + Math.random() * 0.5) + Math.random() * 0.24; row.set([hiss * 20, 22 + hiss * 150, 18 + hiss * 105], i * 3); }
+  heard = [];
+  const add = (thing, noise, kind, name) => {
+    const margin = hearing(battle, me, thing, noise);
     if (margin < -5) return;
-    const at = ((bearingTo(me, thing) * 180) / Math.PI + 360) % 360;
+    const bearing = bearingTo(me, thing);
+    if (margin > -2) heard.push({ kind, bearing, name });
+    const at = Math.round((bearing * 180) / Math.PI + 360);
     const wide = 1.1 + clamp(margin / 12, 0, 3);
-    for (let k = -9; k <= 9; k += 1) { const i = (Math.round(at) + k + 360) % 360; row[i] += clamp((margin + 7) / 16, 0, 1.1) * Math.exp(-((k / wide) ** 2)); }
+    for (let k = -9; k <= 9; k += 1) {
+      const v = clamp((margin + 7) / 16, 0, 1.1) * Math.exp(-((k / wide) ** 2));
+      for (let j = 0; j < 3; j += 1) row[((at + k + 360) % 360) * 3 + j] += TONES[kind][j] * v;
+    }
   };
   if (!me.dead) {
-    for (const sub of battle.subs) if (sub !== me && !sub.dead) add(sub, sub.noise);
-    for (const torpedo of battle.torpedoes) if (torpedo.owner !== me || torpedo.run > 300) add(torpedo, torpedo.noise);
+    for (const sub of battle.subs) {
+      if (sub === me || sub.dead) continue;
+      const track = me.tracks.get(sub.id);
+      if (sub.team === me.team) add(sub, sub.noise, 'ally', '味方');
+      else add(sub, sub.noise, track ? 'foe' : 'unknown', track ? (track.q > 0.6 ? sub.spec.name : '敵') : '？');
+    }
+    for (const torpedo of battle.torpedoes) if (torpedo.owner !== me || torpedo.run > 300) add(torpedo, torpedo.noise, torpedo.team === me.team ? 'ally' : 'torpedo', torpedo.team === me.team ? '' : '魚雷');
   }
   const image = c.createImageData(360, 1);
-  for (let i = 0; i < 360; i += 1) {
-    const v = clamp(row[i], 0, 1.3);
-    image.data.set([Math.max(0, v - 0.6) * 300, 22 + v * 215, 16 + v * 120, 255], i * 4);
-  }
+  for (let i = 0; i < 360; i += 1) image.data.set([row[i * 3], row[i * 3 + 1], row[i * 3 + 2], 255].map((v) => Math.min(255, v)), i * 4);
   c.putImageData(image, 0, 0);
 }
-export function drawFall(canvas, me, target) {
+export function drawFall(canvas, me, target, towed) {
   const { c, w, h } = fit(canvas);
-  c.imageSmoothingEnabled = false;
-  c.drawImage(fall, 0, 16, w, h - 16);
+  const top = 20;
+  const X = (angle) => (0.5 + wrap(angle - me.heading) / (Math.PI * 2)) * w;
   c.fillStyle = '#04150f';
-  c.fillRect(0, 0, w, 16);
-  c.font = `600 10px ${FONT}`;
-  c.textAlign = 'center';
-  c.fillStyle = '#7fd8b4';
-  for (let a = 30; a < 360; a += 30) c.fillText(String(a).padStart(3, '0'), (a / 360) * w, 12);
-  const mark = (angle, color) => { const x = ((((angle * 180) / Math.PI) + 360) % 360) / 360 * w; c.fillStyle = color; c.beginPath(); c.moveTo(x - 5, 16); c.lineTo(x + 5, 16); c.lineTo(x, 24); c.fill(); };
-  mark(me.heading, '#fff');
-  if (target) mark(target.bearing, COLORS.foe);
+  c.fillRect(0, 0, w, h);
+  // 記録は北が左はしなので、艦の前がまんなかに来るように、2つに切ってつなぐ
+  c.imageSmoothingEnabled = true;
+  const cut = (((me.heading * 180) / Math.PI) + 180 + 720) % 360;
+  c.drawImage(fall, cut, 0, 360 - cut, fall.height, 0, top, ((360 - cut) / 360) * w, h - top);
+  if (cut > 0) c.drawImage(fall, 0, 0, cut, fall.height, ((360 - cut) / 360) * w, top, (cut / 360) * w, h - top);
+  const text = (value, x, y, color, size, align = 'center') => { c.font = `700 ${size}px ${FONT}`; c.textAlign = align; c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = 'rgba(0, 14, 10, .85)'; c.strokeText(value, x, y); c.fillStyle = color; c.fillText(value, x, y); };
+  c.textBaseline = 'middle';
+  // 真後ろは聞こえない
+  if (!towed) { c.fillStyle = 'rgba(0, 0, 0, .5)'; for (const x of [0, w * (1 - 30 / 360)]) c.fillRect(x, top, (w * 30) / 360, h - top); }
+  c.strokeStyle = 'rgba(200, 255, 235, .28)'; c.lineWidth = 1; c.setLineDash([3, 5]);
+  c.beginPath(); for (const at of [0.25, 0.5, 0.75]) { c.moveTo(w * at, top); c.lineTo(w * at, h); } c.stroke(); c.setLineDash([]);
+  text('← 後ろ', 5, 10, '#9fd9c8', 12, 'left'); text('左', w * 0.25, 10, '#d7fff2', 13); text('▲ 前', w * 0.5, 10, '#fff', 13); text('右', w * 0.75, 10, '#d7fff2', 13); text('後ろ →', w - 5, 10, '#9fd9c8', 12, 'right');
+  text('いま', 5, top + 10, '#9fd9c8', 11, 'left'); text('30秒前', 5, h - 9, '#9fd9c8', 11, 'left');
+  // 筋の正体。重なるときは、大事なものを先に書く
+  const order = ['torpedo', 'foe', 'unknown', 'ally'];
+  const used = [];
+  for (const one of [...heard].sort((p, q) => order.indexOf(p.kind) - order.indexOf(q.kind))) {
+    const x = X(one.bearing);
+    const color = one.kind === 'ally' ? COLORS.ally : `rgb(${TONES[one.kind].join()})`;
+    c.fillStyle = color; c.beginPath(); c.moveTo(x - 5, top); c.lineTo(x + 5, top); c.lineTo(x, top + 8); c.fill();
+    c.font = `700 12px ${FONT}`;
+    const half = c.measureText(one.name).width / 2 + 5;
+    const at = clamp(x, half, w - half);
+    const line = [0, 1, 2].find((n) => used.every((old) => old.line !== n || Math.abs(old.at - at) > old.half + half));
+    if (line === undefined || !one.name || (one.kind === 'ally' && line > 0)) continue;
+    used.push({ at, half, line });
+    text(one.name, at, top + 17 + line * 15, color, 12);
+  }
+  if (target) { const x = X(target.bearing); c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.strokeRect(x - 7, top - 1, 14, 11); }
+  if (loud > 0.4) text('自分の音で、聞こえにくい', w / 2, h - 12, COLORS.warn, 12);
 }
 
 // ─────────────────────────────── 上の方位の帯
@@ -532,7 +571,7 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
       if (y + r > top - 14 && y - r < Math.max(...own.map((q) => q.y)) + 30) y = top - 20 - r;
     }
     // 上の計器に隠れるときは、船の下にぶら下げる
-    const up = y - r - 32 > (w > h ? 54 : 106) ? 1 : -1;
+    const up = y - r - (chosen ? 54 : 40) > (w > h ? 54 : 106) ? 1 : -1;
     if (up < 0) y = Math.max(p.y + 26, w > h ? 62 : 112) + r;
     marks.push({ x: p.x, y, track });
     c.globalAlpha = track.held || track.shared ? 1 : 0.5;
@@ -555,6 +594,15 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
     const named = chosen || (track.q > 0.35 && !above);
     text(`${range(flat(me, track))}${chosen && !track.target.ship ? `・深${Math.round(track.depth / 10) * 10}` : ''}`, p.x, up > 0 ? y - r - 6 : y + r + 15, '#ffd9d2', 11);
     if (named) text(nameOf(track), p.x, up > 0 ? y - r - 20 : y + r + 30, '#ffd9d2', chosen ? 13 : 11);
+    // 沈むまでの残り。帯がなくなると沈む。ねらっている敵には、あと何発かも書く
+    const { wet, soon } = fate(track.target);
+    if (track.q > 0.35 && (chosen || wet > 0.04 || soon)) {
+      const by = up > 0 ? y - r - 38 : y + r + 37;
+      c.globalAlpha = 1;
+      c.fillStyle = 'rgba(2, 18, 24, .8)'; c.fillRect(p.x - 25, by - 1, 50, 7);
+      c.fillStyle = soon || wet > 0.7 ? COLORS.foe : wet > 0.35 ? COLORS.warn : '#7fe3a1'; c.fillRect(p.x - 24, by, 48 * (1 - wet), 5);
+      if (chosen || soon) text(fateText(track.target), p.x, up > 0 ? by - 6 : by + 19, soon ? '#ffd873' : '#fff', 12);
+    }
     c.globalAlpha = 1;
     if (chosen && track.q > 0.4 && !above) {   // 魚雷が着くころの予想位置
       const lead = intercept(me, track, aimSpeed);
