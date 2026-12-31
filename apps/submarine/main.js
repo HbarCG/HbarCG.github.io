@@ -163,7 +163,8 @@ function sortie(options = {}) {
     const state = makeDrill(seen);
     drill = { state, count: state.count, looked: (n) => { seen.looked += n; } };
   } else if (mission) tellGoal();
-  else { say(battle.ocean.map.name, '', 'compass'); H.helpOnce('#score', $('score')); }
+  else { say(battle.ocean.map.name, '', 'compass'); }
+  H.hintOnce(() => say('長押しで説明', '', 'info'));
   stayAwake(true);
   A.cue('bell');
 }
@@ -705,7 +706,7 @@ function tellGoal() {
   ui.weapon = battle.goal.kind === 'strike' ? 'missile' : 'fast';
   ui.target = null;
   missionPanel();
-  H.helpOnce(goalKey(), $('mission'));   // はじめての種類の目的は、何をすればよいかを言葉でも見せる
+  if (['photo', 'hold', 'strike'].includes(battle.goal.kind)) H.helpOnce(goalKey(), $('mission'));   // やり方が特別な目的だけ、はじめての1回は言葉でも見せる
 }
 // こちらに気づいている敵の一覧。目の色は、赤が正確につかまれている、黄色が気づかれかけている
 const seenName = (sub) => { const track = me.tracks.get(sub.id); return track ? C.nameOf(track) : '不明の敵'; };
@@ -746,7 +747,6 @@ function missionPanel() {
   $('heat').className = battle.caught ? 'caught' : heat > 5 ? 'warm' : '';
   put('heat', icon('wise'));
   $('btn-leave').hidden = !battle.secured || Boolean(battle.result);
-  if (battle.secured && !battle.result && !ui.cut && !ui.advised) { ui.advised = true; H.helpOnce(goalKey(), $('mission')); }   // 沈む場面が終わってから説明する
   $('heat').style.visibility = battle.secured ? 'hidden' : '';
   put('btn-leave', `${icon('home')}<small>帰投</small>`);
   const wants = goal.kind === 'photo' && far < goal.r && !ui.scope;

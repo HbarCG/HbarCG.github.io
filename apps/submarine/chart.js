@@ -569,6 +569,8 @@ export function drawDamage(canvas, me) {
 // ─────────────────────────────── 3Dの景色に重ねる目印
 
 let marks = [];
+const rests = new Map();   // 敵の印を、前のコマではどこに描いたか。印が上下に跳ねないように使う
+export const marksNow = () => marks;
 export const markAt = (x, y) => marks.filter((one) => Math.hypot(one.x - x, one.y - y) < 40).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
 
 // above は、潜望鏡で海の上を見ているとき。目標の印を、見えている船の上に置く
@@ -576,13 +578,16 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
   const { c, w, h } = fit(canvas);
   c.clearRect(0, 0, w, h);
   marks = [];
+  const now = performance.now();
+  const watch = watchOf(battle, me);
+  for (const [id, rest] of rests) if (now - rest.seen > 500) rests.delete(id);
   c.textAlign = 'center';
   c.lineJoin = 'round';
   // 文字は画面のはしで切れないように寄せる。縦の画面では、小さな海図と知らせに重なるものは書かない
   const text = (value, x, y, color, size = 12) => {
     c.font = `600 ${size}px ${FONT}`;
     const half = c.measureText(value).width / 2 + 4;
-    if (x < 0 || x > w || (!above && h > w && y > 104 && y < 218 && (x + half > w - 112 || (x - half < 84 && y < 160)))) return;
+    if (x < 0 || x > w || (!above && h > w && y > 104 && y < 218 && (x + half > w - 112 || (x - half < 84 && y < 160))) || (!above && h > w && watch.size && x - half < 132 && y > 150 && y < 246)) return;
     x = clamp(x, half, w - half);
     c.lineWidth = 3; c.strokeStyle = 'rgba(2, 18, 24, .75)'; c.strokeText(value, x, y); c.fillStyle = color; c.fillText(value, x, y);
   };
@@ -599,7 +604,6 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
   }
   c.globalAlpha = 1;
   // 敵の印は、船体に重ねず、少し上に浮かべて線でつなぐ。船も自艦も隠さないため
-  const watch = watchOf(battle, me);
   const own = above || me.dead ? [] : [-0.5, 0, 0.5].map((at) => project(me.x + Math.sin(me.heading) * me.spec.length * at, me.z - Math.cos(me.heading) * me.spec.length * at, me.depth - me.spec.beam * 0.8)).filter(Boolean);
   for (const track of me.tracks.values()) {
     if (above && !track.target.ship && !track.target.surfaced) continue;
@@ -614,16 +618,25 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
       if (y + r > top - 14 && y - r < Math.max(...own.map((q) => q.y)) + 30) y = top - 20 - r;
     }
     // 上の計器に隠れるときは、船の下にぶら下げる
-    const up = y - r - (chosen ? 54 : 40) > (w > h ? 54 : 106) ? 1 : -1;
+    let up = y - r - (chosen ? 28 : 18) > (w > h ? 54 : 106) ? 1 : -1;
+    // 上と下は、0.8秒つづけて変わったときだけ入れかえる
+    const rest = rests.get(track.id) || { up, y: null, since: now };
+    if (up === rest.up) rest.since = now; else if (now - rest.since > 800) { rest.up = up; rest.since = now; } else up = rest.up;
     if (up < 0) {
       y = Math.max(p.y + 26, w > h ? 62 : 112) + r;
       // ぶら下げた先が自艦に重なるなら、自艦の下まで下げる
       if (own.length && p.x > Math.min(...own.map((q) => q.x)) - 24 && p.x < Math.max(...own.map((q) => q.x)) + 24) {
         const keel = project(me.x, me.z, me.depth + me.spec.beam * 0.6);
         const low = Math.max(keel ? keel.y : 0, ...own.map((q) => q.y)) + 12;
-        if (y + r + 56 > Math.min(...own.map((q) => q.y)) - 6 && y - r < low) y = low + r;
+        if (y + r + 30 > Math.min(...own.map((q) => q.y)) - 6 && y - r < low) y = low + r;
       }
     }
+    // 高さは、ゆっくり追いかける。小さなゆれでは動かさない
+    if (rest.y === null) rest.y = y;
+    else if (Math.abs(y - rest.y) > 5) rest.y += (y - rest.y - 5 * Math.sign(y - rest.y)) * (1 - Math.exp(-(now - rest.seen) / 220));
+    rest.seen = now;
+    rests.set(track.id, rest);
+    y = rest.y = Math.max(rest.y, (w > h ? 62 : 112) + r + (up > 0 ? (chosen ? 28 : 18) : 0));   // 上の計器には入れない
     marks.push({ x: p.x, y, track });
     c.globalAlpha = track.held || track.shared ? 1 : 0.5;
     c.lineWidth = 1;
@@ -642,18 +655,17 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
     c.beginPath(); c.arc(p.x, y, r, -Math.PI / 2, -Math.PI / 2 + track.q * Math.PI * 2); c.stroke();
     const seen = watch.get(track.id);
     if (seen) { c.globalAlpha = 1; eye(c, p.x + r + 14, y, 22, seen.sure); }
-    const named = chosen || (track.q > 0.35 && !above);
-    text(`${range(flat(me, track))}${chosen && !track.target.ship ? `・深${Math.round(track.depth / 10) * 10}` : ''}`, p.x, up > 0 ? y - r - 6 : y + r + 15, '#ffd9d2', 11);
-    if (named) text(nameOf(track), p.x, up > 0 ? y - r - 20 : y + r + 30, '#ffd9d2', chosen ? 13 : 11);
-    // 沈むまでの残り。帯がなくなると沈む。ねらっている敵には、あと何発かも書く
+    // 言葉は距離だけ。艦の名前と「あと約◯発」は、下の標的のボタンで見られる
+    text(`${range(flat(me, track))}`, p.x, up > 0 ? y - r - 6 : y + r + 15, '#ffd9d2', 11);
+    // 沈むまでの残り。帯がなくなると沈む。沈みはじめた敵には、そう書く
     const { wet, soon } = fate(track.target);
     if (track.q > 0.35 && p.x >= 0 && p.x <= w && (chosen || wet > 0.04 || soon)) {
-      const by = up > 0 ? y - r - 38 : y + r + 37;
+      const by = up > 0 ? y - r - 24 : y + r + 22;
       const bx = clamp(p.x, 27, w - 27);
       c.globalAlpha = 1;
       c.fillStyle = 'rgba(2, 18, 24, .8)'; c.fillRect(bx - 25, by - 1, 50, 7);
       c.fillStyle = soon || wet > 0.7 ? COLORS.foe : wet > 0.35 ? COLORS.warn : '#7fe3a1'; c.fillRect(bx - 24, by, 48 * (1 - wet), 5);
-      if (chosen || soon) text(fateText(track.target), p.x, up > 0 ? by - 6 : by + 19, soon ? '#ffd873' : '#fff', 12);
+      if (soon) text(fateText(track.target), p.x, up > 0 ? by - 6 : by + 19, '#ffd873', 12);
     }
     c.globalAlpha = 1;
     if (chosen && track.q > 0.4 && !above) {   // 魚雷が着くころの予想位置

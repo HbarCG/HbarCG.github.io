@@ -15,7 +15,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #06202a; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; position: fixed; inset: 0; width: 100%; background: #06202a; overscroll-behavior: none; }
 body { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.5; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 p, h1, h2, h3, dl, dd, ol, ul { margin: 0; padding: 0; }
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; background: var(--glass); border: 1px solid var(--line); border-radius: 6px; }
@@ -70,7 +70,7 @@ button:disabled { opacity: .4; cursor: default; }
 #gains p { animation: rise 1.9s ease-out both; }
 #gains b { margin-left: 8px; color: var(--go); font-variant-numeric: tabular-nums; }
 #gains .big { font-size: 27px; letter-spacing: .08em; color: #fff3cf; animation: stamp 2.6s ease-out both; }
-@keyframes rise { 0% { opacity: 0; transform: translateY(16px); } 12%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-22px); } }
+@keyframes rise { 0%, 100% { opacity: 0; } 12%, 70% { opacity: 1; } }
 @keyframes stamp { 0% { opacity: 0; transform: scale(1.7); } 9% { opacity: 1; transform: scale(.96); } 14%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 /* 物語の作戦：目的・発見度・潜望鏡・映像 */
@@ -221,6 +221,8 @@ button:disabled { opacity: .4; cursor: default; }
 #alert small { margin-left: 9px; font-size: 14px; }
 
 /* 触れると出る説明 */
+/* 計器の上で指がすべっても、ページごと上下に動かないようにする */
+#hud, #hud * { touch-action: none; }
 #hud #mission, #hud #score, #hud #state, #hud #read, #hud #damage, #hud #slice, #hud #compass, #hud #log li, #hud #alert { pointer-events: auto; }
 #hud #state:empty { pointer-events: none; }
 #log li { width: fit-content; }
@@ -736,10 +738,11 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
 @media (orientation: portrait) {
   /* 深さのレバーと海の断面図を、1つにまとめる */
   #panel { grid-template: "damage state state state" 30px "read read read read" auto "levers mate helm helm" 48px "levers tools tools tools" 48px "levers target target fire" 45px "levers weapon weapon fire" 45px / 134px 58px minmax(0, 1fr) 92px; }
-  #panel.auto { grid-template: "damage damage state state" 30px "read read read read" auto "slice mate stances stances" 50px "slice tools tools tools" 48px "target weapon weapon fire" 62px / 118px 58px minmax(0, 1fr) 118px; }
+  #panel.auto { grid-template: "damage damage state state" 30px "read read read read" auto "slice mate stances stances" 60px "slice tools tools tools" 56px "target weapon weapon fire" 76px / 118px 58px minmax(0, 1fr) 118px; }
   #panel:not(.auto) #slice { display: none; }
   #slice { grid-area: slice; width: 100%; height: 100%; }
   #state { margin: 0; text-align: right; }
+  #read { min-height: 36px; }
   #throttle { flex: 0 0 50px; }
   #deep { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
   #diver .layer, #diver .floor, #diver .test, #diver .now { display: none; }
@@ -748,11 +751,11 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   .tools { gap: 5px; }
   #panel .tools button { padding: 1px 0; }
   #panel .tools small { font-size: 10.5px; letter-spacing: -.03em; }
-  /* 上：知らせは2つまで、小さな海図は小さめ */
+  /* 上：知らせは新しい1つだけ（増えても、行がずれないように）、小さな海図は小さめ */
   #btn-chart { width: 98px; }
   #mini { width: 96px; height: 96px; }
   #btn-cam { top: calc(216px + var(--safe-t)); width: 98px; }
-  #log li:nth-child(n+3) { display: none; }
+  #log li:nth-child(n+2) { display: none; }
   #seen { top: calc(160px + var(--safe-t)); }
   #alert { top: calc(226px + var(--safe-t)); }
   #gains { top: 50%; }
