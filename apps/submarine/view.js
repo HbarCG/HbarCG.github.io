@@ -550,7 +550,9 @@ export function drawBattle(view, me, dt, sdt) {
   const lift = view.middle ? 0.585 - view.middle : innerHeight < 500 ? 0.2 : 0.1;
   world.lift = world.lift === undefined ? lift : world.lift + (lift - world.lift) * Math.min(1, dt * 4);
   camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * world.lift, innerWidth, innerHeight);
-  camera.lookAt(world.at.x + Math.sin(view.bearing) * view.far * 0.6, world.at.y + view.far * 0.03, world.at.z - Math.cos(view.bearing) * view.far * 0.6);
+  // 艦がいつも画面の同じ高さに映るよう、「艦を見おろす角度」から決まった角度だけ上を向く。海底をよけてカメラが動いても、ずれない
+  const down = Math.atan2(camera.position.y - world.at.y, flatFar);
+  camera.lookAt(camera.position.x + Math.sin(view.bearing), camera.position.y + Math.tan(0.1 - down), camera.position.z - Math.cos(view.bearing));
 
   // 深いほど暗く、青くなる。真っ暗にはせず、見える明るさを残す
   const depth = -camera.position.y;

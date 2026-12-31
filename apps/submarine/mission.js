@@ -75,7 +75,7 @@ function report(battle) {
   const { goal } = battle;
   const unit = goal.units.find((one) => !one.dead && !one.gone);
   if (!unit) return;
-  Object.assign(goal, { x: unit.x, z: unit.z, r: 0, vx: Math.sin(unit.heading) * unit.speed * KNOT, vz: -Math.cos(unit.heading) * unit.speed * KNOT, told: battle.time });
+  Object.assign(goal, { watch: unit, x: unit.x, z: unit.z, r: 0, vx: Math.sin(unit.heading) * unit.speed * KNOT, vz: -Math.cos(unit.heading) * unit.speed * KNOT, told: battle.time });
 }
 
 function next(battle) {
@@ -89,8 +89,9 @@ function next(battle) {
 function end(battle, won, why) {
   const { mission } = battle;
   const [me] = battle.subs;
+  const then = battle.secured || { spotted: battle.spotted, time: battle.time, fired: me.stats.fired };   // 目標を沈めたあとの追い撃ちでは、星を失わない
   const test = {
-    unseen: () => battle.spotted === 0, unhurt: () => me.stats.struck === 0, time: () => battle.time <= mission.limit, shots: () => me.stats.fired <= mission.shots,
+    unseen: () => then.spotted === 0, unhurt: () => me.stats.struck === 0 && !me.dead, time: () => then.time <= mission.limit, shots: () => then.fired <= mission.shots,
     all: () => marks(battle, mission.allTag || 'mark').every((unit) => unit.dead && !unit.gone),
   };
   battle.stars = won ? [true, ...mission.stars.map((id) => test[id]())] : [false, false, false];
@@ -98,9 +99,21 @@ function end(battle, won, why) {
   battle.events.push({ type: 'end', winner: won ? 0 : 1, why });
 }
 
+// 沈めるべき数を沈めた。すぐには終わらせず、残りの敵も沈めるか、引き揚げるかを艦長が選ぶ（leaving は画面の「帰投」で立つ）
+const enemies = (battle) => battle.units.filter((unit) => unit && unit.team === 1 && !unit.dead);
+function secure(battle) {
+  const [me] = battle.subs;
+  battle.secured = { spotted: battle.spotted, time: battle.time, fired: me.stats.fired };
+  if (!enemies(battle).length) return;
+  battle.goal.units = [...battle.goal.units, ...enemies(battle).filter((unit) => !battle.goal.units.includes(unit))];
+  report(battle);
+  battle.events.push({ type: 'secured' });
+}
+
 function tick(battle, dt) {
   const { goal, mission } = battle;
   const [me] = battle.subs;
+  if (battle.secured && (me.dead || battle.leaving || battle.time > 5400)) { end(battle, true, me.dead ? '目標は沈めたが、艦を失った' : '任務達成'); return; }
   if (me.dead) { end(battle, false, '艦を失った'); return; }
 
   // 発見度：敵のだれかが、こちらの位置をつかんでいるか
@@ -139,10 +152,15 @@ function tick(battle, dt) {
     if (base.hp <= 0) next(battle);
     else if (!me.missiles && !battle.missiles.length) end(battle, false, 'ミサイルを撃ちつくした');
   } else if (goal.kind === 'sink') {
+    if (battle.secured) {
+      if (!enemies(battle).length) next(battle);
+      else if (battle.time - goal.told > 90 || goal.watch.dead) report(battle);
+      return;
+    }
     const sunk = goal.units.filter((unit) => unit.dead && !unit.gone).length;
     const left = goal.units.filter((unit) => !unit.dead).length;
     goal.progress = sunk / goal.n;
-    if (sunk >= goal.n && (left === 0 || battle.time > (goal.linger ||= battle.time + 45))) next(battle);
+    if (sunk >= goal.n) secure(battle);
     else if (sunk + left < goal.n) end(battle, false, '目標に逃げられた');
     else if (battle.time - goal.told > 90) report(battle);
   } else if (goal.kind === 'guard') {

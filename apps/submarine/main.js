@@ -299,6 +299,7 @@ function report(event) {
       }
       break;
     case 'implode': V.burst(sub, 260); A.cue('implode'); break;
+    case 'secured': alertText('目標を沈めた。残りも狙える', true, 3.4, 'flag'); A.cue('level'); buzz([60, 60, 60]); ui.target = null; break;
     case 'step': if (battle.goal && !battle.result) { tellGoal(); A.cue('level'); buzz(60); } break;
     case 'spotted': if (me.dead) break; alertText(`見つかった<small>${seenName(event.by)}</small>`, false, 3, 'wise', C.watchBearing(me, event.by)); A.cue('spotted'); buzz(150); break;
     case 'charge': if (flat(me, event.charge) < 1500) { alertText('爆雷', false, 2.2, 'warhead', bearingTo(me, event.charge)); A.cue('splash'); } break;
@@ -513,6 +514,7 @@ const actions = {
   scope: () => setScope(!(ui.scope || ui.wantScope)),
   lens: () => { ui.tight = !ui.tight; },
   zoom: () => { ui.near = !ui.near; $('btn-zoom').innerHTML = `${icon('screen')}${ui.near ? '全体' : '拡大'}`; },
+  leave: () => { battle.leaving = true; },
   cam: () => { if (view.subject === me || view.subject.spec.vmax) { const mine = battle.torpedoes.filter((one) => one.owner === me); if (mine.length) { ui.camera = view.subject; view.subject = mine[mine.length - 1]; view.keep = view.far; view.far = 45; } } else backToBoat(); },
 };
 for (const name of Object.keys(actions)) $(`btn-${name}`).addEventListener('click', () => { if (mode !== 'battle') return; A.wake(); if (name !== 'fire') A.cue('tap'); actions[name](); });
@@ -696,7 +698,7 @@ function gauges() {
 // ─────────────────────────────── 物語の作戦：目的の表示・潜望鏡・映像
 
 const GOALS = { reach: ['compass', 'ここへ向かえ'], photo: ['camera', '潜望鏡で写せ'], hold: ['anchor', '浅く止まって待て'], strike: ['missile', '基地を撃て'], sink: ['sunk', '沈めろ'], guard: ['hull', '守りぬけ'] };
-const goalFace = () => { const { goal } = battle; const [mark, text] = goal.away ? ['leave', '離脱せよ'] : GOALS[goal.kind]; return [goal.icon || mark, goal.text || text]; };
+const goalFace = () => { const { goal } = battle; if (battle.secured) return ['flag', '残りも狙える']; const [mark, text] = goal.away ? ['leave', '離脱せよ'] : GOALS[goal.kind]; return [goal.icon || mark, goal.text || text]; };
 function tellGoal() {
   const [mark, text] = goalFace();
   alertText(text, true, 3.4, mark);
@@ -722,7 +724,7 @@ function seenText() {
   if (!list.length) return 'いまは、だれにも気づかれていない。';
   return list.map(({ sub, sure }) => `${seenName(sub)}（${me.tracks.has(sub.id) ? `${C.degrees(C.watchBearing(me, sub))}°、${C.range(flat(me, sub))}` : `およそ${C.degrees(C.watchBearing(me, sub))}°`}）${sure ? 'に見つかっている' : 'が気づきかけている'}。`).join('');
 }
-const goalKey = () => `goal:${battle.goal.away ? 'away' : battle.goal.kind}`;
+const goalKey = () => `goal:${battle.secured ? 'more' : battle.goal.away ? 'away' : battle.goal.kind}`;
 function missionPanel() {
   const { goal, heat } = battle;
   const [mark, text] = goalFace();
@@ -743,6 +745,10 @@ function missionPanel() {
   $('heat').style.setProperty('--heat', `${heat}%`);
   $('heat').className = battle.caught ? 'caught' : heat > 5 ? 'warm' : '';
   put('heat', icon('wise'));
+  $('btn-leave').hidden = !battle.secured || Boolean(battle.result);
+  if (battle.secured && !battle.result && !ui.cut && !ui.advised) { ui.advised = true; H.helpOnce(goalKey(), $('mission')); }   // 沈む場面が終わってから説明する
+  $('heat').style.visibility = battle.secured ? 'hidden' : '';
+  put('btn-leave', `${icon('home')}<small>帰投</small>`);
   const wants = goal.kind === 'photo' && far < goal.r && !ui.scope;
   $('btn-scope').classList.toggle('focus', wants);
   $('btn-scope').setAttribute('aria-pressed', ui.scope || ui.wantScope);

@@ -499,7 +499,11 @@ export function drawSlice(canvas, battle, me, bottom) {
   c.beginPath(); c.ellipse(0, 0, 11, 3.2, 0, 0, 7); c.rect(-1, -6, 5, 4); c.fill(); c.stroke();
   c.restore();
   // 数字：右に限界、艦の下に海底
-  text(`限界${Math.round(me.spec.test)}`, w - 4, y(me.spec.test) - 8, '#ffb4a6', 'right');
+  // 縦の画面では、深さのレバーのつまみが右にある。重なるときは、つまみの下（入らなければ上）へよける
+  const limit = y(me.spec.test);
+  const knob = y(me.orderDepth);
+  const under = knob + 19 < h - 20 ? knob + 19 : knob - 19;
+  text(`限界${Math.round(me.spec.test)}`, w - 4, lever && Math.abs(limit - 8 - knob) < 17 ? under : limit - 8, '#ffb4a6', 'right');
   const shown = y(bed) < h - 4;
   text(shown ? `海底${Math.round(bed)}` : `海底${Math.round(bed)}↓`, 4, shown ? y(bed) + 9 : h - 7, '#ffe9b0', 'left');
 }
@@ -611,7 +615,15 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
     }
     // 上の計器に隠れるときは、船の下にぶら下げる
     const up = y - r - (chosen ? 54 : 40) > (w > h ? 54 : 106) ? 1 : -1;
-    if (up < 0) y = Math.max(p.y + 26, w > h ? 62 : 112) + r;
+    if (up < 0) {
+      y = Math.max(p.y + 26, w > h ? 62 : 112) + r;
+      // ぶら下げた先が自艦に重なるなら、自艦の下まで下げる
+      if (own.length && p.x > Math.min(...own.map((q) => q.x)) - 24 && p.x < Math.max(...own.map((q) => q.x)) + 24) {
+        const keel = project(me.x, me.z, me.depth + me.spec.beam * 0.6);
+        const low = Math.max(keel ? keel.y : 0, ...own.map((q) => q.y)) + 12;
+        if (y + r + 56 > Math.min(...own.map((q) => q.y)) - 6 && y - r < low) y = low + r;
+      }
+    }
     marks.push({ x: p.x, y, track });
     c.globalAlpha = track.held || track.shared ? 1 : 0.5;
     c.lineWidth = 1;
