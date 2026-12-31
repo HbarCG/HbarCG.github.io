@@ -236,7 +236,7 @@ function decide(battle, sub, skill) {
 
   // 管制海域が取られそうなら、そこへ向かう
   const { zone } = battle;
-  const urgent = zone.points[1 - sub.team] > 25 || battle.time > 900;
+  const urgent = zone.points[1 - sub.team] > 5 + 20 * battle.share || battle.time > 900;
   let goal = ai.route[0];
   if (goal && flat(sub, goal) < 450) {
     ai.wait = (ai.wait || 0) + 1.5;

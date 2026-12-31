@@ -26,7 +26,7 @@ export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, dri
   const battle = {
     ocean, rand: seeded(seed ^ 0x5bd1e995), time: 0, subs: [], torpedoes: [], decoys: [], pings: [], echoes: [],
     zone: { x: 0, z: 0, r: RULES.zoneRadius, points: [0, 0], holder: -1, contested: false },
-    share: drill || !rosters[1].length ? 1 : Math.min(1, rosters[1].length / RULES.team),   // 隻数の割合（7隻で1）。少ないほど近くから始まり、海域を早く取れる
+    share: drill || !rosters[1].length ? 1 : Math.min(1, rosters[1].length / RULES.team),   // 隻数の割合（7隻で1）。少ないほど近くから始まり、制限時間が短く、海域の確保はゆっくり進む
     charges: [], mines: [], missiles: [], bases: [], rockets: [], script: null, goal: null, events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
   };
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
@@ -949,7 +949,7 @@ function reload(sub, dt) {
 function holdZone(battle, dt) {
   const { zone } = battle;
   const inside = [[], []];
-  const rate = RULES.zoneRate / Math.sqrt(battle.share);
+  const rate = RULES.zoneRate * Math.sqrt(battle.share);   // 隻数が少ないほど、取り返しに来る艦も少ないので、ゆっくり進む（1対1なら2分半ほど）
   for (const sub of battle.subs) if (!sub.dead && flat(sub, zone) < zone.r) inside[sub.team].push(sub);
   zone.contested = inside[0].length > 0 && inside[1].length > 0;
   zone.holder = zone.contested ? -1 : inside[0].length ? 0 : inside[1].length ? 1 : -1;

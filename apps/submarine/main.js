@@ -609,6 +609,13 @@ function gauges() {
   if (ui.story) missionPanel();
   put('clock', `${String(Math.floor(battle.time / 60)).padStart(2, '0')}:${String(Math.floor(battle.time % 60)).padStart(2, '0')}`);
   for (const team of [0, 1]) put(`boats-${team}`, battle.subs.filter((sub) => sub.team === team).sort((a, b) => (team ? a.dead - b.dead : b.dead - a.dead)).map((sub) => `<i class="${sub.dead ? 'gone' : ''}"></i>`).join(''));
+  // 敵が管制海域を取りはじめたら、方角つきで知らせる。6割まで進んだら、もう一度
+  if (!battle.goal && !battle.drill && !battle.result && !me.dead) {
+    const taken = battle.zone.points[1];
+    const step = battle.zone.holder !== 1 ? 0 : taken > 60 ? 2 : taken > 2 ? 1 : 0;
+    if (step > (ui.taken || 0)) { ui.taken = step; alertText('海域を取られる', false, 3, 'zone', bearingTo(me, battle.zone)); A.cue('spotted'); buzz(150); }
+    if (taken < 1) ui.taken = 0;
+  }
   battle.zone.points.forEach((points, team) => { $('hold').children[team].style.backgroundSize = `${points}% 100%, 100% 100%`; });
 
   if (me.depth > me.spec.test) ui.facts.deep = true;
