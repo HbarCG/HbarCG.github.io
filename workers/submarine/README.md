@@ -14,7 +14,7 @@
 
 GitHub の Settings → Secrets and variables → Actions に、次の2つを入れておく。あとは `.github/workflows/deploy-submarine-duel.yml` が自動で置く。
 
-- `CLOUDFLARE_API_TOKEN` … Cloudflare の「API トークン」で、テンプレート「Cloudflare Workers を編集する」から作ったもの
+- `CLOUDFLARE_DEPLOY_TOKEN` … Cloudflare の「API トークン」で、テンプレート「Cloudflare Workers を編集する」から作ったもの（アクセスの記録で使う `CLOUDFLARE_API_TOKEN` とは別の鍵）
 - `CLOUDFLARE_ACCOUNT_ID` … Cloudflare の管理画面を開いたときの、アドレス `dash.cloudflare.com/` のすぐ後ろの英数字
 
 鍵はコードにも会話にも書かない。やめるときは、Cloudflare の管理画面で `submarine-duel` を削除し、トークンも取り消す。
