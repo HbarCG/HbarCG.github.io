@@ -1,6 +1,6 @@
 // 「無音潜航」の釣り合いを確かめる。全艦を自動の艦長にまかせて何度も戦わせ、
 // 戦いの長さ・勝ち方・魚雷の命中率・艦ごとの成績を数える。
-// 使い方: node scripts/submarine-balance.mjs [回数] [作戦の段階]（CPUの数だけ手分けして計算する）
+// 使い方: node scripts/submarine-balance.mjs [回数] [作戦の段階] [艦,艦…（省くと全艦）]（CPUの数だけ手分けして計算する）
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { SUBS, SUB_ORDER, MAP_ORDER, RULES } from '../apps/submarine/data.js';
@@ -16,10 +16,10 @@ const blank = () => ({
 });
 
 // from 番目から stride おきに戦わせる
-function run(rounds, from, stride, stage) {
+function run(rounds, from, stride, stage, ids) {
   const { boats, count } = blank();
   for (let i = from; i < rounds; i += stride) {
-    const mine = SUB_ORDER[i % SUB_ORDER.length];
+    const mine = ids[i % ids.length];
     const battle = createBattle({ stage, player: { mods: stageMods(stage, 0.6) }, mapId: MAP_ORDER[i % MAP_ORDER.length], seed: 1000 + i * 77, rosters: makeRosters(mine, seeded(500 + i)) });
     let first = 0;
     while (!battle.result && battle.time < RULES.timeLimit + 5) {
@@ -58,7 +58,7 @@ if (isMainThread) {
   const hands = Math.min(rounds, availableParallelism());
   const total = blank();
   const parts = await Promise.all(Array.from({ length: hands }, (_, i) => new Promise((done, fail) => {
-    new Worker(new URL(import.meta.url), { workerData: [rounds, i, hands, Number(process.argv[3]) || 4] }).on('message', done).on('error', fail);
+    new Worker(new URL(import.meta.url), { workerData: [rounds, i, hands, Number(process.argv[3]) || 4, process.argv[4] ? process.argv[4].split(',') : SUB_ORDER] }).on('message', done).on('error', fail);
   })));
   parts.forEach((part) => add(total, part));
   report(rounds, total);

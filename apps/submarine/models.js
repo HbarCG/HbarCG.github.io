@@ -385,7 +385,7 @@ export function makeSub(type, tune = (m) => m, look = {}) {
       screws.push(screw);
     }
   };
-  if (shape.twin) {
+  if (shape.twin || shape.shafts) {   // 推進器が左右に2つある艦
     for (const side of [-1, 1]) {
       const shaft = add(new THREE.CylinderGeometry(B * 0.035, B * 0.09, L * 0.13, 20), paint);
       shaft.rotation.x = Math.PI / 2;

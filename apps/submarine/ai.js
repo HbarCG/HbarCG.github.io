@@ -76,9 +76,10 @@ function evade(battle, sub, skill, threat) {
   sub.silent = false;
   // 魚雷を真横よりやや後ろに置いて、全速で離れる
   if (!ai.dodge || ai.dodge.id !== torpedo.id) {
-    const left = Math.abs(wrap(from - 1.95 - sub.heading));
-    const right = Math.abs(wrap(from + 1.95 - sub.heading));
-    ai.dodge = { id: torpedo.id, turn: left < right ? -1.95 : 1.95 };
+    const angle = sub.spec.vmax > 38 ? 2.6 : 1.95;   // とびきり速い艦は、ほぼ真後ろに置いて走り、燃料切れまで振り切る
+    const left = Math.abs(wrap(from - angle - sub.heading));
+    const right = Math.abs(wrap(from + angle - sub.heading));
+    ai.dodge = { id: torpedo.id, turn: left < right ? -angle : angle };
     ai.below = torpedo.depth < battle.ocean.map.layer;
   }
   steer(battle, sub, from + ai.dodge.turn);
@@ -214,7 +215,7 @@ function decide(battle, sub, skill) {
     return;
   }
   attack(battle, sub, skill);
-  const cruise = Math.min(sub.spec.battery ? 8 : 12, cavitationSpeed(sub) * 0.85);
+  const cruise = Math.min(sub.spec.battery ? 8 : sub.spec.stalk ? 10 : 12, cavitationSpeed(sub) * 0.85);
   if (skill.helper && battle.goal && toGoal(battle, sub, cruise)) return;
   dive(battle, sub, ai.below);
   if (ai.clear > battle.time) { steer(battle, sub, ai.clearTo); speedOrder(sub, cruise * 1.2); return; }
@@ -225,7 +226,7 @@ function decide(battle, sub, skill) {
     if (!ai.leg || battle.time > ai.leg.until) ai.leg = { until: battle.time + 55 + battle.rand() * 35, side: ai.leg ? -ai.leg.side : battle.rand() < 0.5 ? 1 : -1 };
     const lean = far > 4200 ? 0.45 : far > 2200 ? 0.85 : 1.35;
     steer(battle, sub, bearingTo(sub, track) + ai.leg.side * lean);
-    speedOrder(sub, sub.spec.battery ? 5 : 8);
+    speedOrder(sub, sub.spec.battery ? 5 : sub.spec.stalk || 8);
     if (track.q > 0.3 && track.q < skill.aim && far < 3800 && !skill.helper && battle.time - track.lastHeld < 40 && battle.rand() < 0.012 * skill.nerve) ping(battle, sub);
     return;
   }

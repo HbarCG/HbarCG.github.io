@@ -18,65 +18,88 @@ export const SOUND_SPEED = 1500;   // 海中の音速 m/s
 // reload    … 魚雷1本を管に込める時間
 // pump      … 排水の力 m³/s
 // battery   … 20ノットで走り続けたとき電池が尽きるまでの時間（0 は原子力＝尽きない）
+// gift      … 頂点の艦だけの、生まれつきの持ち味（強化と同じ項目）
+// stalk     … 自動の艦長が、目標を追うときの速さ（書いていない艦は、原子力なら8、通常動力なら5ノット）
 export const SUBS = {
   kilo: {
-    name: 'キロ型', full: '877型潜水艦（キロ型）', nation: 'ソ連', kind: '通常動力', role: '待ち伏せ', cost: 0,
+    name: 'キロ型', full: '877型潜水艦（キロ型）', nation: 'ソ連', kind: '通常動力', role: '待ち伏せ', line: '', cost: 0,
     length: 73, beam: 9.9, disp: 3076, vmax: 17, noise: 104, ear: 19, towed: 0, test: 240, crush: 360, reserve: 0.32, hull: 0.55,
     tubes: 6, stock: 18, shkval: 0, reload: 105, decoys: 5, pump: 0.35, battery: 2200, echo: 13,
     text: '「海のブラックホール」と呼ばれた静かな艦。二重の船殻と大きな予備浮力で、1発の命中には耐えやすい。足は遅いので、先に静かに待つのがこつ。',
     shape: { bow: 'blunt', sail: 0.40, sailLen: 0.17, sailH: 0.42, planes: 'hull', tail: 'cross', prop: 6, casing: 0.2, color: '#15191b' },
   },
   t209: {
-    name: '209型', full: '209型1200潜水艦', nation: '西ドイツ', kind: '通常動力', role: '軽', cost: 500,
+    name: '209型', full: '209型1200潜水艦', nation: '西ドイツ', kind: '通常動力', role: '軽', line: 'quiet', cost: 500,
     length: 56, beam: 6.2, disp: 1285, vmax: 22, noise: 103, ear: 20, towed: 0, test: 250, crush: 500, reserve: 0.12, hull: 1,
     tubes: 8, stock: 14, shkval: 0, reload: 95, decoys: 5, pump: 0.22, battery: 1700, echo: 9,
     text: '世界で最も多く輸出された小さな艦。探信音に映りにくく小回りがきき、8門を一度に撃てる。そのかわり、1発当たればほぼ沈む。',
     shape: { bow: 'round', sail: 0.40, sailLen: 0.15, sailH: 0.55, planes: 'bow', tail: 'cross', prop: 5, casing: 0.14, color: '#23292b' },
   },
   la: {
-    name: '改ロス級', full: '改ロサンゼルス級原子力潜水艦', nation: 'アメリカ', kind: '原子力', role: '中', cost: 900,
+    name: '改ロス級', full: '改ロサンゼルス級原子力潜水艦', nation: 'アメリカ', kind: '原子力', role: '中', line: 'hunt', cost: 900,
     length: 110, beam: 10.1, disp: 6927, vmax: 32, noise: 109, ear: 24, towed: 27, test: 290, crush: 450, reserve: 0.14, hull: 0.95,
     tubes: 4, stock: 26, shkval: 0, reload: 75, decoys: 7, pump: 0.8, battery: 0, echo: 16,
     text: '攻撃型原潜の標準。耳がよく、足も速く、弱点が少ない。発射管は4門と少なめなので、撃つ相手を選ぶ。',
     shape: { bow: 'ellipse', sail: 0.31, sailLen: 0.075, sailH: 0.48, planes: 'bow', tail: 'cross', prop: 7, casing: 0, color: '#16191c' },
   },
   alfa: {
-    name: 'アルファ級', full: '705型原子力潜水艦（アルファ級）', nation: 'ソ連', kind: '原子力', role: '快速', cost: 1100,
+    name: 'アルファ級', full: '705型原子力潜水艦（アルファ級）', nation: 'ソ連', kind: '原子力', role: '快速', line: 'fast', cost: 1100,
     length: 81.4, beam: 9.5, disp: 3180, vmax: 41, noise: 122, ear: 19, towed: 0, test: 400, crush: 650, reserve: 0.30, hull: 0.6,
     tubes: 6, stock: 18, shkval: 4, reload: 70, decoys: 6, pump: 0.5, battery: 0, echo: 12,
     text: 'チタンの船体で41ノットを出す、史上もっとも速い部類の艦。音は大きく、すぐ見つかる。速さで魚雷を振り切り、相手の陣形を乱す役。',
     shape: { bow: 'round', sail: 0.40, sailLen: 0.24, sailH: 0.42, planes: 'hull', tail: 'cross', prop: 5, casing: 0, blended: 1, color: '#1b2226' },
   },
   soryu: {
-    name: 'そうりゅう型', full: 'そうりゅう型潜水艦', nation: '日本', kind: '通常動力（AIP）', role: '待ち伏せ', cost: 1500,
-    length: 84, beam: 9.1, disp: 4200, vmax: 20, noise: 99, ear: 23, towed: 26, test: 350, crush: 600, reserve: 0.15, hull: 0.85,
-    tubes: 6, stock: 24, shkval: 0, reload: 75, decoys: 7, pump: 0.5, battery: 3200, echo: 9,
+    name: 'そうりゅう型', full: 'そうりゅう型潜水艦', nation: '日本', kind: '通常動力（AIP）', role: '待ち伏せ', line: 'quiet', cost: 1500,
+    length: 84, beam: 9.1, disp: 4200, vmax: 20, noise: 101, ear: 20, towed: 23, test: 350, crush: 600, reserve: 0.12, hull: 1.2,
+    tubes: 6, stock: 18, shkval: 0, reload: 110, decoys: 5, pump: 0.3, battery: 3200, echo: 9,
     text: '吸音タイルに覆われた、とびきり静かな艦。曳航ソナーで先に聞きつけ、気づかれる前に撃つ。X字の舵で小回りもきく。',
     shape: { bow: 'round', sail: 0.33, sailLen: 0.13, sailH: 0.52, planes: 'sail', tail: 'x', prop: 7, casing: 0.12, color: '#14171a' },
   },
   akula: {
-    name: 'アクラ級', full: '971型原子力潜水艦（アクラ級）', nation: 'ソ連', kind: '原子力', role: '重', cost: 1900,
+    name: 'アクラ級', full: '971型原子力潜水艦（アクラ級）', nation: 'ソ連', kind: '原子力', role: '重', line: 'tough', cost: 1900,
     length: 110, beam: 13.6, disp: 12770, vmax: 33, noise: 108, ear: 23, towed: 26, test: 480, crush: 680, reserve: 0.26, hull: 0.6,
     tubes: 8, stock: 40, shkval: 6, reload: 80, decoys: 8, pump: 1.1, battery: 0, echo: 18,
     text: '深く潜れて打たれ強く、8門の発射管と超高速魚雷シクヴァルを備える。大きな船体は探信音によく映る。',
     shape: { bow: 'round', sail: 0.40, sailLen: 0.22, sailH: 0.36, planes: 'hull', tail: 'cross', prop: 7, casing: 0, blended: 0.7, pod: true, color: '#121618' },
   },
+  taigei: {
+    name: 'たいげい型', full: 'たいげい型潜水艦', nation: '日本', kind: '通常動力', role: '待ち伏せ', line: 'quiet', top: '静かさ1位', gift: { battery: 60 }, cost: 2800,
+    length: 84, beam: 9.1, disp: 4300, vmax: 20, noise: 97.5, ear: 21, towed: 24, test: 350, crush: 600, reserve: 0.13, hull: 1.15,
+    tubes: 6, stock: 20, shkval: 0, reload: 105, decoys: 6, pump: 0.35, battery: 4200, echo: 8,
+    text: 'リチウムイオン電池で、息つぎなしに長く走れる艦。すぐそばを通っても気づかれないほど静か。足は遅いので、追われたら逃げ切れない。',
+    shape: { bow: 'round', sail: 0.33, sailLen: 0.13, sailH: 0.50, planes: 'sail', tail: 'x', prop: 7, casing: 0.12, fillet: true, color: '#101315' },
+  },
+  papa: {
+    name: 'パパ級', full: '661型原子力潜水艦（パパ級）', nation: 'ソ連', kind: '原子力', role: '快速', line: 'fast', top: '速さ1位', gift: { turn: 40, cav: 40, guide: 60 }, stalk: 6, cost: 2800,
+    length: 106.9, beam: 11.5, disp: 7000, vmax: 44.7, noise: 111, ear: 25, towed: 0, test: 400, crush: 650, reserve: 0.3, hull: 0.5,
+    tubes: 4, stock: 16, shkval: 6, reload: 38, decoys: 10, pump: 0.9, battery: 0, echo: 13,
+    text: '44.7ノットという、潜水艦の最速記録を持つチタンの艦。1隻だけ造られた。全速の音は海じゅうに聞こえるが、魚雷でもなかなか追いつけない。',
+    shape: { bow: 'round', sail: 0.36, sailLen: 0.20, sailH: 0.38, planes: 'hull', tail: 'cross', prop: 5, shafts: 2, casing: 0, blended: 0.8, color: '#191e21' },
+  },
   seawolf: {
-    name: 'シーウルフ級', full: 'シーウルフ級原子力潜水艦', nation: 'アメリカ', kind: '原子力', role: '中', cost: 2600,
-    length: 107.6, beam: 12.2, disp: 9138, vmax: 35, noise: 101, ear: 26, towed: 29, test: 490, crush: 730, reserve: 0.15, hull: 0.8,
-    tubes: 8, stock: 50, shkval: 0, reload: 62, decoys: 9, pump: 1.1, battery: 0, echo: 13,
-    text: '冷戦の終わりに3隻だけ造られた、高価な狩人。静かで、速く、深く、よく聞こえる。それでも当たれば沈む。',
+    name: 'シーウルフ級', full: 'シーウルフ級原子力潜水艦', nation: 'アメリカ', kind: '原子力', role: '中', line: 'hunt', top: '聴音1位', gift: { guide: 90, wise: 60, warhead: 15 }, stalk: 6, cost: 2800,
+    length: 107.6, beam: 12.2, disp: 9138, vmax: 35, noise: 101, ear: 28, towed: 32, test: 490, crush: 730, reserve: 0.18, hull: 0.7,
+    tubes: 8, stock: 50, shkval: 0, reload: 42, decoys: 9, pump: 1.1, battery: 0, echo: 13,
+    text: '冷戦の終わりに3隻だけ造られた、高価な狩人。だれよりも遠くを聞き、8門の発射管で続けざまに撃つ。静かさでは たいげい型に、打たれ強さではタイフーン級にゆずる。',
     shape: { bow: 'ellipse', sail: 0.30, sailLen: 0.10, sailH: 0.42, planes: 'hull', tail: 'six', prop: 0, casing: 0, fillet: true, color: '#121417' },
   },
   typhoon: {
-    name: 'タイフーン級', full: '941型原子力潜水艦（タイフーン級）', nation: 'ソ連', kind: '原子力', role: '超重', cost: 3000,
-    length: 175, beam: 23, disp: 48000, vmax: 27, noise: 112, ear: 23, towed: 26, test: 400, crush: 560, reserve: 0.32, hull: 0.5,
-    tubes: 6, stock: 22, shkval: 4, reload: 85, decoys: 10, pump: 2.2, battery: 0, echo: 24,
+    name: 'タイフーン級', full: '941型原子力潜水艦（タイフーン級）', nation: 'ソ連', kind: '原子力', role: '超重', line: 'tough', top: '頑丈さ1位', gift: { pump: 60, warhead: 25 }, stalk: 6, cost: 2800,
+    length: 175, beam: 23, disp: 48000, vmax: 27, noise: 110, ear: 24, towed: 27, test: 400, crush: 560, reserve: 0.45, hull: 0.23,
+    tubes: 6, stock: 22, shkval: 4, reload: 80, decoys: 12, pump: 3, battery: 0, echo: 24,
     text: '史上最大の潜水艦。2本の耐圧殻を並べた巨体は、1発や2発では沈まない。曲がるのも止まるのも遅く、隠れるのは苦手。',
     shape: { bow: 'blunt', sail: 0.62, sailLen: 0.16, sailH: 0.40, planes: 'hull', tail: 'cross', prop: 7, twin: true, casing: 0.1, blended: 0.6, color: '#16191a' },
   },
 };
-export const SUB_ORDER = ['kilo', 't209', 'la', 'alfa', 'soryu', 'akula', 'seawolf', 'typhoon'];
+// 系統。それぞれの先に、持ち味のちがう頂点の艦がいる（頂点の艦には top＝その艦だけの一番、がある）
+export const LINES = {
+  quiet: { name: '静粛', icon: 'noise', color: '#6fd3c4', text: '見つからないことが武器の系統。先に聞き、気づかれる前に撃つ。' },
+  hunt: { name: '狩人', icon: 'ear', color: '#7fb8ff', text: '耳と魚雷の系統。遠くから聞きつけ、続けざまに撃つ。' },
+  fast: { name: '快速', icon: 'speed', color: '#ffb35c', text: '足の系統。音は大きいが、追ってくる魚雷を走って振り切る。' },
+  tough: { name: '不沈', icon: 'hull', color: '#e58f8f', text: '打たれ強さの系統。大きく見つかりやすいが、当たっても戦い続ける。' },
+};
+export const SUB_ORDER = ['kilo', 't209', 'la', 'alfa', 'soryu', 'akula', 'taigei', 'seawolf', 'papa', 'typhoon'];
 
 // 船体を艦首から5つの区画に分ける。share は長さの割合、water は区画に入る水の割合
 export const ZONES = [
@@ -134,7 +157,7 @@ export const ALLY_STAGE = 4;   // 味方の艦長の腕（いつも同じ）
 export const stagePay = (stage) => 0.8 + stage * 0.2;
 
 // 艦の格。編成を組むとき、選んだ艦と近い格の艦を集める
-export const TIERS = { kilo: 1, t209: 1, la: 2, alfa: 2, soryu: 2, akula: 3, seawolf: 4, typhoon: 4 };
+export const TIERS = { kilo: 1, t209: 1, la: 2, alfa: 2, soryu: 2, akula: 3, taigei: 4, seawolf: 4, papa: 4, typhoon: 4 };
 
 // 速力の号令。値は最大速力に対する割合
 export const TELEGRAPH = [

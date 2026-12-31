@@ -9,7 +9,7 @@ import * as H from './help.js';
 import { makeRosters } from './roster.js';
 import { readSave, boatOf, boatMods, afterBattle, collection, newMedals } from './growth.js';
 import { $, dialog, closeDialog, isOpen, buzz } from './dialog.js';
-import { showResult, setStore, openAll } from './rewards.js';
+import { showResult, setStore, openNext } from './rewards.js';
 import { DRILL, makeDrill } from './tutorial.js';
 import { art, prepare } from './gallery.js';
 import { icon, HAND } from './icons.js';
@@ -206,7 +206,7 @@ function endDrill(finished) {
   if (!finished) { home(); return; }
   paused = true;
   A.cue('level');
-  dialog(`<div class="about"><h2 class="result win">訓練修了</h2>${first ? `${art('crate:naval', 'hero')}<p class="sum">${icon('merit', 'gold large')}<b>100</b></p>` : art('boat:kilo:black', 'hero')}</div><div class="row"><button type="button" data-id="home" aria-label="母港へ">${icon('home', 'large')}</button>${first ? `<button type="button" class="main" data-id="box">${icon('box', 'large')}開ける</button>` : ''}</div>`, { onPress: ({ id }) => { if (id === 'box') openAll(save, () => { closeDialog(); home(); }); else { closeDialog(); home(); } } });
+  dialog(`<div class="about"><h2 class="result win">訓練修了</h2>${first ? `${art('crate:naval', 'hero')}<p class="sum">${icon('merit', 'gold large')}<b>100</b></p>` : art('boat:kilo:black', 'hero')}</div><div class="row"><button type="button" data-id="home" aria-label="母港へ">${icon('home', 'large')}</button>${first ? `<button type="button" class="main" data-id="box">${icon('box', 'large')}開ける</button>` : ''}</div>`, { onPress: ({ id }) => { if (id === 'box') openNext(save, () => { closeDialog(); home(); }); else { closeDialog(); home(); } } });
 }
 $('btn-skip').addEventListener('click', () => { if (drill) endDrill(false); });
 

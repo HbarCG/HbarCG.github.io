@@ -1,7 +1,7 @@
 // 無音潜航：戦いの結果と、箱を開ける演出。どちらも絵と数字で見せる。
-import { SUBS, SUB_ORDER } from './data.js';
+import { SUBS } from './data.js';
 import { STARS } from './story.js';
-import { RARITY, GEAR, STATS, PAINTS, BOXES, MEDALS, RANKS, MAX_LEVEL, levelNeed, openBox, gearMods, gearScore, boatOf, itemOf, freePoints } from './growth.js';
+import { RARITY, GEAR, STATS, PAINTS, BOXES, MEDALS, RANKS, MAX_LEVEL, levelNeed, openBox, gearMods, gearScore, boatOf, itemOf, freePoints, nextBoat, pathOf, canBuy } from './growth.js';
 import { $, dialog, closeDialog, calm, buzz } from './dialog.js';
 import { medalArt } from './dock.js';
 import { art } from './gallery.js';
@@ -37,8 +37,8 @@ const ring = (level) => `<b class="lv" id="lv">${level}</b>`;
 export function showResult(save, data, { again, home }) {
   const { change, id } = data;
   const boat = boatOf(save, id);
-  const next = SUB_ORDER.find((one) => !save.owned.includes(one));
-  const total = Object.values(save.boxes).reduce((sum, n) => sum + n, 0);
+  const next = nextBoat(save, id);
+  const total = boxCount(save);
   dialog(`<h2 class="result ${data.tone}">${data.title}</h2>
     ${data.story ? `<div class="stars">${data.stars.map((on, i) => `<span class="${on ? 'on' : ''}" data-say="${on ? '取った星' : 'まだ取っていない星'}|${i ? (data.story.stars[i - 1] === 'time' ? `${Math.round(data.story.limit / 60)}分以内に果たす。` : data.story.stars[i - 1] === 'shots' ? `使う魚雷を${data.story.shots}本までにおさえる。` : `${STARS[data.story.stars[i - 1]].text}。`) : '任務を果たす。'}">${icon('star', 'large')}${icon(i ? STARS[data.story.stars[i - 1]].icon : 'flag')}</span>`).join('')}</div>` : ''}
     ${data.story && data.tone === 'win' ? `<p class="why">${data.why}</p>` : ''}
@@ -50,7 +50,7 @@ export function showResult(save, data, { again, home }) {
     ${data.crew ? `<details><summary>${icon('book')}成績</summary>${data.crew}</details>` : ''}
     <div class="row"><button type="button" data-id="home" data-say="母港へ|母港に帰って、艦や装備を整える。">${icon('home', 'large')}<small>母港</small></button><button type="button" data-id="again" data-say="もう一度|同じ戦いに、もう一度出る。">${icon('reload', 'large')}<small>もう一度</small></button>${total ? `<button type="button" class="main" data-id="box" aria-label="箱を開ける">${icon('box', 'large')}<small>箱 ${total}</small></button>` : ''}</div>`, {
     onPress: ({ id: act }) => {
-      if (act === 'box') openAll(save, () => { closeDialog(); home(); });
+      if (act === 'box') openNext(save, () => { closeDialog(); home(); });
       if (act === 'again') { closeDialog(); again(); }
       if (act === 'home') { closeDialog(); home(); }
     },
@@ -81,7 +81,14 @@ export function showResult(save, data, { again, home }) {
     if (change.unlocked) news(`${icon('flag', 'large')}<span>敵 Lv.${change.unlocked}</span>`, 'gold', '次の強さが開いた|遭遇戦で、より強い敵を選べる。もらえるものも増える。');
     for (const one of change.medals) { news(`${medalArt(one, true)}<span>${MEDALS[one].name}</span>`, 'gold', `勲章「${MEDALS[one].name}」|${MEDALS[one].text}。`); A.cue('gain'); await wait(200); }
     for (const kind of change.boxes) { news(art(`crate:${kind}`), 'crate', `${BOXES[kind].name}|もらった箱。下の箱のボタンか、母港の「箱」で開ける。`); A.cue('tick'); await wait(120); }
-    if (next && box.isConnected) news(`${art(`boat:${next}:black`)}<div class="meter"><i style="width:${Math.min(100, (save.merit / SUBS[next].cost) * 100)}%"></i></div>`, `next ${save.merit >= SUBS[next].cost ? 'good' : ''}`, `次の艦：${SUBS[next].name}|戦功が${SUBS[next].cost}たまると配備できる。いまは${save.merit}。`);
+    for (const one of change.paths) { news(`${art(`boat:${one}:black`)}<span>${icon('path')}${SUBS[one].name}</span>`, 'gold', `${SUBS[one].name}への道が開いた|条件がそろった。戦功${SUBS[one].cost}で配備できる。`); A.cue('drop3'); await wait(250); }
+    // 次の艦まで：練度・撃沈・戦功の、いちばん足りないところまでの帯
+    if (next && box.isConnected) {
+      const bar = (mark, value, all) => `<span>${icon(mark)}<div class="meter"><i style="width:${Math.min(100, (value / all) * 100)}%"></i></div></span>`;
+      const list = pathOf(save, next);
+      const need = list.find((one) => !one.ok && one.from === id) || list.find((one) => !one.ok) || list[0];
+      news(`${art(`boat:${next}:black`)}<div class="bars">${bar('up', need.nowLevel - 1, need.level - 1)}${bar('sunk', need.nowKills, need.kills)}${bar('merit', save.merit, SUBS[next].cost)}</div>`, `next ${canBuy(save, next) ? 'good' : ''}`, `次の艦：${SUBS[next].name}|${list.map((one) => `${SUBS[one.from].name}を練度${one.level}まで育て、${one.kills}隻沈める（いま練度${one.nowLevel}・${one.nowKills}隻）。`).join('')}そして戦功${SUBS[next].cost}（いま${save.merit}）。`);
+    }
     box.classList.add('told');
   })();
 }
@@ -89,16 +96,19 @@ export function showResult(save, data, { again, home }) {
 // 箱をひとつ開けて、中身を1枚ずつ見せる
 let store = () => {};
 export const setStore = (fn) => { store = fn; };
+const boxCount = (save) => Object.values(save.boxes).reduce((sum, n) => sum + n, 0);
+const manyButton = (n) => `<button type="button" data-id="many">${icon('box', 'large')}<small>まとめて ${n}</small></button>`;
 export function openOne(save, kind, done) {
   const got = openBox(save, kind);
   store();
   const best = Math.max(...got.map((one) => one.rarity));
-  dialog(`<div class="open" style="--c:${BOXES[kind].color}"><button type="button" class="chest" data-id="lift" aria-label="${BOXES[kind].name}を開ける">${art(`crate:${kind}`, 'shut')}${art(`crate:${kind}:open`, 'ajar')}</button><div class="cards"></div><div class="row" hidden></div></div>`, {
+  dialog(`<div class="open" style="--c:${BOXES[kind].color}"><button type="button" class="chest" data-id="lift" aria-label="${BOXES[kind].name}を開ける">${art(`crate:${kind}`, 'shut')}${art(`crate:${kind}:open`, 'ajar')}</button><div class="cards"></div><div class="row">${boxCount(save) ? manyButton(boxCount(save) + 1) : ''}</div></div>`, {
     wide: 'clear',
     onPress: async ({ id, uid, slot }, button) => {
       const root = $('dialog').querySelector('.open');
       if (id === 'lift' && !root.classList.contains('going')) {
         root.classList.add('going');
+        root.querySelector('.row').hidden = true;
         // ふたのすき間から、いちばん良い中身の色がもれる
         root.style.setProperty('--glow', RARITY[best].color);
         A.cue('latch'); buzz(30);
@@ -116,22 +126,93 @@ export function openOne(save, kind, done) {
           await wait(one.rarity >= 3 ? 750 : 380);
           if (!root.isConnected) return;
         }
-        const left = Object.values(save.boxes).reduce((a, b) => a + b, 0);
+        const left = boxCount(save);
         const row = root.querySelector('.row');
-        row.innerHTML = `<button type="button" data-id="close">閉じる</button>${left ? `<button type="button" class="main" data-id="next" aria-label="次の箱">${icon('box', 'large')}${left}</button>` : ''}`;
+        row.innerHTML = `<button type="button" data-id="close">閉じる</button>${left > 1 ? manyButton(left) : ''}${left ? `<button type="button" class="main" data-id="next" aria-label="次の箱">${icon('box', 'large')}<small>次の箱</small></button>` : ''}`;
         row.hidden = false;
         row.lastElementChild.focus({ preventScroll: true });
       }
-      if (id === 'fit') { boatOf(save, save.pick).fit[slot] = uid; store(); button.disabled = true; button.innerHTML = icon('check'); A.cue('bell'); }
-      if (id === 'paint') { boatOf(save, save.pick).paint = uid; store(); button.disabled = true; button.innerHTML = icon('check'); A.cue('bell'); }
-      if (id === 'next') openAll(save, done);
+      wear(save, id, uid, slot, button);
+      if (id === 'next') openNext(save, done);
+      if (id === 'many') openMany(save, done, root.classList.contains('going') ? [] : got, root.classList.contains('going') ? [] : [kind]);
       if (id === 'close') { if (done) done(); else closeDialog(); }
     },
   });
 }
-export function openAll(save, done) {
-  const kind = ['secret', 'naval', 'salvage'].find((one) => save.boxes[one] > 0);
+// 出たものを、その場でいまの艦に積む・塗る
+function wear(save, id, uid, slot, button) {
+  if (id !== 'fit' && id !== 'paint') return;
+  if (id === 'fit') boatOf(save, save.pick).fit[slot] = uid; else boatOf(save, save.pick).paint = uid;
+  store();
+  button.disabled = true;
+  button.innerHTML = icon('check');
+  A.cue('bell');
+}
+const BEST_FIRST = ['secret', 'naval', 'salvage'];
+export function openNext(save, done) {
+  const kind = BEST_FIRST.find((one) => save.boxes[one] > 0);
   if (kind) openOne(save, kind, done); else done();
+}
+
+// 残りの箱をまとめて開ける。got と kinds は、ふたを開ける前の1箱があるときの、その中身と種類
+export function openMany(save, done, got = [], kinds = []) {
+  got = [...got];
+  kinds = [...kinds];
+  for (const kind of BEST_FIRST) while (save.boxes[kind] > 0) { got.push(...openBox(save, kind)); kinds.push(kind); }
+  store();
+  if (!kinds.length) { done(); return; }
+  const parts = got.reduce((sum, one) => sum + (one.parts || 0), 0);
+  // よいものを上に並べ、下（ふつうのもの）から順に見せていく。持っていた塗装は、部品の数に入れてある
+  const list = got.filter((one) => one.type === 'gear' || one.fresh && one.type === 'paint').sort((a, b) => b.rarity - a.rarity || (b.type === 'paint') - (a.type === 'paint'));
+  const best = list.length ? list[0].rarity : 0;
+  let skip = false;
+  const beat = (ms) => (skip || ms <= 0 ? null : wait(ms));
+  const name = (one) => (one.type === 'paint' ? `塗装「${PAINTS[one.paint].name}」` : GEAR[one.item.base].name);
+  dialog(`<div class="open haul"><button type="button" class="chest" data-id="lift" aria-label="${kinds.length}箱をまとめて開ける">${kinds.slice(0, 5).reverse().map((kind, i, all) => `<span class="pile" style="--i:${i - (all.length - 1) / 2}">${art(`crate:${kind}`, 'shut')}${art(`crate:${kind}:open`, 'ajar')}</span>`).join('')}<b>×${kinds.length}</b></button>
+    <p class="sum" data-help="stat:gear" hidden>${icon('gear', 'large')}+<b id="haul-parts">0</b></p><div class="tiles"></div><div class="look"></div><div class="row" hidden><button type="button" class="main" data-id="close">閉じる</button></div></div>`, {
+    wide: 'clear',
+    onPress: async ({ id, uid, slot, at }, button) => {
+      const root = $('dialog').querySelector('.open');
+      const tiles = root.querySelector('.tiles');
+      const look = (i) => {
+        const one = list[i];
+        tiles.querySelectorAll('button').forEach((tile, k) => tile.setAttribute('aria-pressed', k === i));
+        root.querySelector('.look').innerHTML = `<div class="card r${one.rarity}" style="--r:${RARITY[one.rarity].color}">${cardHtml(save, one)}</div>`;
+      };
+      if (id === 'lift' && root.classList.contains('going')) skip = true;   // もう一度触れると、最後まで一気に見せる
+      if (id === 'lift' && !root.classList.contains('going')) {
+        root.classList.add('going');
+        root.style.setProperty('--glow', RARITY[best].color);
+        A.cue('latch'); buzz(30);
+        await beat(best >= 3 ? 1100 : 650);
+        if (!root.isConnected) return;
+        root.classList.add('opened');
+        root.querySelector('.sum').hidden = false;
+        tiles.innerHTML = list.map((one, i) => `<button type="button" class="r${one.rarity} wait" data-id="see" data-at="${i}" style="--r:${RARITY[one.rarity].color}" aria-label="${RARITY[one.rarity].name} ${name(one)}" data-say="${name(one)}（${RARITY[one.rarity].name}）|触れると、下に大きく出る。">${art(one.type === 'paint' ? `boat:${save.pick}:${one.paint}:0` : `gear:${one.item.base}`)}${one.fresh ? '<em>NEW</em>' : ''}</button>`).join('');
+        countUp($('haul-parts'), parts, 700);
+        // 箱が多いほど、1つずつは早く出す。画面の遅い端末では、遅れた分を待たずに追いつく
+        const pace = Math.min(110, 1800 / list.length);
+        const slow = Math.min(420, 3500 / list.filter((one) => one.rarity >= 3).length);
+        let due = performance.now();
+        for (let i = list.length - 1; i >= 0; i -= 1) {
+          const { rarity } = list[i];
+          tiles.children[i].classList.remove('wait');
+          if (!skip) A.cue(`drop${rarity}`);
+          if (rarity >= 3 && !skip) buzz([40, 40, 120]);
+          due += rarity >= 3 ? slow : pace;
+          await beat(due - performance.now());
+          if (!root.isConnected) return;
+        }
+        if (list.length) look(0);
+        root.classList.add('done');
+        root.querySelector('.row').hidden = false;
+        root.querySelector('.row .main').focus({ preventScroll: true });
+      }
+      if (id === 'see' && root.classList.contains('done')) look(Number(at));
+      wear(save, id, uid, slot, button);
+      if (id === 'close') { if (done) done(); else closeDialog(); }
+    },
+  });
 }
 
 function cardHtml(save, one) {

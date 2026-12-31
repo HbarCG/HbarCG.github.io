@@ -37,9 +37,9 @@ export function addMods(...list) {
   return sum;
 }
 
-// 艦のもとの性能に、強化を反映した写しを作る
+// 艦のもとの性能に、強化を反映した写しを作る。頂点の艦は、生まれつきの持ち味（gift）も足す
 export function applyMods(spec, mods = {}) {
-  const m = (key) => mods[key] || 0;
+  const m = (key) => (mods[key] || 0) + ((spec.gift && spec.gift[key]) || 0);
   const up = (key) => 1 + m(key) / 100;
   return {
     ...spec,
@@ -257,6 +257,35 @@ export function boatPower(save, id) {
   return Math.round(300 + SUBS[id].cost * 0.12 + boat.level * 12 + Object.entries(mods).reduce((sum, [key, value]) => sum + (value / STATS[key].roll) * 9, 0));
 }
 
+// ─────────────────────────────── 艦の系統（配備の条件）
+// 戦功をためるだけでは買えない。手前の艦に乗り、練度を上げ、その艦で敵を沈めると、次の艦への道が開く。
+// 練度も撃沈も艦ごとの記録なので、1隻だけを使いつづけて、いちばん奥の艦へ飛ぶことはできない
+export const PATH = {
+  t209: [{ from: 'kilo', level: 3, kills: 2 }],
+  alfa: [{ from: 'kilo', level: 5, kills: 4 }],
+  la: [{ from: 't209', level: 5, kills: 4 }],
+  soryu: [{ from: 't209', level: 7, kills: 6 }],
+  akula: [{ from: 'alfa', level: 7, kills: 7 }],
+  taigei: [{ from: 'soryu', level: 12, kills: 12 }],
+  seawolf: [{ from: 'la', level: 12, kills: 15 }],
+  papa: [{ from: 'alfa', level: 14, kills: 18 }],
+  typhoon: [{ from: 'akula', level: 12, kills: 15 }],
+};
+// 条件ごとに、いまどこまで進んだか
+export const pathOf = (save, id) => (PATH[id] || []).map((need) => {
+  const have = save.owned.includes(need.from);
+  const { level = 1, kills = 0 } = (have && save.boats[need.from]) || {};
+  return { ...need, have, nowLevel: level, nowKills: kills, ok: have && level >= need.level && kills >= need.kills };
+});
+export const pathOpen = (save, id) => pathOf(save, id).every((need) => need.ok);
+export const canBuy = (save, id) => !save.owned.includes(id) && pathOpen(save, id) && save.merit >= SUBS[id].cost;
+// 次にめざす艦。乗っている艦の先にあるものを、先にすすめる
+export function nextBoat(save, id) {
+  const left = SUB_ORDER.filter((one) => !save.owned.includes(one));
+  const near = left.filter((one) => PATH[one].some((need) => save.owned.includes(need.from)));
+  return left.find((one) => pathOpen(save, one)) || near.find((one) => PATH[one].some((need) => need.from === id)) || near[0] || left[0];
+}
+
 // ─────────────────────────────── 階級
 
 export const RANKS = [[0, '少尉'], [400, '中尉'], [1200, '大尉'], [2600, '少佐'], [4800, '中佐'], [8000, '大佐'], [12500, '准将'], [19000, '少将'], [28000, '中将'], [41000, '大将'], [60000, '元帥']];
@@ -325,8 +354,8 @@ export const MEDALS = {
   quiet: { name: '無音の勝利', text: '一度も被雷せずに勝つ', n: 1, now: (s) => s.count.clean, box: 'naval' },
   deep: { name: '深淵をのぞく', text: '試験深度をこえて潜り、生きて帰る', n: 1, now: (s) => s.count.deep, box: 'naval' },
   rocket: { name: '泡の槍', text: 'シクヴァルを命中させる', n: 1, now: (s) => s.count.rocket, box: 'naval' },
-  prey: { name: '全艦種撃沈', text: '8種の艦をすべて沈める', n: 8, now: preyKinds, box: 'secret' },
-  fleet: { name: '大艦隊', text: '8隻の艦をすべて配備する', n: 8, now: (s) => s.owned.length, box: 'secret' },
+  prey: { name: '全艦種撃沈', text: `${SUB_ORDER.length}種の艦をすべて沈める`, n: SUB_ORDER.length, now: preyKinds, box: 'secret' },
+  fleet: { name: '大艦隊', text: `${SUB_ORDER.length}隻の艦をすべて配備する`, n: SUB_ORDER.length, now: (s) => s.owned.length, box: 'secret' },
   master: { name: '名艦の艦長', text: 'どれかの艦を練度20にする', n: 20, now: bestLevel, box: 'secret' },
   plus: { name: '鍛えぬく', text: '装備を＋10まで強化する', n: 10, now: (s) => Math.max(0, s.best.plus), box: 'naval' },
   legend: { name: '伝説を引き揚げる', text: '伝説の装備を手に入れる', n: 1, now: (s) => Object.values(s.seen).filter((list) => list.includes(4)).length, box: 'naval' },
@@ -368,7 +397,8 @@ export function collection(save) {
 // pay: 戦功の合計。facts: 戦いで起きたこと。記録を進め、画面で見せるための変化を返す
 export function afterBattle(save, id, pay, facts, rand = Math.random) {
   const boat = boatOf(save, id);
-  const change = { exp: pay, from: { level: boat.level, exp: boat.exp }, rankFrom: rankIndex(save.exp), rankExpFrom: save.exp, boxes: [], unlocked: 0 };
+  const change = { exp: pay, from: { level: boat.level, exp: boat.exp }, rankFrom: rankIndex(save.exp), rankExpFrom: save.exp, boxes: [], unlocked: 0, paths: [] };
+  const shut = SUB_ORDER.filter((one) => !save.owned.includes(one) && !pathOpen(save, one));
   save.merit += pay;
   save.exp += pay;
   boat.exp += pay;
@@ -376,6 +406,7 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
   if (boat.level >= MAX_LEVEL) boat.exp = 0;
   boat.kills += facts.sinks;
   boat.fights += 1;
+  change.paths = shut.filter((one) => pathOpen(save, one));   // この戦いで、配備の条件がそろった艦
   const add = (key, n) => { save.count[key] = (save.count[key] || 0) + n; };
   add('fights', 1); add('wins', facts.won ? 1 : 0); add('sinks', facts.sinks); add('hits', facts.hits); add('evades', facts.evades);
   add('spots', facts.spots); add('zone', facts.zone); add('survive', facts.alive ? 1 : 0); add('doubles', facts.sinks >= 2 ? 1 : 0);
