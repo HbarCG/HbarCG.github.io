@@ -384,6 +384,55 @@ export function drawCompass(canvas, battle, me, bearing, target, blink) {
 
 // ─────────────────────────────── 艦の損傷図
 
+// 海の断面：自艦の深さ・真下と前の海底・潜れる限界を、横から見る。bottom は図のいちばん下の深さ
+const SLICE = { back: 250, ahead: 1250 };   // 後ろと前に、何mまで映すか
+export function drawSlice(canvas, battle, me, bottom) {
+  const { c, w, h } = fit(canvas);
+  const { ocean } = battle;
+  const y = (depth) => 5 + (depth / bottom) * (h - 5);
+  const x = (ahead) => ((ahead + SLICE.back) / (SLICE.back + SLICE.ahead)) * w;
+  const bed = ocean.floor(me.x, me.z);
+  const line = (depth, color, dash) => { c.strokeStyle = color; c.lineWidth = 1.5; c.setLineDash(dash); c.beginPath(); c.moveTo(0, y(depth)); c.lineTo(w, y(depth)); c.stroke(); c.setLineDash([]); };
+  const text = (value, tx, ty, color, align) => {
+    c.font = `700 11px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    const at = clamp(ty, 8, h - 7);
+    c.lineWidth = 3; c.strokeStyle = 'rgba(2, 18, 24, .85)'; c.strokeText(value, tx, at); c.fillStyle = color; c.fillText(value, tx, at);
+  };
+  // 海
+  const sea = c.createLinearGradient(0, 0, 0, h);
+  sea.addColorStop(0, '#2f9db0'); sea.addColorStop(0.35, '#14607a'); sea.addColorStop(1, '#082c40');
+  c.fillStyle = '#b9dfe6'; c.fillRect(0, 0, w, h);
+  c.fillStyle = sea; c.fillRect(0, y(0), w, h);
+  // つぶれる深さ
+  c.fillStyle = 'rgba(225, 60, 42, .42)'; c.fillRect(0, y(me.spec.test), w, h);
+  // 海底
+  c.beginPath(); c.moveTo(0, h + 2);
+  for (let px = 0; px <= w; px += 3) {
+    const ahead = (px / w) * (SLICE.back + SLICE.ahead) - SLICE.back;
+    c.lineTo(px, y(ocean.floor(me.x + Math.sin(me.heading) * ahead, me.z - Math.cos(me.heading) * ahead)));
+  }
+  c.lineTo(w + 3, h + 2); c.closePath();
+  c.fillStyle = '#8a7a55'; c.fill();
+  c.strokeStyle = '#e3cf98'; c.lineWidth = 1.5; c.stroke();
+  line(ocean.map.layer, 'rgba(130, 235, 225, .8)', [4, 4]);
+  line(me.spec.test, COLORS.foe, []);
+  // 艦と、これから向かう深さ
+  const sx = x(0);
+  const sy = y(me.depth);
+  c.strokeStyle = 'rgba(255, 255, 255, .6)'; c.lineWidth = 1; c.setLineDash([2, 3]);
+  c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx, Math.min(h, y(bed))); c.stroke(); c.setLineDash([]);
+  c.strokeStyle = '#f2c14e'; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + 26, y(me.targetDepth ?? me.depth)); c.lineTo(sx + 44, y(me.targetDepth ?? me.depth)); c.stroke();
+  c.save(); c.translate(sx, sy); c.rotate(-(me.pitch || 0));
+  c.fillStyle = '#fff'; c.strokeStyle = '#04202a'; c.lineWidth = 1;
+  c.beginPath(); c.ellipse(0, 0, 11, 3.2, 0, 0, 7); c.rect(-1, -6, 5, 4); c.fill(); c.stroke();
+  c.restore();
+  // 数字：右に限界、艦の下に海底
+  text(`限界${Math.round(me.spec.test)}`, w - 4, y(me.spec.test) - 8, '#ffb4a6', 'right');
+  const shown = y(bed) < h - 4;
+  text(shown ? `海底${Math.round(bed)}` : `海底${Math.round(bed)}↓`, 4, shown ? y(bed) + 9 : h - 7, '#ffe9b0', 'left');
+}
+
 export function drawDamage(canvas, me) {
   const { c, w, h } = fit(canvas);
   c.clearRect(0, 0, w, h);

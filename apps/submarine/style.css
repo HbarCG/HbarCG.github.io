@@ -136,12 +136,14 @@ button:disabled { opacity: .4; cursor: default; }
 
 /* 下：操艦と兵器 */
 #panel { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 6px; padding: 8px calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l)); background: linear-gradient(transparent, rgba(3, 20, 27, .82) 60px);
-  grid-template: "damage damage state state" 32px "read read read read" auto "levers mate helm helm" 48px "levers tools tools tools" 48px "levers target target fire" 45px "levers weapon weapon fire" 45px / 112px 62px minmax(0, 1fr) 96px; }
+  grid-template: "damage state state state" 32px "read read read read" auto "levers mate helm helm" 48px "levers tools tools tools" 48px "levers target target fire" 45px "levers weapon weapon fire" 45px / 112px 62px minmax(0, 1fr) 96px; }
 #panel.auto { grid-template: "damage state state" 32px "read read read" auto "mate stances stances" 50px "tools tools tools" 48px "target weapon fire" 62px / minmax(62px, 1fr) minmax(0, 1fr) minmax(110px, 1.25fr); }
 #panel.auto .levers, #panel.auto #helm, #panel:not(.auto) #stances { display: none; }
 #damage { grid-area: damage; width: 100%; max-width: 170px; height: 32px; }
 #read .ic { width: 17px; height: 17px; }
-#state { grid-area: state; align-self: center; font-size: 13px; color: var(--warn); line-height: 1.3; text-shadow: 0 1px 3px #02141b, 0 0 6px #02141b; }
+/* 海の断面図。計器の列の右上に、上へはみ出して置く */
+#slice { grid-area: state; justify-self: end; align-self: end; width: 128px; height: 92px; border: 1px solid var(--line); border-radius: 6px; }
+#state { grid-area: state; align-self: center; margin-right: 134px; font-size: 13px; color: var(--warn); line-height: 1.3; text-shadow: 0 1px 3px #02141b, 0 0 6px #02141b; }
 #read { grid-area: read; }
 .levers { grid-area: levers; display: flex; gap: 6px; }
 #btn-auto { grid-area: mate; }
@@ -157,6 +159,7 @@ button:disabled { opacity: .4; cursor: default; }
 #throttle span.loud { box-shadow: inset 3px 0 var(--warn); }
 #throttle span.on { background: var(--go); color: #1c2520; font-weight: 700; }
 #diver i { position: absolute; left: 0; right: 0; pointer-events: none; }
+#diver [data-m]::after { content: attr(data-m); display: block; font: 600 10px/13px system-ui, sans-serif; text-align: center; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 #diver .layer { height: 0; border-top: 2px dashed rgba(130, 235, 225, .75); }
 #diver .floor { bottom: 0; background: repeating-linear-gradient(135deg, rgba(150, 135, 100, .6) 0 4px, rgba(90, 80, 60, .6) 4px 8px); }
 #diver .test { bottom: 0; background: rgba(230, 70, 50, .28); border-top: 1px solid var(--foe); }
@@ -211,7 +214,7 @@ button:disabled { opacity: .4; cursor: default; }
 #alert small { margin-left: 9px; font-size: 14px; }
 
 /* 触れると出る説明 */
-#hud #mission, #hud #score, #hud #state, #hud #read, #hud #damage, #hud #compass, #hud #log li, #hud #alert { pointer-events: auto; }
+#hud #mission, #hud #score, #hud #state, #hud #read, #hud #damage, #hud #slice, #hud #compass, #hud #log li, #hud #alert { pointer-events: auto; }
 #hud #state:empty { pointer-events: none; }
 #log li { width: fit-content; }
 #dock header p { pointer-events: auto; }
@@ -648,6 +651,7 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #panel.auto { grid-template: ". . . tools" 48px "damage state . target" 46px "read read . target" auto "mate stances . fire" 56px / 100px minmax(0, 290px) 1fr 260px; }
   #panel > * { align-self: stretch; }
   #state { align-self: center; }
+  #slice { align-self: end; }
   #read { padding: 3px 6px; background: var(--glass); border-radius: 6px; }
   #btn-target { margin-right: 133px; }
   #btn-weapon { grid-area: target; margin-left: 133px; }
@@ -670,8 +674,10 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #compass { top: calc(8px + var(--safe-t)); left: auto; right: calc(140px + var(--safe-r)); transform: none; width: calc(50% - 280px); min-width: 120px; }
   #top { right: auto; }
   #btn-chart { top: calc(8px + var(--safe-t)); }
-  #seen { left: calc(56px + var(--safe-l)); top: calc(157px + var(--safe-t)); flex-direction: row; align-items: center; }
-  #btn-ask, #hud:has(#coach:not([hidden])) #btn-ask { top: calc(150px + var(--safe-t)); }
+  #slice { justify-self: start; width: 116px; height: 80px; }
+  #state { margin: 0 0 0 122px; }
+  #seen { left: calc(56px + var(--safe-l)); top: calc(136px + var(--safe-t)); flex-direction: row; align-items: center; }
+  #btn-ask, #hud:has(#coach:not([hidden])) #btn-ask { top: calc(124px + var(--safe-t)); }
   #mini { height: 96px; }
   #btn-cam { top: calc(60px + var(--safe-t)); right: calc(132px + var(--safe-r)); }
   #coach { top: calc(56px + var(--safe-t)); font-size: 13px; line-height: 1.45; padding: 4px 11px 7px; }
@@ -713,6 +719,8 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
 }
 @media (orientation: landscape) and (min-height: 700px) {
   #panel { padding: 18px; }
+  #slice { width: 190px; height: 130px; }
+  #state { margin-right: 196px; }
   #btn-chart { width: 190px; }
   #mini { width: 188px; height: 188px; }
   #btn-cam { top: 340px; width: 190px; }
@@ -723,6 +731,10 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
 /* 背の低いスマホ */
 @media (orientation: portrait) and (max-height: 700px) {
   #dock h1 { font-size: 22px; }
+  #slice { width: 112px; height: 74px; }
+  #state { margin-right: 118px; }
+  #btn-scope { right: calc(142px + var(--safe-r)); }
+  #btn-lens { right: calc(202px + var(--safe-r)); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition: none !important; } #gains p { text-align: center; }
 #gains .art { width: 150px; display: inline-block; }

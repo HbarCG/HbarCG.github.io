@@ -12,7 +12,7 @@ import { startSurface, drawSurface } from './surface.js';
 const WATER = /* glsl */`
   vec3 waterTint(vec3 base, vec3 dir) {
     float up = dir.y;
-    vec3 c = base * mix(1.0, 0.24, smoothstep(0.0, -0.75, up));
+    vec3 c = base * mix(1.0, 0.42, smoothstep(0.0, -0.75, up));
     return mix(c, base * 2.7 + vec3(0.02, 0.06, 0.07), smoothstep(-0.05, 1.0, up) * 0.75);
   }`;
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogRay;\n#endif';
@@ -173,10 +173,10 @@ function makeSeabed(ocean) {
   const group = new THREE.Group();
   ground ||= groundTexture();
   const material = underwater(light ? new THREE.MeshLambertMaterial({ vertexColors: true, map: ground }) : new THREE.MeshStandardMaterial({ vertexColors: true, map: ground, bumpMap: ground, bumpScale: 5, roughness: 0.95 }));
-  const sand = new THREE.Color('#86836c');
-  const mud = new THREE.Color('#4d5650');
-  const rock = new THREE.Color('#2e3331');
-  const weed = new THREE.Color('#4a5a34');
+  const sand = new THREE.Color('#c2b88f');
+  const mud = new THREE.Color('#86958a');
+  const rock = new THREE.Color('#626c68');
+  const weed = new THREE.Color('#75904f');
   const color = new THREE.Color();
   const blocks = 8;
   const cells = (ocean.size - 1) / blocks;
@@ -552,11 +552,13 @@ export function drawBattle(view, me, dt, sdt) {
 
   // 深いほど暗く、青くなる。真っ暗にはせず、見える明るさを残す
   const depth = -camera.position.y;
-  const light = 0.2 + 0.8 * Math.exp(-depth / 120);
-  scene.fog.color.copy(world.tint).multiplyScalar(0.34 + light * 0.95);
-  scene.fog.density = 0.00165 + 0.0004 * (1 - light);
-  lights.sun.intensity = 0.8 + light * 3.4;
-  lights.hemi.intensity = 0.95 + light * 0.9;
+  // （本当の海は200mでほぼ真っ暗だが、地形と艦が見えないと遊べないので、明るめにしてある）
+  const light = 0.2 + 0.8 * Math.exp(-depth / 200);
+  scene.fog.color.copy(world.tint).multiplyScalar(1.05 + light * 0.85);
+  scene.fog.density = 0.00115 + 0.0003 * (1 - light);
+  lights.sun.intensity = 3 + light * 3;
+  lights.hemi.intensity = 2.6 + light * 0.9;
+  lights.rim.intensity = 2.6;
   lights.sun.position.set(s.x + 60, -s.depth + 260, s.z - 90);
   lights.sun.target.position.set(s.x, -s.depth, s.z);
   lights.rim.position.set(s.x - Math.sin(view.bearing + 0.9) * 200, -s.depth + 60, s.z + Math.cos(view.bearing + 0.9) * 200);

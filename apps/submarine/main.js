@@ -576,7 +576,7 @@ function gauges() {
   put('r-speed', `<span class="${me.cavitating ? 'loud' : ''}">${Math.abs(me.speed).toFixed(1)}</span> <small>kn</small>`);
   put('r-course', `${C.degrees(me.heading)}<small>°</small>`);
   const under = me.floorAhead - me.depth;
-  put('r-depth', `<span class="${me.depth > me.spec.test ? 'bad' : ''}">${Math.round(me.depth)}</span> <small>m</small>`);
+  put('r-depth', `<span class="${me.depth > me.spec.test ? 'bad' : ''}">${Math.round(me.depth)}</span><small>/${me.spec.test}m</small>`);
   const loud = me.noise - 95;
   put('r-noise', `<span class="${loud > 24 ? 'bad' : loud > 14 ? 'loud' : ''}">${Math.round(me.noise)}</span> <small>dB</small>`);
   if (me.spec.battery) put('r-power', `<span class="${me.battery < 0.25 ? 'bad' : ''}">${Math.round(me.battery * 100)}</span> <small>%</small>`);
@@ -600,8 +600,12 @@ function gauges() {
   const scale = 100 / deepest();
   const layer = $('diver').querySelector('.layer');
   layer.style.top = `${battle.ocean.map.layer * scale}%`;
-  $('diver').querySelector('.floor').style.height = `${clamp(100 - battle.ocean.floor(me.x, me.z) * scale, 0, 100)}%`;
-  $('diver').querySelector('.test').style.height = `${100 - me.spec.test * scale}%`;
+  const bed = battle.ocean.floor(me.x, me.z);
+  const [floorMark, testMark] = ['.floor', '.test'].map((name) => $('diver').querySelector(name));
+  floorMark.style.height = `${clamp(100 - bed * scale, 0, 100)}%`;
+  testMark.style.height = `${100 - me.spec.test * scale}%`;
+  testMark.dataset.m = Math.round(me.spec.test);
+  if (bed * scale < 92 && Math.abs(bed - me.spec.test) * scale > 9) floorMark.dataset.m = Math.round(bed); else delete floorMark.dataset.m;
   $('diver').querySelector('.now').style.top = `${clamp(me.depth * scale, 0, 100)}%`;
   const want = clamp((me.blow ? 0 : me.orderDepth) * scale, 4, 96);
   $('diver').querySelector('.want').style.top = `${want}%`;
@@ -857,6 +861,7 @@ function frame(dt) {
     gauges();
     seenPanel();
     C.drawDamage($('damage'), me);
+    C.drawSlice($('slice'), battle, me, deepest());
     C.drawCompass($('compass'), battle, me, ui.scope ? ui.aim : view.bearing, target, blink);
     const options = { target: ui.target, waypoint: ui.waypoint, blink, towed: towedReady(me), view: ui.scope ? ui.aim : view.bearing };
     if (ui.chart) {
