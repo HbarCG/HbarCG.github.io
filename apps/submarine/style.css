@@ -390,6 +390,10 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 .sortie .pic .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .sortie .pic small { position: relative; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
 .sortie .pic .ic { position: relative; }
+.sortie.menu { grid-template-columns: repeat(12, 1fr); }
+.sortie.menu button { grid-column: span 3; }
+.sortie.menu .go { grid-column: 1 / -1; }
+.sortie.menu b { font-size: 15px; white-space: nowrap; }
 .sortie .half { grid-column: span 3; }
 .sortie .go, .sortie .skip { grid-column: 1 / -1; grid-auto-flow: column; }
 .sortie .go { min-height: 58px; gap: 10px; justify-content: center; background: var(--go); color: #1a2420; border: 0; font-size: 20px; font-weight: 700; letter-spacing: .1em; }
@@ -499,7 +503,26 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 #veil { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: #04161e; }
 #veil .ic { width: 90px; height: 90px; color: #5fb3ae; animation: beckon 1s infinite; }
 
+/* 遭遇戦の隻数 */
+.counts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.counts button { display: grid; grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; min-height: 48px; padding: 4px 8px; white-space: nowrap; }
+.counts [aria-pressed="true"] { border: 3px solid var(--go); }
+.ships { display: flex; justify-content: flex-end; }
+.ships.foe { justify-content: flex-start; color: #ff9a86; }
+.ships.ally { color: var(--ally); }
+.ships .ic { flex: 0 1 15px; width: 15px; min-width: 0; height: 15px; }
+
 /* 通信対戦：入り口と、部屋 */
+.record { font-size: 15px; font-weight: 700; }
+.rules { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rules span { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; border: 1px solid var(--line); border-radius: 6px; }
+.rules span button { min-height: 44px; border: 0; background: none; font-size: 22px; }
+.rules .pic { position: relative; min-height: 46px; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.rules .pic .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rules .pic b { position: relative; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
+.rules button:disabled { opacity: 1; }
+.rules span button:disabled { opacity: .25; }
+#wakes { display: block; width: 168px; margin: 2px auto 6px; border: 1px solid var(--line); border-radius: 8px; }
 .door { position: relative; display: grid; gap: 10px; justify-items: stretch; width: min(300px, 100%); margin: 0 auto; text-align: center; }
 .door button { min-height: 52px; font-size: 17px; font-weight: 700; }
 .door .go { background: var(--go); color: #1a2420; border: 0; }
@@ -526,8 +549,10 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 
 /* 作戦の一覧と、出撃前の説明 */
 .sortie .mode { grid-column: span 3; min-height: 92px; padding: 0; border: 2px solid var(--go); display: grid; align-content: space-between; justify-items: start; }
-.sortie.three .mode { grid-column: span 2; }
-.sortie.three .mode b { font-size: 18px; letter-spacing: 0; }
+.sortie.menu .mode { grid-column: span 6; }
+.sortie.menu .mode b { font-size: 20px; }
+.sortie.menu.three .mode { grid-column: span 4; }
+.sortie.menu.three .mode b { font-size: 18px; letter-spacing: 0; }
 .mode .art, .missions .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .mode b { position: relative; padding: 5px 9px; font-size: 20px; letter-spacing: .06em; text-shadow: 0 1px 5px #000, 0 0 12px #000; }
 .mode span .ic { margin-right: 4px; }
@@ -774,13 +799,8 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #dock h1 { font-size: 24px; }
   /* 横持ちのスマホ：出撃の画面は、艦の列と出撃ボタンだけにしぼる */
   #dock[data-tab="home"] .slots { display: none; }
-  #dock[data-tab="home"] .sortie { grid-template-columns: repeat(9, 1fr); }
   .sortie .go { grid-column: 1 / -1; min-height: 46px; }
-  #dock[data-tab="home"] .sortie button:not(.mode):not(.go) { grid-column: span 3; }
-  #dock[data-tab="home"] .sortie .mode { grid-column: 1 / -1; min-height: 60px; }
-  #dock[data-tab="home"] .sortie .mode { grid-column: span 4; }
-  #dock[data-tab="home"] .sortie .mode:last-child { grid-column: span 5; }
-  #dock[data-tab="home"] .sortie.three .mode { grid-column: span 3; }
+  #dock[data-tab="home"] .sortie .mode { min-height: 60px; }
   #btn-lens { top: calc(114px + var(--safe-t)); }
   #mission { max-width: 290px; flex: 0 0 290px; }
   .sortie button:not(.mode) .tier { display: none; }   /* 遭遇戦のボタンにも同じTierが出ている */
@@ -794,7 +814,10 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   .sortie .go { font-size: 17px; letter-spacing: 0; }
   .box { padding: 12px 16px; }
   .box:has(.room) { width: min(720px, 100%); }
-  .room { grid-template: "code tiers" auto "seats riders" auto "seats row" 1fr / 1fr 1fr; gap: 8px 14px; }
+  .counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #wakes { float: left; width: 190px; margin: 0 16px 6px 0; }
+  .room { grid-template: "code rules" auto "seats tiers" auto "seats riders" auto "seats row" 1fr / 1fr 1fr; gap: 7px 14px; }
+  .room .rules { grid-area: rules; }
   .room .code { grid-area: code; margin: 0; }
   .room .seats { grid-area: seats; }
   .room .tiers { grid-area: tiers; }

@@ -1,5 +1,5 @@
 // 無音潜航：全体の進行・戦いの操作・保存。母港は dock.js、結果と箱は rewards.js、訓練は tutorial.js。
-import { SUBS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, STAGE_TIERS, stagePay } from './data.js';
+import { SUBS, TIERS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, STAGE_TIERS, stagePay } from './data.js';
 import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, groundIn, launchMissile, missileBar, rocketBar, watchers } from './engine.js';
 import { think, assist } from './ai.js';
 import { thinkShip } from './shipai.js';
@@ -125,7 +125,7 @@ function sortie(options = {}) {
   battle = duel ? duel.battle : createBattle({
     mapId, drill: Boolean(options.drill), stage: options.drill ? 1 : mission ? mission.stage : save.stage,
     seed: options.drill ? DRILL.seed : mission ? mission.seed : options.seed || Math.floor(Math.random() * 1e9),
-    rosters: options.drill ? DRILL.rosters : mission ? [[type], []] : makeRosters(type, Math.random, STAGE_TIERS[save.stage - 1]),
+    rosters: options.drill ? DRILL.rosters : mission ? [[type], []] : makeRosters(type, Math.random, STAGE_TIERS[save.stage - 1], save.many),
     player: { mods: options.drill ? DRILL.mods : boatMods(save, type), ally: options.drill ? {} : corpsMods(save, 0.5), paint: boat.paint, kills: boat.kills },
   });
   if (mission) {
@@ -328,7 +328,7 @@ function showDeath() {
 }
 
 function finish() {
-  if (ui.duel) { const { result } = battle; A.hush(); stayAwake(false); N.finished(); N.showEnd(result, { again: () => N.rematch(), home }); return; }
+  if (ui.duel) { finishDuel(); return; }
   const { result } = battle;
   const book = collection(save);
   const rate = stagePay(ui.stage) * (1 + book.bonus / 100);
@@ -345,6 +345,29 @@ function finish() {
     return;
   }
   showResult(save, { title: won ? '勝利' : result.winner < 0 ? '引き分け' : '敗北', tone: won ? 'win' : 'lose', why: result.why, lines: pay.lines, total: pay.total, rate, bonus: book.bonus, stage: ui.stage, id: ui.type, change, prey: ui.facts.prey, crew: table(0) + table(1) }, { again: () => launch(), home });
+}
+
+// 通信対戦の終わり。戦功は、ひとりの遭遇戦と同じ数え方。2人の航跡を海図に描いて見せる
+function finishDuel() {
+  const { result } = battle;
+  const book = collection(save);
+  const stage = Math.min(save.open, TIERS[ui.type] * 2 - 1);   // 強い艦を選んだだけで、もうけが大きくならないようにする
+  const rate = stagePay(stage) * (1 + book.bonus / 100);
+  Object.assign(me.stats, result.stats);
+  const won = result.winner === 0;
+  const early = won && result.time < 240 && !me.stats.hits;   // 始まってすぐ相手が降りたときは、勝ちの戦功は出ない
+  const pay = reward(early ? { ...battle, result: { winner: 1 } } : battle, me, rate);
+  const change = afterBattle(save, ui.type, pay.total, { ...ui.facts, duel: true, won: won && !early, stage, alive: result.alive, sinks: me.stats.sinks, hits: me.stats.hits, evades: me.stats.evades, spots: me.stats.spot, zone: me.stats.zone, struck: me.stats.struck });
+  store();
+  A.hush();
+  stayAwake(false);
+  N.finished();
+  const { ocean } = battle;
+  showResult(save, { title: won ? '勝利' : result.winner < 0 ? '引き分け' : '敗北', tone: won ? 'win' : 'lose', why: result.why, lines: pay.lines, total: pay.total, rate, bonus: book.bonus, stage, id: ui.type, change, prey: [], top: '<canvas id="wakes" width="440" height="440" data-help="duel:wakes"></canvas>', crew: N.crewTable(result.crew) }, {
+    again: () => { home(); N.rematch(); },
+    home: () => { N.leave(); home(); },
+  });
+  C.drawWakes($('wakes'), ocean, result);
 }
 
 // 艦を失ったあと、残りの戦いを画面に映さず計算だけで終わらせる
@@ -818,6 +841,12 @@ function filmFrame(dt, sdt) {
 
 // 通信対戦の1コマ：操艦をサーバーへ送り、写しを進める
 function advanceDuel(dt) {
+  const left = N.countdown();   // 2人が同時に動きだすまでの秒読み
+  if (left > 0) {
+    if (left !== ui.count) { ui.count = left; alertText(left > 3 ? battle.ocean.map.name : String(left), true, 1.2); A.cue('tick'); }
+    return 0;
+  }
+  if (ui.count) { ui.count = 0; $('alert').hidden = true; A.cue('bell'); }
   steer(dt);
   N.steer(me, ui);
   const events = N.flow(dt, dt * pace());
@@ -956,6 +985,7 @@ try {
   N.setCalls({
     onStart: (duel) => { if (mode === 'battle') return; launch({ duel }); },
     onEnd: () => { if (mode === 'battle') home(); },
+    record: () => save.count,
   });
   // 対戦サーバーが動いていれば「対戦」のボタンを出す。さそいの行き先（#room=合言葉）から来たら、すぐ部屋へ
   N.openForDuel().then((open) => {   // 返事がなければ、何も出さない

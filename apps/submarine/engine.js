@@ -2,7 +2,7 @@
 //
 // 座標は x が東、z が南、depth が深さ（m）。針路 heading は北が 0 で時計回り（ラジアン）。
 // 時間はすべてゲームの中の秒。画面側が「実際の何倍で進めるか」を決めて step(dt) を呼ぶ。
-import { specOf, SHIPS, ZONES, TORPEDOES, MISSILE, deepDrag, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
+import { duelMods, specOf, SHIPS, ZONES, TORPEDOES, MISSILE, deepDrag, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
 import { makeOcean, seeded } from './ocean.js';
 import { applyMods, stageMods, addMods } from './growth.js';
 
@@ -26,11 +26,12 @@ export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, dri
   const battle = {
     ocean, rand: seeded(seed ^ 0x5bd1e995), time: 0, subs: [], torpedoes: [], decoys: [], pings: [], echoes: [],
     zone: { x: 0, z: 0, r: RULES.zoneRadius, points: [0, 0], holder: -1, contested: false },
+    share: drill || !rosters[1].length ? 1 : Math.min(1, rosters[1].length / RULES.team),   // 隻数の割合（7隻で1）。少ないほど近くから始まり、海域を早く取れる
     charges: [], mines: [], missiles: [], bases: [], rockets: [], script: null, goal: null, events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
   };
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
     const mine = (team === 0 || duel) && i === 0;
-    const mods = duel ? {} : mine ? player.mods : team ? stageMods(stage) : addMods(stageMods(stage, 0.6), player.ally);
+    const mods = duel ? duelMods(type) : mine ? player.mods : team ? stageMods(stage) : addMods(stageMods(stage, 0.6), player.ally);
     battle.subs.push(createSub(battle, type, team, i, mods, mine, mine ? player : {}));
   }));
   return battle;
@@ -54,7 +55,7 @@ function createSub(battle, type, team, index, mods, player, look) {
   // 中央から左右交互に並ぶ
   const slot = (index % 2 ? 1 : -1) * Math.ceil(index / 2);
   const x = side * slot * 560 + (battle.rand() - 0.5) * 160;
-  const z = side * (RULES.startZ + Math.abs(slot) * 110);
+  const z = side * (RULES.startZ * (0.55 + 0.45 * battle.share) + Math.abs(slot) * 110);
   const floor = battle.ocean.floor(x, z);
   const depth = clamp(70 + battle.rand() * 60, 25, floor - 40);
   return {
@@ -948,14 +949,15 @@ function reload(sub, dt) {
 function holdZone(battle, dt) {
   const { zone } = battle;
   const inside = [[], []];
+  const rate = RULES.zoneRate / Math.sqrt(battle.share);
   for (const sub of battle.subs) if (!sub.dead && flat(sub, zone) < zone.r) inside[sub.team].push(sub);
   zone.contested = inside[0].length > 0 && inside[1].length > 0;
   zone.holder = zone.contested ? -1 : inside[0].length ? 0 : inside[1].length ? 1 : -1;
   for (const team of [0, 1]) {
     if (zone.holder === team) {
       const many = Math.min(3, inside[team].length);
-      zone.points[team] = Math.min(100, zone.points[team] + RULES.zoneRate * many * dt);
-      for (const sub of inside[team]) sub.stats.zone += (RULES.zoneRate * many * dt) / inside[team].length;
+      zone.points[team] = Math.min(100, zone.points[team] + rate * many * dt);
+      for (const sub of inside[team]) sub.stats.zone += (rate * many * dt) / inside[team].length;
     } else if (!inside[team].length) zone.points[team] = Math.max(0, zone.points[team] - 0.35 * dt);
   }
 }
@@ -968,7 +970,10 @@ function judge(battle) {
   else if (!left[0]) end(1, '味方部隊が全滅した');
   else if (battle.zone.points[0] >= 100) end(0, '管制海域を確保した');
   else if (battle.zone.points[1] >= 100) end(1, '管制海域を敵に確保された');
-  else if (battle.time >= RULES.timeLimit) end(-1, '時間切れ');
+  else if (battle.time >= RULES.timeLimit * (0.45 + 0.55 * battle.share)) {   // 隻数が少ないほど、制限時間も短い
+    const lead = battle.zone.points[0] - battle.zone.points[1];
+    if (Math.abs(lead) < 3) end(-1, '時間切れ'); else end(lead > 0 ? 0 : 1, lead > 0 ? '時間切れ。海域を多く確保していた' : '時間切れ。海域を多く確保されていた');
+  }
 }
 
 // ─────────────────────────────── 1歩進める（dt は 0.25 秒以下で呼ぶ）
@@ -1025,6 +1030,7 @@ export function step(battle, dt) {
 export function reward(battle, sub, pay = 1) {
   const r = RULES.reward;
   const won = battle.result && battle.result.winner === sub.team;
+  const share = battle.goal ? 1 : 0.4 + 0.6 * battle.share;   // 隻数が少ない戦いは早く終わるので、勝敗の戦功もそのぶん少ない
   const lines = [
     ['任務', battle.goal && won ? 1 : 0, battle.pay || 0],
     ['撃沈', sub.stats.sinks, sub.stats.sinks * r.sink],
@@ -1035,7 +1041,7 @@ export function reward(battle, sub, pay = 1) {
     ['海域の確保', Math.round(sub.stats.zone), sub.stats.zone * r.zone],
     ['生還', sub.dead ? 0 : 1, sub.dead ? 0 : r.survive],
     ['乗員の脱出', sub.cause === '航行不能' ? 1 : 0, r.survive / 2],
-    [won ? '勝利' : battle.result && battle.result.winner < 0 ? '引き分け' : '参加', 1, won ? r.win : battle.result && battle.result.winner < 0 ? r.draw : r.lose],
+    [won ? '勝利' : battle.result && battle.result.winner < 0 ? '引き分け' : '参加', 1, (won ? r.win : battle.result && battle.result.winner < 0 ? r.draw : r.lose) * share],
   ].filter((line) => line[1] > 0);
   const total = Math.round(lines.reduce((sum, line) => sum + line[2], 0) * pay);
   return { lines, total };

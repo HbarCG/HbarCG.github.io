@@ -1,6 +1,6 @@
 // 無音潜航：通信対戦の、部屋の画面とサーバーとのやりとり。
 // サーバーは workers/submarine/（Cloudflare）。戦いが始まったら、main.js に写し（mirror.js）を渡す。
-import { SUBS, TIERS, SUB_ORDER, tierText } from './data.js';
+import { SUBS, TIERS, SUB_ORDER, MAPS, MAP_ORDER, RULES, tierText } from './data.js';
 import { $, dialog, closeDialog, isOpen, buzz } from './dialog.js';
 import { makeMirror } from './mirror.js';
 import { art } from './gallery.js';
@@ -16,7 +16,7 @@ const NO = { none: 'その合言葉の部屋はありません', full: '部屋�
 let line = null;        // サーバーとの線
 let room = null;        // { code, token, lobby, again }。部屋にいないときは null
 let game = null;        // 対戦中の { mirror, last, sent, fresh }
-let calls = null;       // main.js から渡される { onStart, onEnd }
+let calls = null;       // main.js から渡される { onStart, onEnd, record }
 
 // サーバーが動いているときだけ「対戦」のボタンを出す
 export async function openForDuel() {
@@ -33,7 +33,7 @@ function connect(create = false) {
   const { code, token } = room;
   const now = new WebSocket(`${SERVER.replace(/^http/, 'ws')}/${code}?token=${token}${create ? '&new' : ''}`);
   line = now;
-  now.onopen = () => { room.tries = 0; };
+  now.onopen = () => { if (room) room.tries = 0; };
   now.onmessage = ({ data }) => { if (line === now) take(JSON.parse(data)); };
   now.onclose = () => {
     if (line !== now || !room) return;
@@ -41,9 +41,12 @@ function connect(create = false) {
     room.tries = (room.tries || 0) + 1;
     if (room.tries > 12) { lose('つながりませんでした'); return; }
     if (!game && !room.resting) wait('つなぎ直しています');
-    setTimeout(() => { if (room && !line) connect(); }, Math.min(4000, 500 * room.tries));
+    setTimeout(retry, Math.min(4000, 500 * room.tries));
   };
 }
+const retry = () => { if (room && !line) connect(); };
+// 別のアプリから戻ってきたら、すぐにつなぎ直す
+document.addEventListener('visibilitychange', () => { if (!document.hidden && room) { room.tries = 0; retry(); } });
 function lose(why) {
   const { resting } = room;
   leave();
@@ -63,9 +66,12 @@ export function leave() {
 
 function take(m) {
   if (m.k === 'no') {
+    if (m.why === 'none' && room.made && !game && !room.resting) { line.onclose = null; connect(true); return; }   // 自分の部屋が、留守のあいだに閉じていた
     if (m.why === 'used') { room.code = random(LETTERS, 4); line.onclose = null; connect(true); return; }   // 同じ合言葉の部屋があった
     lose(NO[m.why] || 'つながりませんでした');
   } else if (m.k === 'lobby') {
+    if (m.foe && !(room.lobby && room.lobby.foe)) { A.cue('contact'); buzz([80, 60, 80]); }   // 相手が来た
+    if (m.host) room.made = true;
     room.lobby = m;
     // 長く切れているあいだに、対戦が終わっていた
     if (game && !m.playing && !game.mirror.battle.result) { lose('通信が切れて、対戦は終わりました'); return; }
@@ -73,7 +79,7 @@ function take(m) {
   } else if (m.k === 'start') {
     if (game && game.seed === m.seed) return;   // つなぎ直しただけ。いまの写しを使いつづける
     room.resting = false;
-    game = { seed: m.seed, mirror: makeMirror(m), events: [], seen: performance.now(), sent: '', sentAt: 0, away: false };
+    game = { seed: m.seed, mirror: makeMirror(m), events: [], begins: performance.now() + m.wait * 1000, seen: performance.now() + m.wait * 1000, sent: '', sentAt: 0, away: false };
     if (isOpen()) closeDialog();
     calls.onStart(game.mirror);
   } else if (m.k === 's' && game) {
@@ -85,6 +91,8 @@ function take(m) {
 
 // ─────────────────────────────── 対戦中（main.js から毎コマ呼ばれる）
 
+// 動きだすまでの残りの秒数
+export const countdown = () => Math.max(0, Math.ceil((game.begins - performance.now()) / 1000));
 // 時間を進めて、起きたことを返す
 export function flow(dt, sdt) {
   if (performance.now() - game.seen < 1500) game.mirror.flow(sdt, dt);   // 知らせが止まったら、勝手に進めない
@@ -120,14 +128,15 @@ function message(text) { dialog(`<div class="about"><h2>対戦</h2><p>${text}</p
 function wait(text) { dialog(`<div class="about"><h2>対戦</h2><p>${text}…</p></div><div class="row">${quitRow}</div>`, { onPress: () => { leave(); closeDialog(); } }); }
 
 function enter(code, create) {
-  room = { code, token: random('abcdefghijkmnpqrstuvwxyz23456789', 24), lobby: null, resting: false };
+  room = { code, made: create, token: random('abcdefghijkmnpqrstuvwxyz23456789', 24), lobby: null, resting: false };
   wait('つないでいます');
   connect(create);
 }
 
 // 入り口：部屋を作るか、合言葉で入る
 export function showDuel(code = '') {
-  dialog(`<div class="about"><h2>対戦</h2></div>
+  const { duels, duelWins } = calls.record();
+  dialog(`<div class="about"><h2>対戦</h2>${duels ? `<p class="record" data-help="duel:record">${icon('flag', 'gold')}${duelWins}勝　${duels}戦</p>` : ''}</div>
     <div class="door"><button type="button" class="go" data-id="make" data-help="duel:make">${icon('flag')}部屋を作る</button>
     <p>または</p>
     <label data-help="duel:code"><input id="duel-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="合言葉" aria-label="合言葉" value="${/^[A-Z0-9]{4}$/.test(code) ? code : ''}"></label>
@@ -155,20 +164,25 @@ async function invite(button) {
 let scroll = 0;
 function showRoom() {
   const { lobby } = room;
-  const { you, foe, host, tier } = lobby;
+  const { you, foe, host, tier, many, map } = lobby;
+  const locked = host ? '' : 'disabled';
   const list = document.querySelector('#dialog .riders');
   if (list) scroll = list.scrollLeft;
-  const seat = (one, name, kind) => `<div class="seat ${kind} ${one && one.ready ? 'set' : ''}"><small>${name}</small>${one ? `${art(`boat:${one.boat}:black:0`, '', SUBS[one.boat].name)}<b>${SUBS[one.boat].name}</b><i>${one.here ? (one.ready ? `${icon('check')}準備よし` : 'えらび中') : '切れています'}</i>` : `<span class="nobody">${icon('sub', 'large')}</span><i>待っています</i>`}</div>`;
+  const seat = (one, name, kind) => `<div class="seat ${kind} ${one && one.ready ? 'set' : ''}"><small>${name}${one && you.wins + ((foe && foe.wins) || 0) ? `　${one.wins}勝` : ''}</small>${one ? `${one.boat ? `${art(`boat:${one.boat}:black:0`, '', SUBS[one.boat].name)}<b>${SUBS[one.boat].name}</b>` : `<span class="nobody secret">${icon('sub', 'large')}</span><b>？</b>`}<i>${one.here ? (one.ready ? `${icon('check')}準備よし` : 'えらび中') : 'はなれています'}</i>` : `<span class="nobody">${icon('sub', 'large')}</span><i>待っています</i>`}</div>`;
   dialog(`<div class="room"><p class="code" data-help="duel:code"><small>合言葉</small><b>${lobby.code}</b>${foe ? '' : `<button type="button" data-id="invite" data-help="duel:invite">${icon('share')}さそう</button>`}</p>
     <div class="seats">${seat(you, 'あなた', 'ally')}${seat(foe, '相手', 'foe')}</div>
-    <div class="tiers" data-help="duel:tier">${[1, 2, 3, 4, 5].map((one) => `<button type="button" data-tier="${one}" aria-pressed="${one === tier}" ${host ? '' : 'disabled'}>${tierText(one)}</button>`).join('')}</div>
+    <div class="rules"><span data-help="duel:many"><button type="button" data-many="${many - 1}" aria-label="隻数を減らす" ${host && many > 1 ? '' : 'disabled'}>−</button><b>${many} 対 ${many}</b><button type="button" data-many="${many + 1}" aria-label="隻数を増やす" ${host && many < RULES.team ? '' : 'disabled'}>＋</button></span>
+      <button type="button" class="pic" data-map="${['any', ...MAP_ORDER][(MAP_ORDER.indexOf(map) + 2) % (MAP_ORDER.length + 1)]}" data-help="duel:map" ${locked}>${map === 'any' ? icon('dice') : art(`map:${map}`)}<b>${map === 'any' ? 'おまかせ' : MAPS[map].name}</b></button></div>
+    <div class="tiers" data-help="duel:tier">${[1, 2, 3, 4, 5].map((one) => `<button type="button" data-tier="${one}" aria-pressed="${one === tier}" ${locked}>${tierText(one)}</button>`).join('')}</div>
     <div class="riders">${SUB_ORDER.filter((id) => TIERS[id] === tier).map((id) => `<button type="button" data-boat="${id}" data-say="${SUBS[id].name}|${SUBS[id].text}" aria-pressed="${id === you.boat}">${art(`boat:${id}:black:0`, '', SUBS[id].name)}<small>${SUBS[id].name}</small></button>`).join('')}</div>
     <div class="row">${quitRow}<button type="button" class="main" data-id="ready" data-help="duel:ready">${you.ready ? '選びなおす' : `${icon('check')}準備よし`}</button></div></div>`, {
-    onPress: ({ id, tier: grade, boat }, button) => {
+    onPress: ({ id, tier: grade, boat, many: ships, map: sea }, button) => {
       if (id === 'leave') { leave(); closeDialog(); }
       if (id === 'invite') invite(button);
       if (id === 'ready') tell({ c: 'ready', on: !you.ready });
       if (grade) tell({ c: 'tier', tier: Number(grade) });
+      if (ships) tell({ c: 'rule', many: Number(ships) });
+      if (sea) tell({ c: 'rule', map: sea });
       if (boat) tell({ c: 'boat', id: boat });
     },
   });
@@ -178,13 +192,7 @@ function showRoom() {
 // 部屋で待つあいだ、線が切られないように、ときどき合図を送る（サーバーは、合図が来るたびに計算の持ち時間が戻る）
 setInterval(() => { if (room && !game) tell({ c: 'hi' }); }, 5000);
 
-export function showEnd(result, { again, home }) {
-  const won = result.winner === 0;
+export function crewTable(crew) {
   const row = (one) => `<tr class="${one.dead ? 'gone' : ''} ${one.you ? 'you' : ''}"><td>${one.you ? 'あなた　' : one.pilot ? '相手　' : ''}${SUBS[one.type].name}${one.dead ? `（${one.dead}）` : ''}</td>${one.stats.map((n) => `<td>${n}</td>`).join('')}</tr>`;
-  const table = (own) => `<table class="crew"><tr><th>${own ? '味方' : '敵'}</th><th>発射</th><th>命中</th><th>撃沈</th></tr>${result.crew.filter((one) => one.own === own).map(row).join('')}</table>`;
-  dialog(`<h2 class="result ${won ? 'win' : 'lose'}">${won ? '勝利' : result.winner < 0 ? '引き分け' : '敗北'}</h2><p class="why">${result.why}</p>${table(true)}${table(false)}
-    <div class="row"><button type="button" data-id="home" aria-label="母港へ">${icon('home', 'large')}</button><button type="button" class="main" data-id="again">${icon('undo')}もう一戦</button></div>`, {
-    onPress: ({ id }) => { if (id === 'home') { leave(); closeDialog(); home(); } if (id === 'again') { home(); again(); } },
-  });
-  A.cue(won ? 'win' : 'lose');
+  return [true, false].map((own) => `<table class="crew"><tr><th>${own ? '味方' : '敵'}</th><th>発射</th><th>命中</th><th>撃沈</th></tr>${crew.filter((one) => one.own === own).map(row).join('')}</table>`).join('');
 }

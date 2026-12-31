@@ -39,6 +39,17 @@ export const MAPS = {
 };
 export const MAP_ORDER = ['seamount', 'strait', 'canyon', 'trench'];
 
+// 通信対戦だけの手直し。同じTierでも艦の強さには差があるので、不利な艦は乗員の腕をよく（＋）、有利な艦は控えめ（−）にする。
+// 数字は、自動の艦長どうしを何百戦もさせて、勝率が5割に近づくように決めた
+export const DUEL_EDGE = {
+  kilo: -4, t209: 6, sturgeon: 2.5, november: 7, foxtrot: -5, walrus: -2, juliett: -4.5,
+  gotland: 0.5, la: 3.5, skipjack: 10, tango: -11, permit: 3, echo2: -4,
+  soryu: 0, trafalgar: 9, victor: 4.5, akula: -7, sierra: -6, charlie: 1,
+  t212: 2, astute: 12, alfa: 9.5, delta: -9.5, yasen: -5.5, oscar: -7,
+  taigei: -2, seawolf: 14, papa: 3, typhoon: -12, mike: -1.5, ohio: -1.5,
+};
+export const duelMods = (id) => { const k = DUEL_EDGE[id] || 0; return { noise: k * 0.5, ear: k * 0.5, hull: k * 2, reload: k * 4 }; };
+
 export const RULES = {
   half: 4600,            // 海域の広さ（中心から端まで）
   startZ: 3500,          // 両軍が出発する位置

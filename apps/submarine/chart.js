@@ -48,6 +48,32 @@ export function fit(canvas) {
 let sheet = null;
 export function drawSheet(ocean, light) { sheet = terrain(ocean, light ? 560 : 900); }
 
+// 通信対戦のあとの答え合わせ：2人がたどった道と、沈んだ場所
+export function drawWakes(canvas, ocean, { paths, lost }) {
+  const c = canvas.getContext('2d');
+  const size = canvas.width;
+  const half = RULES.half + 100;
+  const ground = terrain(ocean, 260);
+  const cut = (260 * (ocean.reach - half)) / (ocean.reach * 2);
+  c.drawImage(ground, cut, cut, 260 - cut * 2, 260 - cut * 2, 0, 0, size, size);
+  const at = (v) => ((v + half) / (half * 2)) * size;
+  c.strokeStyle = 'rgba(255, 255, 255, .5)'; c.lineWidth = 2;
+  c.beginPath(); c.arc(at(0), at(0), (RULES.zoneRadius / (half * 2)) * size, 0, 7); c.stroke();
+  c.lineWidth = 4;
+  for (const [x, z, team] of lost) { const [a, b] = [at(x), at(z)]; c.strokeStyle = team ? COLORS.foe : COLORS.ally; c.globalAlpha = 0.75; c.beginPath(); c.moveTo(a - 7, b - 7); c.lineTo(a + 7, b + 7); c.moveTo(a + 7, b - 7); c.lineTo(a - 7, b + 7); c.stroke(); }
+  c.globalAlpha = 1; c.lineCap = c.lineJoin = 'round';
+  paths.forEach((path, team) => {
+    if (path.length < 4) return;
+    for (const [color, width] of [['rgba(2, 18, 24, .7)', 9], [team ? COLORS.foe : COLORS.ally, 5]]) {
+      c.strokeStyle = color; c.lineWidth = width;
+      c.beginPath(); for (let i = 0; i < path.length; i += 2) c.lineTo(at(path[i]), at(path[i + 1])); c.stroke();
+    }
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(at(path[0]), at(path[1]), 6, 0, 7); c.fill();
+    const n = path.length;
+    boat(c, at(path[n - 2]), at(path[n - 1]), Math.atan2(path[n - 2] - path[n - 4], path[n - 3] - path[n - 1]), 15, team ? COLORS.foe : COLORS.ally, true);
+  });
+}
+
 // 海底の地形を真上から見た絵
 export function terrain(ocean, size) {
   const sheet = document.createElement('canvas');

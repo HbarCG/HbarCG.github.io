@@ -6,13 +6,14 @@
 import { createBattle, step, fire, ping, dropDecoy, fate, watchers, clamp, wrap, flat, bearingTo } from '../../apps/submarine/engine.js';
 import { makeOcean } from '../../apps/submarine/ocean.js';
 import { think, assist } from '../../apps/submarine/ai.js';
-import { TIERS, SUB_ORDER, SUBS, MAP_ORDER, ALLY_STAGE, TORPEDOES } from '../../apps/submarine/data.js';
+import { TIERS, SUB_ORDER, SUBS, MAP_ORDER, ALLY_STAGE, TORPEDOES, RULES } from '../../apps/submarine/data.js';
 
 export const TICK = 200;          // 何ミリ秒ごとに進めて送るか
 const SPEED = 4;                  // 時間の速さ（ゲームの中の秒 ÷ 本当の秒）
-const MATES = 2;                  // 自動で動く味方の数
+const START = 4;                  // 2人がそろってから、動きだすまでの秒数
 const SEE = 900;                  // 敵の姿をそのまま見せる距離（m）
-const COME_BACK = 45;             // 切れた相手を待つ秒数
+const COME_BACK = 45;             // 対戦中に切れた相手を待つ秒数
+const AWAY = 300;                 // 部屋で待つあいだに切れた人を待つ秒数（さそいを送るために、別のアプリを開くと切れる）
 const WAIT = 600;                 // 対戦が始まらない部屋を閉じるまでの秒数
 
 const ofTier = (tier) => SUB_ORDER.filter((id) => TIERS[id] === tier);
@@ -23,12 +24,12 @@ const number = (v, low, high, other) => (Number.isFinite(v) ? clamp(v, low, high
 export class Room {
   // deliver(席の合図, 送る中身) は、worker.js が渡す
   constructor(code, deliver) {
-    Object.assign(this, { code, deliver, seats: [null, null], tier: 1, battle: null, idle: 0 });
+    Object.assign(this, { code, deliver, seats: [null, null], tier: 1, many: 3, map: 'any', battle: null, idle: 0 });
     this.prepare();
   }
   // つぎの海を選んでおく。海底は、部屋で待つあいだに少しずつ作る（tick）
   prepare() {
-    this.sea = makeOcean(MAP_ORDER[Math.floor(Math.random() * MAP_ORDER.length)], Math.floor(Math.random() * 1e9), true);
+    this.sea = makeOcean(this.map === 'any' ? MAP_ORDER[Math.floor(Math.random() * MAP_ORDER.length)] : this.map, Math.floor(Math.random() * 1e9), true);
     this.seaReady = false;
   }
   get ready() { return this.seaReady && this.seats.every((one) => one && one.here && one.ready); }
@@ -43,7 +44,7 @@ export class Room {
     if (i < 0) {
       i = this.battle ? -1 : this.seats.indexOf(null);
       if (i < 0) return false;
-      this.seats[i] = { token, boat: ofTier(this.tier)[0], ready: false };
+      this.seats[i] = { token, boat: ofTier(this.tier)[0], ready: false, wins: 0 };
     }
     Object.assign(this.seats[i], { here: true, gone: 0 });
     this.idle = 0;
@@ -60,8 +61,8 @@ export class Room {
   lobby() {
     this.seats.forEach((seat, i) => {
       if (!seat || !seat.here) return;
-      const show = (one) => one && { boat: one.boat, ready: one.ready, here: one.here };
-      this.send(i, { k: 'lobby', code: this.code, host: i === 0, tier: this.tier, you: show(seat), foe: show(this.seats[1 - i]), playing: Boolean(this.battle) });
+      const show = (one) => one && { ready: one.ready, here: one.here, wins: one.wins };   // 相手がどの艦を選んだかは、知らせない
+      this.send(i, { k: 'lobby', code: this.code, host: i === 0, tier: this.tier, many: this.many, map: this.map, you: { ...show(seat), boat: seat.boat }, foe: show(this.seats[1 - i]), playing: Boolean(this.battle) });
     });
   }
 
@@ -76,6 +77,10 @@ export class Room {
       if (m.c === 'tier' && i === 0 && [1, 2, 3, 4, 5].includes(m.tier)) {
         this.tier = m.tier;
         for (const one of this.seats) if (one) Object.assign(one, { boat: ofTier(m.tier)[0], ready: false });
+      } else if (m.c === 'rule' && i === 0) {   // 1つの軍の隻数と、海域
+        if (Number.isInteger(m.many)) this.many = clamp(m.many, 1, RULES.team);
+        if (m.map === 'any' || MAP_ORDER.includes(m.map)) { this.map = m.map; this.prepare(); }
+        for (const one of this.seats) if (one) one.ready = false;
       } else if (m.c === 'boat' && TIERS[m.id] === this.tier && Object.hasOwn(SUBS, m.id)) Object.assign(seat, { boat: m.id, ready: false });
       else if (m.c === 'ready') seat.ready = m.on === true;
       else return;
@@ -110,22 +115,29 @@ export class Room {
 
   begin() {
     const pool = ofTier(this.tier);
-    const mates = Array.from({ length: MATES }, () => pool[Math.floor(Math.random() * pool.length)]);   // 味方の顔ぶれは、両軍同じ
+    const mates = Array.from({ length: this.many - 1 }, () => pool[Math.floor(Math.random() * pool.length)]);   // 味方の顔ぶれは、両軍同じ
     this.setting = { map: this.sea.mapId, seed: this.sea.seed, rosters: this.seats.map((seat) => [seat.boat, ...mates]) };
     this.battle = createBattle({ mapId: this.setting.map, seed: this.setting.seed, rosters: this.setting.rosters, duel: true, sea: this.sea });
+    this.start = START;
+    this.paths = [[], []];   // 2人の航跡。終わったあとの海図に描く
     for (const seat of this.seats) Object.assign(seat, { ready: false, auto: false, stance: 'advance', target: null, way: null });
     this.seats.forEach((seat, i) => this.send(i, this.opening(i)));
   }
   // はじめに1度だけ送る。敵の艦種は書かない
   opening(i) {
     const { subs } = this.battle;
-    return { k: 'start', map: this.setting.map, seed: this.setting.seed, mine: subs.filter((sub) => sub.team === i).map((sub) => ({ id: sub.id, type: sub.type, name: sub.name })), foes: subs.filter((sub) => sub.team !== i).map((sub) => sub.id) };
+    return { k: 'start', wait: this.start, map: this.setting.map, seed: this.setting.seed, mine: subs.filter((sub) => sub.team === i).map((sub) => ({ id: sub.id, type: sub.type, name: sub.name })), foes: subs.filter((sub) => sub.team !== i).map((sub) => sub.id) };
   }
   end(winner, why) {
     const { battle } = this;
     if (battle.result) return;
     battle.result = { winner, why, time: battle.time };
     battle.events.push({ type: 'end', winner, why });
+    this.score();
+  }
+  score() {
+    const { winner } = this.battle.result;
+    if (winner >= 0 && this.seats[winner]) this.seats[winner].wins += 1;
   }
   quit(i) {
     if (this.battle && !this.battle.result) { this.end(1 - i, '相手が降りた'); this.flush(); }
@@ -143,7 +155,7 @@ export class Room {
     this.seats.forEach((seat, i) => {
       if (!seat || seat.here) return;
       seat.gone += dt;
-      if (seat.gone > COME_BACK) this.quit(i);
+      if (seat.gone > (this.battle ? COME_BACK : AWAY)) this.quit(i);
     });
     if (!this.seats.some(Boolean)) return false;
     const { battle } = this;
@@ -154,6 +166,9 @@ export class Room {
       return this.idle < WAIT;
     }
     if (battle.result) { this.battle = null; this.prepare(); this.tidy(); this.lobby(); return true; }   // 終わったら、そのまま部屋に残って再戦できる
+    if (this.start > 0) { this.start -= dt; return true; }
+    this.beat = (this.beat || 0) + 1;
+    if (this.beat % 8 === 0) for (const sub of battle.subs) if (sub.player) this.paths[sub.team].push(Math.round(sub.x), Math.round(sub.z));
     for (let n = 0; n < SPEED; n += 1) {
       for (const sub of battle.subs) {
         if (sub.dead) continue;
@@ -163,6 +178,7 @@ export class Room {
         else sub.careful = false;
       }
       step(battle, dt);
+      if (battle.result) { this.score(); break; }
       const lost = [0, 1].filter((team) => battle.subs.some((sub) => sub.player && sub.team === team && sub.dead));
       if (lost.length) this.end(lost.length > 1 ? -1 : 1 - lost[0], lost.length > 1 ? '相打ち' : '相手の艦を沈めた');
       if (battle.result) break;
@@ -234,7 +250,8 @@ export class Room {
       case 'hit': return mine || sub.team === team || event.owner === me || (me.tracks.get(sub.id) || {}).held ? { type, sub: sub.id, owner: event.owner === me ? me.id : 0, kind: event.kind, fate: event.owner === me ? [fate(sub).wet, fate(sub).soon ? 1 : 0, fate(sub).hits] : null } : null;
       case 'sunk': return { type, sub: sub.id, boat: sub.type, killer: event.killer ? event.killer.id : 0, cause: event.cause };
       case 'implode': return { type, sub: sub.id };
-      case 'end': return { type, winner: event.winner < 0 ? -1 : event.winner === team ? 0 : 1, why: this.reason(event, team), crew: this.battle.subs.map((one) => ({ own: one.team === team, you: one === me, pilot: one.player, type: one.type, dead: one.dead ? one.cause : '', stats: [one.stats.fired, one.stats.hits, one.stats.sinks] })) };
+      case 'end': return { type, winner: event.winner < 0 ? -1 : event.winner === team ? 0 : 1, why: this.reason(event, team), time: Math.round(this.battle.time), stats: me.stats, alive: !me.dead,
+        paths: [this.paths[team], this.paths[1 - team]], lost: this.battle.subs.filter((one) => one.dead).map((one) => [Math.round(one.x), Math.round(one.z), one.team === team ? 0 : 1]), crew: this.battle.subs.map((one) => ({ own: one.team === team, you: one === me, pilot: one.player, type: one.type, dead: one.dead ? one.cause : '', stats: [one.stats.fired, one.stats.hits, one.stats.sinks] })) };
       default: return mine ? { type, sub: sub.id, knots: event.knots, strain: event.strain, kind: event.kind } : null;
     }
   }
@@ -243,6 +260,8 @@ export class Room {
     const won = winner === team;
     if (why === '相手の艦を沈めた') return won ? why : '自分の艦を失った';
     if (why === '相手が降りた') return won ? why : '対戦から降りた';
+    if (/^時間切れ/.test(why)) return won ? '時間切れ。海域を多く確保していた' : '時間切れ。海域を多く取られていた';
+    if (/全滅/.test(why)) return won ? '敵部隊を全滅させた' : '味方部隊が全滅した';
     return won ? '管制海域を確保した' : '管制海域を取られた';
   }
 }

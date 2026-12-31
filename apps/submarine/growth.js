@@ -406,6 +406,8 @@ export const MEDALS = {
   stars: { name: '完全な航海', text: '作戦の星をすべて集める', n: MISSIONS.length * 3, now: storyStars, box: 'secret' },
   corps1: { name: '一芸の部隊', text: '部隊の力を、どれか1つ10段まで上げる', n: 10, now: (s) => Math.max(0, ...Object.values(s.corps).map((one) => one.level)), box: 'secret' },
   corps7: { name: '万能の部隊', text: '部隊の7つの力を、すべて5段まで上げる', n: 7, now: (s) => Object.values(s.corps).filter((one) => one.level >= 5).length, box: 'secret' },
+  duel1: { name: '好敵手', text: '通信対戦で勝つ', n: 1, now: (s) => s.count.duelWins, box: 'naval' },
+  duel10: { name: '海の決闘者', text: '通信対戦で10回勝つ', n: 10, now: (s) => s.count.duelWins, box: 'secret' },
   painter: { name: '塗装工', text: '塗装を8種そろえる', n: 8, now: (s) => s.paints.length, box: 'naval' },
   peak: { name: '頂に立つ', text: 'どれかの系統の、いちばん奥の艦を配備する', n: 1, now: peaks, box: 'secret' },
   peaks: { name: '六つの頂', text: `${Object.keys(LINES).length}つの系統の、いちばん奥の艦をすべて配備する`, n: Object.keys(LINES).length, now: peaks, box: 'secret' },
@@ -439,8 +441,10 @@ export function collection(save) {
 
 // pay: 戦功の合計。facts: 戦いで起きたこと。記録を進め、画面で見せるための変化を返す
 export function afterBattle(save, id, pay, facts, rand = Math.random) {
-  const boat = boatOf(save, id);
-  const learnt = Math.round(pay * learnRate(save));   // 「教導」のぶん、艦の経験が増える
+  // 通信対戦では、持っていない艦にも乗れる。そのときは艦の経験はたまらず、戦功と部隊の力だけが上がる
+  const mine = save.owned.includes(id);
+  const boat = mine ? boatOf(save, id) : { ...boatOf(blank(), id) };
+  const learnt = mine ? Math.round(pay * learnRate(save)) : 0;   // 「教導」のぶん、艦の経験が増える
   const key = corpsKey(id);
   const corps = { key, from: { ...corpsOf(save, key) } };
   const change = { corps, exp: learnt, from: { level: boat.level, exp: boat.exp }, rankFrom: rankIndex(save.exp), rankExpFrom: save.exp, boxes: [], unlocked: 0, paths: [] };
@@ -461,6 +465,7 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
   for (const type of facts.prey) save.prey[type] = (save.prey[type] || 0) + 1;
   save.best.sinks = Math.max(save.best.sinks, facts.sinks);
   add('strikes', facts.strikes || 0);
+  if (facts.duel) { add('duels', 1); add('duelWins', facts.won ? 1 : 0); }
   // 物語の作戦：取れた星を書き足す。はじめて果たしたとき、星が3つそろったときに、特別な箱がある
   if (facts.story && facts.won) {
     const before = save.story[facts.story] || 0;
@@ -468,7 +473,7 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
     save.story[facts.story] = now;
     change.story = { before, now };
   }
-  if (facts.won && !facts.story) {
+  if (facts.won && !facts.story && !facts.duel) {
     save.best.stage = Math.max(save.best.stage, facts.stage);
     if (facts.stage >= save.open && save.open < STAGES.length) { save.open += 1; change.unlocked = save.open; }
   }
@@ -494,8 +499,8 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
 
 const blank = () => ({
   version: 2, merit: 0, exp: 0, corps: {}, parts: 0, owned: ['kilo'], pick: 'kilo', boats: {}, items: [], seen: {}, paints: ['black'], boxes: { salvage: 0, naval: 0, secret: 0 }, dry: 0,
-  tasks: [], lastTask: '', medals: [], prey: {}, best: { sinks: 0, stage: 0, plus: 0 }, story: {}, stage: 1, open: 1, map: 'any', rate: 4, trained: false, helper: null, light: null, full: null, told: [],
-  count: { fights: 0, wins: 0, sinks: 0, hits: 0, evades: 0, spots: 0, zone: 0, survive: 0, doubles: 0, clean: 0, deep: 0, rocket: 0, strikes: 0, boxes: 0, upgrades: 0, tasks: 0 },
+  tasks: [], lastTask: '', medals: [], prey: {}, best: { sinks: 0, stage: 0, plus: 0 }, story: {}, stage: 1, open: 1, map: 'any', many: 7, rate: 4, trained: false, helper: null, light: null, full: null, told: [],
+  count: { fights: 0, wins: 0, sinks: 0, hits: 0, evades: 0, spots: 0, zone: 0, survive: 0, doubles: 0, clean: 0, deep: 0, rocket: 0, strikes: 0, boxes: 0, upgrades: 0, tasks: 0, duels: 0, duelWins: 0 },
 });
 
 // 保存してあった記録を読む。はじめの版の記録も、失わないように引きつぐ
@@ -527,6 +532,7 @@ export function readSave(raw, rand = Math.random) {
   save.tasks = save.tasks.filter((task) => task && TASKS[task.id]).slice(0, 3);
   save.open = clamp(Math.round(save.open) || 1, 1, STAGES.length);
   save.stage = clamp(Math.round(save.stage) || 1, 1, save.open);
+  save.many = clamp(Math.round(save.many) || 7, 1, 7);
   for (const id of save.owned) boatOf(save, id);
   // 部隊の力がなかったころの記録には、これまで艦に乗ってきたぶんの経験をわたす
   if (!old.corps) for (const id of save.owned) { const { level, exp } = boatOf(save, id); let all = exp; for (let i = 1; i < level; i += 1) all += levelNeed(i); growCorps(save, corpsKey(id), all); }

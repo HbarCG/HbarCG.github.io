@@ -102,14 +102,15 @@ function radar(id) {
 
 function home() {
   return `${heading()}${level(looking)}${slots(true)}${fleet()}
-    <div class="sortie ${duel ? 'three' : ''}">
+    <div class="sortie menu ${duel ? 'three' : ''}">
       <button type="button" data-do="stage" data-help="do:stage">${pips(save.stage, STAGES.length)}<small>敵 Lv.${save.stage}</small>${tier(STAGE_TIERS[save.stage - 1])}</button>
       <button type="button" data-do="map" data-help="do:map" class="pic">${save.map === 'any' ? icon('dice') : art(`map:${save.map}`)}<small>${save.map === 'any' ? 'おまかせ' : MAPS[save.map].name}</small></button>
+      <button type="button" data-do="count" data-help="do:count">${icon('sub')}<b>${save.many} 対 ${save.many}</b></button>
       <button type="button" data-do="setup" data-help="do:setup">${icon('sliders')}<small>設定</small></button>
       ${save.trained ? '' : `<button type="button" class="go" data-do="drill" data-help="do:drill">${icon('wheel')}訓練航海</button>`}
       <button type="button" class="mode" data-do="story" data-help="do:story">${art(`scene:${nextMission().id}`)}<b>作戦</b><span>${icon('star', 'gold')}${allStars()}/${MISSIONS.length * 3}</span></button>
-      <button type="button" class="mode" data-do="go" data-help="do:go">${art('scene:hunter')}<b>遭遇戦</b><span>${icon('sub')}7 × 7</span>${tier(STAGE_TIERS[save.stage - 1])}</button>
-      ${duel ? `<button type="button" class="mode" data-do="duel" data-help="do:duel">${art('scene:arrow')}<b>対戦</b><span>${icon('sub')}1 × 1</span></button>` : ''}
+      <button type="button" class="mode" data-do="go" data-help="do:go">${art('scene:hunter')}<b>遭遇戦</b><span>${icon('sub')}${save.many} 対 ${save.many}</span>${tier(STAGE_TIERS[save.stage - 1])}</button>
+      ${duel ? `<button type="button" class="mode" data-do="duel" data-help="do:duel">${art('scene:arrow')}<b>対戦</b><span>${icon('share')}合言葉</span></button>` : ''}
     </div>`;
 }
 
@@ -239,7 +240,7 @@ function box() {
 
 // ─────────────────────────────── 図鑑
 
-const MEDAL_ICONS = { first: 'anchor', blood: 'sunk', victory: 'flag', ten: 'sunk', fifty: 'sunk', hundred: 'sunk', double: 'torpedo', ace: 'merit', dodge: 'turn', ghost: 'noise', home: 'home', ears: 'ear', zone: 'zone', quiet: 'noise', deep: 'depth', rocket: 'cav', prey: 'book', fleet: 'sub', master: 'wheel', plus: 'hammer', legend: 'gear', stage5: 'hull', stage10: 'warhead', painter: 'pen', corps1: 'corps', corps7: 'corps', giant: 'ship', surface: 'ship', arrow: 'missile', story5: 'flag', story10: 'flag', stars: 'star' };
+const MEDAL_ICONS = { first: 'anchor', blood: 'sunk', victory: 'flag', ten: 'sunk', fifty: 'sunk', hundred: 'sunk', double: 'torpedo', ace: 'merit', dodge: 'turn', ghost: 'noise', home: 'home', ears: 'ear', zone: 'zone', quiet: 'noise', deep: 'depth', rocket: 'cav', prey: 'book', fleet: 'sub', master: 'wheel', plus: 'hammer', legend: 'gear', stage5: 'hull', stage10: 'warhead', duel1: 'flag', duel10: 'wise', painter: 'pen', corps1: 'corps', corps7: 'corps', giant: 'ship', surface: 'ship', arrow: 'missile', story5: 'flag', story10: 'flag', stars: 'star' };
 export const medalArt = (id, have) => medal(Object.keys(G.MEDALS).indexOf(id), MEDAL_ICONS[id] || 'merit', have, G.MEDALS[id].box);
 
 function book() {
@@ -375,6 +376,11 @@ function act(name, one) {
   }
   if (name === 'map') {
     dialog(`<div class="maps"><button type="button" data-id="any" aria-pressed="${save.map === 'any'}">${icon('dice')}<b>おまかせ</b></button>${MAP_ORDER.map((id) => `<button type="button" data-id="${id}" data-say="${MAPS[id].name}|${MAPS[id].text}" aria-pressed="${save.map === id}">${art(`map:${id}`)}<b>${MAPS[id].name}</b><small data-help="layer">${icon('depth')}${MAPS[id].layer}m</small></button>`).join('')}</div>`, { onPress: ({ id }) => { save.map = id; store(); closeDialog(); draw(); } });
+    return false;
+  }
+  if (name === 'count') {   // 遭遇戦の隻数
+    const row = (n, kind) => `<span class="ships ${kind}">${icon('sub').repeat(n)}</span>`;
+    dialog(`<div class="counts">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button type="button" data-id="${n}" aria-pressed="${save.many === n}"><b>${n} 対 ${n}</b>${row(n, 'ally')}${row(n, 'foe')}</button>`).join('')}</div>`, { onPress: ({ id }) => { save.many = Number(id); store(); closeDialog(); draw(); } });
     return false;
   }
   if (name === 'stage') {

@@ -41,7 +41,7 @@ export function showResult(save, data, { again, home }) {
   const total = boxCount(save);
   const { key, from, to } = change.corps;   // この艦の系統で上がった、部隊の力
   const share = ({ level, exp }) => (level >= CORPS_MAX ? 100 : (exp / corpsNeed(level)) * 100);
-  dialog(`<h2 class="result ${data.tone}">${data.title}</h2>
+  dialog(`<h2 class="result ${data.tone}">${data.title}</h2>${data.top || ''}
     ${data.story ? `<div class="stars">${data.stars.map((on, i) => `<span class="${on ? 'on' : ''}" data-say="${on ? '取った星' : 'まだ取っていない星'}|${i ? (data.story.stars[i - 1] === 'time' ? `${Math.round(data.story.limit / 60)}分以内に果たす。` : data.story.stars[i - 1] === 'shots' ? `使う魚雷を${data.story.shots}本までにおさえる。` : `${STARS[data.story.stars[i - 1]].text}。`) : '任務を果たす。'}">${icon('star', 'large')}${icon(i ? STARS[data.story.stars[i - 1]].icon : 'flag')}</span>`).join('')}</div>` : ''}
     ${data.story && data.tone === 'win' ? `<p class="why">${data.why}</p>` : ''}
     ${data.prey.length ? `<div class="prey">${data.prey.map((type) => `<span>${art(`side:${type}`, 'foe')}</span>`).join('')}</div>` : data.story && data.tone === 'win' ? '' : `<p class="why">${data.why}</p>`}

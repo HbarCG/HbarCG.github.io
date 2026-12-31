@@ -116,7 +116,7 @@ export function makeMirror(start) {
     if (type === 'fire') return { type, sub, torpedo: { kind: event.kind } };
     if (type === 'hit') { if (event.fate) sub.told = { wet: event.fate[0], soon: Boolean(event.fate[1]), hits: event.fate[2] }; return { type, sub, owner: subs.get(event.owner), kind: event.kind }; }
     if (type === 'sunk') { reveal(sub, event.boat); Object.assign(sub, { dead: true, cause: event.cause }); if (event.killer === me.id) me.stats.sinks += 1; return { type, sub, killer: subs.get(event.killer), cause: event.cause }; }
-    if (type === 'end') { battle.result = { winner: event.winner, why: event.why, crew: event.crew }; return event; }
+    if (type === 'end') { battle.result = event; return event; }
     return { ...event, sub };
   }
 
