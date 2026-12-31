@@ -4,7 +4,7 @@
 // 時間はすべてゲームの中の秒。画面側が「実際の何倍で進めるか」を決めて step(dt) を呼ぶ。
 import { specOf, SHIPS, ZONES, TORPEDOES, MISSILE, deepDrag, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
 import { makeOcean, seeded } from './ocean.js';
-import { applyMods, stageMods } from './growth.js';
+import { applyMods, stageMods, addMods } from './growth.js';
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const wrap = (a) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
@@ -19,7 +19,7 @@ export const cavitationSpeed = (sub) => 4.6 * Math.sqrt((10 + sub.depth) / 10) *
 // 音が距離で弱まる量（近くは球状に、遠くは海面と海底のあいだで円筒状に広がる）
 export const spreading = (r) => 20 * Math.log10(clamp(r, 10, 1000)) + 10 * Math.log10(Math.max(r / 1000, 1)) + r / 1000;
 
-// stage は作戦の段階（敵味方の艦の鍛えられ方）、player は自分の艦の強化と塗装。drill は訓練（勝敗をつけない）
+// stage は作戦の段階（敵味方の艦の鍛えられ方）、player は自分の艦の強化と塗装（ally は、部隊の力のうち味方の艦にも効く分）。drill は訓練（勝敗をつけない）
 export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, drill = false }) {
   const ocean = makeOcean(mapId, seed);
   const battle = {
@@ -29,7 +29,7 @@ export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, dri
   };
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
     const mine = team === 0 && i === 0;
-    const mods = mine ? player.mods : stageMods(stage, team ? 1 : 0.6);
+    const mods = mine ? player.mods : team ? stageMods(stage) : addMods(stageMods(stage, 0.6), player.ally);
     battle.subs.push(createSub(battle, type, team, i, mods, mine, mine ? player : {}));
   }));
   return battle;

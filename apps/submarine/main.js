@@ -1,5 +1,5 @@
 // 無音潜航：全体の進行・戦いの操作・保存。母港は dock.js、結果と箱は rewards.js、訓練は tutorial.js。
-import { SUBS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, stagePay } from './data.js';
+import { SUBS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, STAGE_TIERS, stagePay } from './data.js';
 import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, launchMissile, missileBar, rocketBar, watchers } from './engine.js';
 import { think, assist } from './ai.js';
 import { thinkShip } from './shipai.js';
@@ -7,7 +7,7 @@ import { beginMission, missionOf } from './mission.js';
 import { surfaceBlast, shipHigh } from './surface.js';
 import * as H from './help.js';
 import { makeRosters } from './roster.js';
-import { readSave, freshSave, boatOf, boatMods, afterBattle, collection, newMedals } from './growth.js';
+import { readSave, freshSave, boatOf, boatMods, corpsMods, afterBattle, collection, newMedals } from './growth.js';
 import { $, dialog, closeDialog, isOpen, buzz } from './dialog.js';
 import { showResult, setStore, openNext } from './rewards.js';
 import { DRILL, makeDrill } from './tutorial.js';
@@ -116,14 +116,14 @@ function launch(options) {
 
 function sortie(options = {}) {
   const mission = options.story ? missionOf(options.story) : null;   // 物語の作戦
-  const type = options.drill ? 'kilo' : save.pick;
+  const type = options.drill ? 'kilo' : options.boat || save.pick;
   const boat = boatOf(save, type);
   const mapId = options.drill ? DRILL.mapId : mission ? mission.map : options.map || (save.map === 'any' ? MAP_ORDER[Math.floor(Math.random() * MAP_ORDER.length)] : save.map);
   battle = createBattle({
     mapId, drill: Boolean(options.drill), stage: options.drill ? 1 : mission ? mission.stage : save.stage,
     seed: options.drill ? DRILL.seed : mission ? mission.seed : options.seed || Math.floor(Math.random() * 1e9),
-    rosters: options.drill ? DRILL.rosters : mission ? [[type], []] : makeRosters(type, Math.random),
-    player: { mods: options.drill ? DRILL.mods : boatMods(save, type), paint: boat.paint, kills: boat.kills },
+    rosters: options.drill ? DRILL.rosters : mission ? [[type], []] : makeRosters(type, Math.random, STAGE_TIERS[save.stage - 1]),
+    player: { mods: options.drill ? DRILL.mods : boatMods(save, type), ally: options.drill ? {} : corpsMods(save, 0.5), paint: boat.paint, kills: boat.kills },
   });
   if (mission) {
     battle.rand = Math.random;
@@ -336,7 +336,7 @@ function finish() {
   stayAwake(false);
   const table = (team) => `<table class="crew"><tr><th>${team ? '敵' : '味方'}</th><th>発射</th><th>命中</th><th>撃沈</th></tr>${battle.subs.filter((sub) => sub.team === team).map((sub) => `<tr class="${sub.dead ? 'gone' : ''} ${sub === me ? 'you' : ''}"><td>${sub === me ? 'あなた' : sub.name}　${sub.spec.name}${sub.dead ? `（${sub.cause}）` : ''}</td><td>${sub.stats.fired}</td><td>${sub.stats.hits}</td><td>${sub.stats.sinks}</td></tr>`).join('')}</table>`;
   if (story) {
-    showResult(save, { title: won ? '任務達成' : '任務失敗', tone: won ? 'win' : 'lose', why: won ? story.after : result.why, story, stars: battle.stars, lines: pay.lines, total: pay.total, rate, stage: ui.stage, id: ui.type, change, prey: ui.facts.prey, crew: '' }, { again: () => launch({ story: story.id }), home });
+    showResult(save, { title: won ? '任務達成' : '任務失敗', tone: won ? 'win' : 'lose', why: won ? story.after : result.why, story, stars: battle.stars, lines: pay.lines, total: pay.total, rate, stage: ui.stage, id: ui.type, change, prey: ui.facts.prey, crew: '' }, { again: () => launch({ story: story.id, boat: ui.type }), home });
     return;
   }
   showResult(save, { title: won ? '勝利' : result.winner < 0 ? '引き分け' : '敗北', tone: won ? 'win' : 'lose', why: result.why, lines: pay.lines, total: pay.total, rate, bonus: book.bonus, stage: ui.stage, id: ui.type, change, prey: ui.facts.prey, crew: table(0) + table(1) }, { again: () => launch(), home });
@@ -911,7 +911,7 @@ try {
     '#heat': () => ['発見度', `${seenText()}赤い輪は、知られている度合い。${battle.mission.hide ? '一周すると失敗になる。' : ''}静かに深く離れると下がる。`],
     '#btn-weapon': () => (ui.weapon === 'missile' ? ['巡航ミサイル', '陸の基地を撃つ。押すと、魚雷に変わる。右上の数字は残り。'] : [TORPEDOES[ui.weapon].name, `${TORPEDOES[ui.weapon].text}。押すと、撃つ種類が変わる。右上の数字は残り。`]),
   });
-  D.initDock({ save, store, onSortie: () => launch(), onDrill: () => launch({ drill: true }), onStory: (id) => launch({ story: id }), onGuide: () => showGuide(D.draw), onSetup: () => showSetup(D.draw) });
+  D.initDock({ save, store, onSortie: () => launch(), onDrill: () => launch({ drill: true }), onStory: (id, boat) => launch({ story: id, boat }), onGuide: () => showGuide(D.draw), onSetup: () => showSetup(D.draw) });
   V.initView(stage, lightly());
   D.enterDock();
   requestAnimationFrame(loop);

@@ -266,6 +266,10 @@ export const LINES = {
 // 系統の何番目かで決まるもの：配備にいる戦功と、艦の格（編成で、近い格の艦を集める）
 const COSTS = [500, 900, 1500, 2200, 3000];
 export const TIERS = { kilo: 1 };
+// 格の表し方（Ⅰ〜Ⅴ）。[2, 4] のような幅は「Ⅱ–Ⅳ」になる
+const ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ'];
+export const tierText = (range) => (Array.isArray(range) ? (range[0] === range[1] ? ROMAN[range[0]] : `${ROMAN[range[0]]}–${ROMAN[range[1]]}`) : ROMAN[range]);
+export const inTier = (range, id) => TIERS[id] >= range[0] && TIERS[id] <= range[1];
 SUBS.kilo.cost = 0;
 SUBS.kilo.line = '';
 for (const [line, { boats }] of Object.entries(LINES)) boats.forEach((id, i) => { TIERS[id] = i + 1; Object.assign(SUBS[id], { cost: COSTS[i], line }); });

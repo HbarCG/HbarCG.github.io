@@ -2,7 +2,7 @@
 //
 // 艦の練度・装備・塗装・勲章・任務・階級と、記録（セーブ）の形をここで決める。
 // お金は一切かからない。期限つきの報酬や、日ごとの参加をうながす仕組みも入れない。
-import { SUBS, SUB_ORDER, LINES, SHIPS, SHIP_ORDER, STAGES } from './data.js';
+import { SUBS, SUB_ORDER, LINES, SHIPS, SHIP_ORDER, STAGES, STAGE_TIERS, TIERS, inTier } from './data.js';
 import { MISSIONS } from './story.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -246,9 +246,52 @@ export function treeMods(points = {}) {
 export const boatOf = (save, id) => (save.boats[id] ||= { level: 1, exp: 0, points: {}, name: '', paint: 'black', kills: 0, fights: 0, fit: {} });
 export const freePoints = (boat) => boat.level - 1 - Object.values(boat.points).reduce((sum, n) => sum + n, 0);
 export const itemOf = (save, id) => save.items.find((item) => item.id === id);
+// ─────────────────────────────── 部隊の力
+// 艦ごとの練度とは別に、部隊ぜんぶで分けあう力。系統ごとに1つあり、その系統の艦で戦ったときだけ上がる。
+// 上がった力は、どの艦に乗っても効く（遭遇戦の味方にも半分）。いろいろな系統に乗るほど、部隊が強くなる
+export const CORPS = {
+  base: { name: '教導', icon: 'wheel', color: '#e8dcc0', text: '乗員を育てる力', each: {}, learn: 4 },
+  quiet: { name: '隠密', text: '音をもらさない力', each: { noise: 0.2, echo: 0.2 } },
+  hunt: { name: '索敵', text: '先に聞きつけ、ねらう力', each: { ear: 0.2, guide: 3 } },
+  fast: { name: '機動', text: '静かに速く走る力', each: { speed: 0.8, cav: 1.5 } },
+  tough: { name: '応急', text: '沈まない力', each: { pump: 5, hull: 1 } },
+  deep: { name: '潜航', text: '深く潜り、よく曲がる力', each: { depth: 1.5, turn: 2 } },
+  missile: { name: '砲雷', text: '早く込め、強く撃つ力', each: { reload: 2.5, warhead: 1.5 } },
+};
+for (const [id, line] of Object.entries(LINES)) Object.assign(CORPS[id], { icon: line.icon, color: line.color });
+export const CORPS_MAX = 10;
+export const corpsNeed = (level) => 250 + level * 150;   // 次の段までに要る経験
+export const corpsKey = (id) => SUBS[id].line || 'base';   // その艦で上がる力（キロ型は、どの系統でもないので「教導」）
+export const corpsOf = (save, key) => (save.corps[key] ||= { level: 0, exp: 0 });
+export const corpsTotal = (save) => Object.keys(CORPS).reduce((sum, key) => sum + corpsOf(save, key).level, 0);
+export const corpsEach = (key, n) => Object.fromEntries(Object.entries(CORPS[key].each).map(([stat, value]) => [stat, value * n]));
+export const corpsMods = (save, share = 1) => addMods(...Object.keys(CORPS).map((key) => corpsEach(key, corpsOf(save, key).level * share)));
+const learnRate = (save) => 1 + (corpsOf(save, 'base').level * CORPS.base.learn) / 100;
+function growCorps(save, key, exp) {
+  const one = corpsOf(save, key);
+  one.exp += exp;
+  while (one.level < CORPS_MAX && one.exp >= corpsNeed(one.level)) { one.exp -= corpsNeed(one.level); one.level += 1; }
+  if (one.level >= CORPS_MAX) one.exp = 0;
+  return { level: one.level, exp: one.exp };
+}
+
+// ─────────────────────────────── 出られるTier
+
+export const fits = (save, range) => SUB_ORDER.filter((id) => save.owned.includes(id) && inTier(range, id));   // 持っている艦のうち、出られるもの
+// 持っている艦がどこにも出られなくならないように、いちばん格の高い艦が出られる段階までは開けておく。
+// そのうえで、敵の強さを、いまの艦が出られる一番近い段階に合わせる
+export function settleStage(save) {
+  const best = Math.max(...save.owned.map((id) => TIERS[id]));
+  save.open = Math.max(save.open, STAGE_TIERS.findIndex(([, high]) => high >= best) + 1);
+  if (inTier(STAGE_TIERS[save.stage - 1], save.pick) && save.stage <= save.open) return;
+  const able = STAGE_TIERS.map((range, i) => i + 1).filter((stage) => stage <= save.open && inTier(STAGE_TIERS[stage - 1], save.pick));
+  save.stage = able.reduce((near, stage) => (Math.abs(stage - save.stage) < Math.abs(near - save.stage) ? stage : near));
+}
+
+// 艦の強化と、積んだ装備と、部隊の力を合わせたもの
 export function boatMods(save, id) {
   const boat = boatOf(save, id);
-  return addMods(treeMods(boat.points), ...Object.values(boat.fit).map((uid) => itemOf(save, uid)).filter(Boolean).map(gearMods));
+  return addMods(corpsMods(save), treeMods(boat.points), ...Object.values(boat.fit).map((uid) => itemOf(save, uid)).filter(Boolean).map(gearMods));
 }
 // 艦の総合力。もとの艦の格・練度・強化・装備を足した目安の数字
 export function boatPower(save, id) {
@@ -361,6 +404,8 @@ export const MEDALS = {
   story5: { name: '敵の海の中へ', text: '作戦を5つ果たす', n: 5, now: storyDone, box: 'naval' },
   story10: { name: '沈黙の朝', text: '作戦をすべて果たす', n: MISSIONS.length, now: storyDone, box: 'secret' },
   stars: { name: '完全な航海', text: '作戦の星をすべて集める', n: MISSIONS.length * 3, now: storyStars, box: 'secret' },
+  corps1: { name: '一芸の部隊', text: '部隊の力を、どれか1つ10段まで上げる', n: 10, now: (s) => Math.max(0, ...Object.values(s.corps).map((one) => one.level)), box: 'secret' },
+  corps7: { name: '万能の部隊', text: '部隊の7つの力を、すべて5段まで上げる', n: 7, now: (s) => Object.values(s.corps).filter((one) => one.level >= 5).length, box: 'secret' },
   painter: { name: '塗装工', text: '塗装を8種そろえる', n: 8, now: (s) => s.paints.length, box: 'naval' },
   peak: { name: '頂に立つ', text: 'どれかの系統の、いちばん奥の艦を配備する', n: 1, now: peaks, box: 'secret' },
   peaks: { name: '六つの頂', text: `${Object.keys(LINES).length}つの系統の、いちばん奥の艦をすべて配備する`, n: Object.keys(LINES).length, now: peaks, box: 'secret' },
@@ -395,11 +440,15 @@ export function collection(save) {
 // pay: 戦功の合計。facts: 戦いで起きたこと。記録を進め、画面で見せるための変化を返す
 export function afterBattle(save, id, pay, facts, rand = Math.random) {
   const boat = boatOf(save, id);
-  const change = { exp: pay, from: { level: boat.level, exp: boat.exp }, rankFrom: rankIndex(save.exp), rankExpFrom: save.exp, boxes: [], unlocked: 0, paths: [] };
+  const learnt = Math.round(pay * learnRate(save));   // 「教導」のぶん、艦の経験が増える
+  const key = corpsKey(id);
+  const corps = { key, from: { ...corpsOf(save, key) } };
+  const change = { corps, exp: learnt, from: { level: boat.level, exp: boat.exp }, rankFrom: rankIndex(save.exp), rankExpFrom: save.exp, boxes: [], unlocked: 0, paths: [] };
   const shut = SUB_ORDER.filter((one) => !save.owned.includes(one) && !pathOpen(save, one));
   save.merit += pay;
   save.exp += pay;
-  boat.exp += pay;
+  boat.exp += learnt;
+  corps.to = growCorps(save, key, pay);
   while (boat.level < MAX_LEVEL && boat.exp >= levelNeed(boat.level)) { boat.exp -= levelNeed(boat.level); boat.level += 1; }
   if (boat.level >= MAX_LEVEL) boat.exp = 0;
   boat.kills += facts.sinks;
@@ -444,7 +493,7 @@ export function afterBattle(save, id, pay, facts, rand = Math.random) {
 // ─────────────────────────────── 記録の形
 
 const blank = () => ({
-  version: 2, merit: 0, exp: 0, parts: 0, owned: ['kilo'], pick: 'kilo', boats: {}, items: [], seen: {}, paints: ['black'], boxes: { salvage: 0, naval: 0, secret: 0 }, dry: 0,
+  version: 2, merit: 0, exp: 0, corps: {}, parts: 0, owned: ['kilo'], pick: 'kilo', boats: {}, items: [], seen: {}, paints: ['black'], boxes: { salvage: 0, naval: 0, secret: 0 }, dry: 0,
   tasks: [], lastTask: '', medals: [], prey: {}, best: { sinks: 0, stage: 0, plus: 0 }, story: {}, stage: 1, open: 1, map: 'any', rate: 4, trained: false, helper: null, light: null, full: null, told: [],
   count: { fights: 0, wins: 0, sinks: 0, hits: 0, evades: 0, spots: 0, zone: 0, survive: 0, doubles: 0, clean: 0, deep: 0, rocket: 0, strikes: 0, boxes: 0, upgrades: 0, tasks: 0 },
 });
@@ -479,6 +528,10 @@ export function readSave(raw, rand = Math.random) {
   save.open = clamp(Math.round(save.open) || 1, 1, STAGES.length);
   save.stage = clamp(Math.round(save.stage) || 1, 1, save.open);
   for (const id of save.owned) boatOf(save, id);
+  // 部隊の力がなかったころの記録には、これまで艦に乗ってきたぶんの経験をわたす
+  if (!old.corps) for (const id of save.owned) { const { level, exp } = boatOf(save, id); let all = exp; for (let i = 1; i < level; i += 1) all += levelNeed(i); growCorps(save, corpsKey(id), all); }
+  save.corps = Object.fromEntries(Object.keys(CORPS).map((key) => { const { level, exp } = corpsOf(save, key); return [key, { level: clamp(Math.floor(level) || 0, 0, CORPS_MAX), exp: Math.max(0, exp || 0) }]; }));
+  settleStage(save);
   fillTasks(save, rand);
   return save;
 }

@@ -1,7 +1,7 @@
 // 無音潜航：戦いの結果と、箱を開ける演出。どちらも絵と数字で見せる。
 import { SUBS } from './data.js';
 import { STARS } from './story.js';
-import { RARITY, GEAR, STATS, PAINTS, BOXES, MEDALS, RANKS, MAX_LEVEL, levelNeed, openBox, gearMods, gearScore, boatOf, itemOf, freePoints, nextBoat, pathOf, canBuy } from './growth.js';
+import { RARITY, GEAR, STATS, PAINTS, BOXES, MEDALS, RANKS, MAX_LEVEL, levelNeed, CORPS, CORPS_MAX, corpsNeed, openBox, gearMods, gearScore, boatOf, itemOf, freePoints, nextBoat, pathOf, canBuy } from './growth.js';
 import { $, dialog, closeDialog, calm, buzz } from './dialog.js';
 import { medalArt } from './dock.js';
 import { art } from './gallery.js';
@@ -39,6 +39,8 @@ export function showResult(save, data, { again, home }) {
   const boat = boatOf(save, id);
   const next = nextBoat(save, id);
   const total = boxCount(save);
+  const { key, from, to } = change.corps;   // この艦の系統で上がった、部隊の力
+  const share = ({ level, exp }) => (level >= CORPS_MAX ? 100 : (exp / corpsNeed(level)) * 100);
   dialog(`<h2 class="result ${data.tone}">${data.title}</h2>
     ${data.story ? `<div class="stars">${data.stars.map((on, i) => `<span class="${on ? 'on' : ''}" data-say="${on ? '取った星' : 'まだ取っていない星'}|${i ? (data.story.stars[i - 1] === 'time' ? `${Math.round(data.story.limit / 60)}分以内に果たす。` : data.story.stars[i - 1] === 'shots' ? `使う魚雷を${data.story.shots}本までにおさえる。` : `${STARS[data.story.stars[i - 1]].text}。`) : '任務を果たす。'}">${icon('star', 'large')}${icon(i ? STARS[data.story.stars[i - 1]].icon : 'flag')}</span>`).join('')}</div>` : ''}
     ${data.story && data.tone === 'win' ? `<p class="why">${data.why}</p>` : ''}
@@ -46,6 +48,7 @@ export function showResult(save, data, { again, home }) {
     <div class="gain">${data.lines.map(([name, n, value]) => `<span data-help="line:${name}" class="later">${icon(LINE_ICONS[name] || 'merit', 'large')}${n > 1 ? `<i>×${n}</i>` : ''}<b>${Math.round(value)}</b></span>`).join('')}</div>
     <p class="sum" data-help="sum">${icon('merit', 'gold large')}<b id="sum">0</b></p>
     <div class="grow" data-help="level">${art(`boat:${id}:${boat.paint}:0`)}${ring(change.from.level)}<div class="meter"><i id="lvbar" style="width:${change.from.level >= MAX_LEVEL ? 100 : (change.from.exp / levelNeed(change.from.level)) * 100}%"></i></div></div>
+    <div class="grow corps-gain" style="--l:${CORPS[key].color}" data-say="部隊の力「${CORPS[key].name}」|${CORPS[key].text}。この系統の艦で戦うと上がり、部隊のどの艦にも効く。"><span>${icon(CORPS[key].icon)}${CORPS[key].name}</span><b class="lv" id="cplv">${from.level}</b><div class="meter"><i id="cpbar" style="width:${share(from)}%"></i></div></div>
     <div id="news"></div>
     ${data.crew ? `<details><summary>${icon('book')}成績</summary>${data.crew}</details>` : ''}
     <div class="row"><button type="button" data-id="home" data-say="母港へ|母港に帰って、艦や装備を整える。">${icon('home', 'large')}<small>母港</small></button><button type="button" data-id="again" data-say="もう一度|同じ戦いに、もう一度出る。">${icon('reload', 'large')}<small>もう一度</small></button>${total ? `<button type="button" class="main" data-id="box" aria-label="箱を開ける">${icon('box', 'large')}<small>箱 ${total}</small></button>` : ''}</div>`, {
@@ -75,6 +78,15 @@ export function showResult(save, data, { again, home }) {
       await wait(260);
     }
     if (!box.isConnected) return;
+    $('cpbar').style.width = `${to.level > from.level ? 100 : share(to)}%`;
+    await wait(420);
+    if (!box.isConnected) return;
+    if (to.level > from.level) {
+      $('cplv').textContent = to.level;
+      $('cpbar').style.width = `${share(to)}%`;
+      box.querySelector('.corps-gain').classList.add('burst');
+      A.cue('gain');
+    }
     if (change.to.level > change.from.level) news(`${icon('up', 'large')}<span>強化点<b>${freePoints(boat)}</b></span>`, 'good', '強化点|練度が上がった。母港の「艦」で、好きなところを強くできる。');
     if (change.rankTo > change.rankFrom) { news(`${insignia(change.rankTo)}<span>${RANKS[change.rankTo][1]}</span>`, 'gold', `昇進|階級が${RANKS[change.rankTo][1]}に上がった。`); A.cue('drop3'); await wait(250); }
     if (change.paint) { news(`${art(`boat:${id}:${change.paint}:0`)}<span>${PAINTS[change.paint].name}</span>`, 'gold', `新しい塗装|${PAINTS[change.paint].text}母港の「艦」で塗れる。`); A.cue('drop4'); await wait(300); }

@@ -6,6 +6,7 @@
 //   sink 目標（tag）を n 隻沈める / guard 味方を目的地まで守る
 // units 敵や味方。lead は守る相手（units の何番目か）、post はその右・前へ何m、sweep は探信の間隔（秒）
 // stars 2つめと3つめの星の条件（1つめは、任務を果たせばもらえる）
+// tiers 出られる艦のTier（いちばん下といちばん上）
 // hide が true なら、見つかりつづけると失敗になる
 
 export const STARS = {
@@ -18,7 +19,7 @@ export const STARS = {
 
 export const MISSIONS = [
   {
-    id: 'convoy', name: '補給線', brief: ['ヴェルナが海峡を閉ざした。', '輸送船を沈め、補給を断て。'], after: '敵の港の灯が、ひとつ消えた。',
+    id: 'convoy', tiers: [1, 1], name: '補給線', brief: ['ヴェルナが海峡を閉ざした。', '輸送船を沈め、補給を断て。'], after: '敵の港の灯が、ひとつ消えた。',
     map: 'ocean', seed: 11, sky: 'day', stage: 1, start: [500, 2500, 0], hero: 'cargo',
     units: [
       { type: 'cargo', tag: 'mark', at: [-2600, -300], route: [[4300, -700]], pace: 8 },
@@ -29,7 +30,7 @@ export const MISSIONS = [
     steps: [{ kind: 'sink', tag: 'mark', n: 2 }], stars: ['all', 'unhurt'], pay: 260, box: 'naval',
   },
   {
-    id: 'photo', name: '巨艦の影', brief: ['入り江の奥に、見なれぬ巨艦。', '潜望鏡で写せ。見つかるな。'], after: '写っていたのは、戦艦「グランツ」。',
+    id: 'photo', tiers: [1, 2], name: '巨艦の影', brief: ['入り江の奥に、見なれぬ巨艦。', '潜望鏡で写せ。見つかるな。'], after: '写っていたのは、戦艦「グランツ」。',
     map: 'fjord', seed: 5, sky: 'dawn', stage: 2, start: [100, 2300, 0], hero: 'battleship', hide: true,
     units: [
       { type: 'battleship', tag: 'mark', at: [-657, -3150], moored: true, heading: 1.35 },
@@ -38,7 +39,7 @@ export const MISSIONS = [
     steps: [{ kind: 'photo', tag: 'mark', x: -640, z: -1850, r: 420, depth: 16 }], stars: ['unseen', 'time'], limit: 1500, pay: 260, box: 'naval',
   },
   {
-    id: 'hunter', name: '狩人を狩る', brief: ['対潜部隊が、こちらを捜している。', '先に見つけて、沈めろ。'], after: '追う者と追われる者が、入れかわる。',
+    id: 'hunter', tiers: [1, 2], name: '狩人を狩る', brief: ['対潜部隊が、こちらを捜している。', '先に見つけて、沈めろ。'], after: '追う者と追われる者が、入れかわる。',
     map: 'ocean', seed: 23, sky: 'storm', stage: 3, start: [-400, 3000, 0], hero: 'frigate',
     units: [
       { type: 'frigate', tag: 'mark', at: [-1700, -900], route: [[1500, 500], [1800, -1500], [-1900, -1700], [-1700, 700]], loop: true, pace: 11, sweep: 75 },
@@ -47,7 +48,7 @@ export const MISSIONS = [
     steps: [{ kind: 'sink', tag: 'mark', n: 2 }], stars: ['unhurt', 'shots'], shots: 5, pay: 320, box: 'naval',
   },
   {
-    id: 'arrow', name: '無音の矢', brief: ['沿岸のレーダーが、味方を見張る。', '忍びより、ミサイルで壊せ。'], after: 'ヴェルナは、片目を失った。',
+    id: 'arrow', tiers: [1, 3], name: '無音の矢', brief: ['沿岸のレーダーが、味方を見張る。', '忍びより、ミサイルで壊せ。'], after: 'ヴェルナは、片目を失った。',
     map: 'coast', seed: 8, sky: 'dawn', stage: 3, start: [-1400, 3400, 0], hero: 'radar', hide: true,
     base: { kind: 'radar', at: [700, -3650], hp: 3 }, missiles: 6,
     units: [
@@ -58,7 +59,7 @@ export const MISSIONS = [
     stars: ['unseen', 'unhurt'], pay: 420, box: 'secret',
   },
   {
-    id: 'glanz', name: '戦艦グランツ', brief: ['グランツが、外洋へ出た。', '護衛をかわし、巨艦を沈めろ。'], after: '4万トンの鉄が、海へ還った。',
+    id: 'glanz', tiers: [2, 3], name: '戦艦グランツ', brief: ['グランツが、外洋へ出た。', '護衛をかわし、巨艦を沈めろ。'], after: '4万トンの鉄が、海へ還った。',
     map: 'ocean', seed: 31, sky: 'dusk', stage: 4, start: [900, 2600, 0], hero: 'battleship',
     units: [
       { type: 'battleship', tag: 'mark', at: [-3000, -700], route: [[1200, -300], [4300, -900]], pace: 10 },
@@ -69,7 +70,7 @@ export const MISSIONS = [
     steps: [{ kind: 'sink', tag: 'mark', n: 1 }], stars: ['unhurt', 'shots'], shots: 12, pay: 700, box: 'secret',
   },
   {
-    id: 'shore', name: '黒い渚', brief: ['特殊部隊を、敵の岸へ送る。', '岸の近くで止まり、待て。'], after: 'ゴムボートが、闇にとけた。',
+    id: 'shore', tiers: [1, 2], name: '黒い渚', brief: ['特殊部隊を、敵の岸へ送る。', '岸の近くで止まり、待て。'], after: 'ゴムボートが、闇にとけた。',
     map: 'coast', seed: 19, sky: 'night', stage: 4, start: [1500, 2900, 0], hero: 'frigate', hide: true,
     units: [
       { type: 'frigate', at: [2300, -500], route: [[-100, -500], [2500, -500]], loop: true, pace: 9, sweep: 90 },
@@ -79,13 +80,13 @@ export const MISSIONS = [
     stars: ['unseen', 'time'], limit: 2400, pay: 480, box: 'secret',
   },
   {
-    id: 'mines', name: '機雷の海峡', brief: ['近道には、機雷がしずむ。', '抜けた先で、潜水艦が待つ。'], after: '触れれば終わりの、静かな門を抜けた。',
+    id: 'mines', tiers: [1, 3], name: '機雷の海峡', brief: ['近道には、機雷がしずむ。', '抜けた先で、潜水艦が待つ。'], after: '触れれば終わりの、静かな門を抜けた。',
     map: 'strait', seed: 14, sky: 'day', stage: 4, start: [350, 3500, 0], hero: 'mine', mines: { from: 1500, to: 100, n: 46 },
     units: [{ type: 't209', tag: 'mark', at: [-200, -2500], route: [[-300, -1900], [300, -2700]], depth: 130 }],
     steps: [{ kind: 'reach', x: -100, z: -700, r: 600 }, { kind: 'sink', tag: 'mark', n: 1 }], stars: ['unhurt', 'shots'], shots: 6, pay: 480, box: 'secret',
   },
   {
-    id: 'carrier', name: '動く飛行場', brief: ['空母が、全速で海をわたる。', '機会は一度。前へ回りこめ。'], after: '空から、敵の翼が消えた。',
+    id: 'carrier', tiers: [2, 4], name: '動く飛行場', brief: ['空母が、全速で海をわたる。', '機会は一度。前へ回りこめ。'], after: '空から、敵の翼が消えた。',
     map: 'ocean', seed: 47, sky: 'dawn', stage: 5, start: [700, 2300, 0], hero: 'carrier',
     units: [
       { type: 'carrier', tag: 'mark', at: [-4200, -900], route: [[0, -200], [4400, -900]], pace: 13 },
@@ -96,7 +97,7 @@ export const MISSIONS = [
     steps: [{ kind: 'sink', tag: 'mark', n: 1 }], stars: ['unhurt', 'unseen'], pay: 800, box: 'secret',
   },
   {
-    id: 'escort', name: '老いた鯨', brief: ['味方のミサイル原潜が行く。', '忍びよる狼から、守りぬけ。'], after: '鯨は、氷の下へ消えていった。',
+    id: 'escort', tiers: [3, 5], name: '老いた鯨', brief: ['味方のミサイル原潜が行く。', '忍びよる狼から、守りぬけ。'], after: '鯨は、氷の下へ消えていった。',
     map: 'seamount', seed: 7, sky: 'storm', stage: 2, start: [-100, 2100, 0], hero: 'typhoon',
     units: [
       { type: 'typhoon', team: 0, tag: 'friend', at: [-300, 3500], route: [[-300, 1400], [300, -600], [0, -2900]], depth: 110, passive: true },
@@ -107,7 +108,7 @@ export const MISSIONS = [
     steps: [{ kind: 'guard', tag: 'friend', x: 0, z: -2900, r: 700 }], stars: ['all', 'unhurt'], allTag: 'wolf', pay: 600, box: 'secret',
   },
   {
-    id: 'final', name: '沈黙の朝', brief: ['ヴェルナが、弾道弾に火を入れる。', '撃たれる前に、発射場を壊せ。'], after: '夜が明ける。どの空にも、火は上がらなかった。',
+    id: 'final', tiers: [3, 5], name: '沈黙の朝', brief: ['ヴェルナが、弾道弾に火を入れる。', '撃たれる前に、発射場を壊せ。'], after: '夜が明ける。どの空にも、火は上がらなかった。',
     map: 'coast', seed: 40, sky: 'dusk', stage: 5, start: [1200, 3300, 0], hero: 'launch', base: { kind: 'launch', at: [-500, -3700], hp: 3 }, missiles: 7,
     units: [
       { type: 'frigate', at: [-1500, 500], route: [[1900, 300], [-1900, 700]], loop: true, pace: 11, sweep: 80 },

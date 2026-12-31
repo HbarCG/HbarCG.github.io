@@ -1,8 +1,9 @@
 // 無音潜航：両軍の編成。選んだ艦と格の近い艦を集め、両軍を同じ顔ぶれにして公平にする。
-import { SUB_ORDER, TIERS, RULES } from './data.js';
+import { SUB_ORDER, TIERS, RULES, inTier } from './data.js';
 
-export function makeRosters(mine, rand) {
-  const near = SUB_ORDER.filter((id) => Math.abs(TIERS[id] - TIERS[mine]) <= 1);
+// range は、その戦いに出られるTierの幅
+export function makeRosters(mine, rand, range = [1, 5]) {
+  const near = SUB_ORDER.filter((id) => inTier(range, id) && Math.abs(TIERS[id] - TIERS[mine]) <= 1);
   // 出てくる艦は、自分の艦のほかに4種まで（種類が多すぎると、覚えられず、描くのも重くなる）
   const kinds = [mine];
   while (kinds.length < 5) { const pick = near[Math.floor(rand() * near.length)]; if (!kinds.includes(pick)) kinds.push(pick); }

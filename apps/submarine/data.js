@@ -7,7 +7,7 @@ export const SOUND_SPEED = 1500;   // 海中の音速 m/s
 
 // 潜水艦そのものの数値と系統は subs.js にある
 import { SUBS } from './subs.js';
-export { SUBS, LINES, TIERS, SUB_ORDER } from './subs.js';
+export { SUBS, LINES, TIERS, SUB_ORDER, tierText, inTier } from './subs.js';
 
 // 船体を艦首から5つの区画に分ける。share は長さの割合、water は区画に入る水の割合
 export const ZONES = [
@@ -58,6 +58,8 @@ export const RULES = {
 
 // 作戦の段階。勝つと次の段階へ進める。進むほど敵の艦長は手ごわく、艦も鍛えられ、得るものも増える
 export const STAGES = ['沿岸の訓練海域', '近海哨戒', '外洋哨戒', '海峡封鎖', '船団をめぐる戦い', '狼群', '対潜網', '深海の檻', '精鋭艦隊', '沈黙の海'];
+// 遭遇戦で、敵の強さごとに出られる艦のTier（いちばん下といちばん上）。敵も味方も、この幅の艦だけになる
+export const STAGE_TIERS = [[1, 1], [1, 2], [1, 2], [1, 3], [2, 3], [2, 4], [3, 5], [3, 5], [4, 5], [4, 5]];
 export function captainOf(stage) {
   const k = Math.min(1, Math.max(0, (stage - 1) / 9));
   return {
