@@ -49,7 +49,6 @@
     <ol id="log" aria-live="polite"></ol>
     <button type="button" id="btn-chart" aria-label="海図とソナーを開く"><canvas id="mini"></canvas></button>
     <button type="button" id="btn-cam" hidden>魚雷を見る</button>
-    <button type="button" id="btn-scope" aria-label="潜望鏡" aria-pressed="false" hidden></button>
     <button type="button" id="btn-lens" aria-label="倍率" hidden></button>
     <p id="alert" role="alert" hidden></p>
     <div id="gains" aria-live="polite"></div>
@@ -69,7 +68,7 @@
       </dl>
       <div class="levers">
         <div class="lever" id="throttle" role="slider" tabindex="0" aria-label="速力"></div>
-        <div class="lever" id="diver" role="slider" tabindex="0" aria-label="深度"><i class="layer"></i><i class="floor"></i><i class="test"></i><i class="now"></i><i class="want"></i><b></b></div>
+        <div class="lever" id="diver" role="slider" tabindex="0" aria-label="深度"><canvas id="deep"></canvas><i class="layer"></i><i class="floor"></i><i class="test"></i><i class="now"></i><i class="want"></i><b></b></div>
       </div>
       <button type="button" id="btn-auto" aria-pressed="false">副長</button>
       <div id="helm" role="slider" tabindex="0" aria-label="舵"><i></i><span>舵</span></div>
@@ -79,6 +78,7 @@
         <button type="button" id="btn-decoy">囮</button>
         <button type="button" id="btn-silent" aria-pressed="false">無音</button>
         <button type="button" id="btn-blow">浮上</button>
+        <button type="button" id="btn-scope" aria-pressed="false" hidden></button>
       </div>
       <button type="button" id="btn-target">標的</button>
       <button type="button" id="btn-weapon">高速魚雷</button>

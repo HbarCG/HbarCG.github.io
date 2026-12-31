@@ -425,11 +425,15 @@ export function drawCompass(canvas, battle, me, bearing, target, blink) {
 
 // 海の断面：自艦の深さ・真下と前の海底・潜れる限界を、横から見る。bottom は図のいちばん下の深さ
 const SLICE = { back: 250, ahead: 1250 };   // 後ろと前に、何mまで映すか
+// 縦の画面では、深さのレバーの中に描く。せまいので、後ろを多めにとって艦を収める
 export function drawSlice(canvas, battle, me, bottom) {
   const { c, w, h } = fit(canvas);
   const { ocean } = battle;
-  const y = (depth) => 5 + (depth / bottom) * (h - 5);
-  const x = (ahead) => ((ahead + SLICE.back) / (SLICE.back + SLICE.ahead)) * w;
+  const lever = w < 100;
+  const back = lever ? 330 : SLICE.back;
+  const top = lever ? 0 : 5;
+  const y = (depth) => top + (depth / bottom) * (h - top);
+  const x = (ahead) => ((ahead + back) / (back + SLICE.ahead)) * w;
   const bed = ocean.floor(me.x, me.z);
   const line = (depth, color, dash) => { c.strokeStyle = color; c.lineWidth = 1.5; c.setLineDash(dash); c.beginPath(); c.moveTo(0, y(depth)); c.lineTo(w, y(depth)); c.stroke(); c.setLineDash([]); };
   const text = (value, tx, ty, color, align) => {
@@ -447,7 +451,7 @@ export function drawSlice(canvas, battle, me, bottom) {
   // 海底
   c.beginPath(); c.moveTo(0, h + 2);
   for (let px = 0; px <= w; px += 3) {
-    const ahead = (px / w) * (SLICE.back + SLICE.ahead) - SLICE.back;
+    const ahead = (px / w) * (back + SLICE.ahead) - back;
     c.lineTo(px, y(ocean.floor(me.x + Math.sin(me.heading) * ahead, me.z - Math.cos(me.heading) * ahead)));
   }
   c.lineTo(w + 3, h + 2); c.closePath();
@@ -542,7 +546,14 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
   marks = [];
   c.textAlign = 'center';
   c.lineJoin = 'round';
-  const text = (value, x, y, color, size = 12) => { c.font = `600 ${size}px ${FONT}`; c.lineWidth = 3; c.strokeStyle = 'rgba(2, 18, 24, .75)'; c.strokeText(value, x, y); c.fillStyle = color; c.fillText(value, x, y); };
+  // 文字は画面のはしで切れないように寄せる。縦の画面では、小さな海図と知らせに重なるものは書かない
+  const text = (value, x, y, color, size = 12) => {
+    c.font = `600 ${size}px ${FONT}`;
+    const half = c.measureText(value).width / 2 + 4;
+    if (x < 0 || x > w || (!above && h > w && y > 104 && y < 218 && (x + half > w - 112 || (x - half < 84 && y < 160)))) return;
+    x = clamp(x, half, w - half);
+    c.lineWidth = 3; c.strokeStyle = 'rgba(2, 18, 24, .75)'; c.strokeText(value, x, y); c.fillStyle = color; c.fillText(value, x, y);
+  };
   for (const sub of battle.subs) {
     if (sub.team !== me.team || sub === me || sub.dead) continue;
     if (above) continue;
@@ -596,11 +607,12 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
     if (named) text(nameOf(track), p.x, up > 0 ? y - r - 20 : y + r + 30, '#ffd9d2', chosen ? 13 : 11);
     // 沈むまでの残り。帯がなくなると沈む。ねらっている敵には、あと何発かも書く
     const { wet, soon } = fate(track.target);
-    if (track.q > 0.35 && (chosen || wet > 0.04 || soon)) {
+    if (track.q > 0.35 && p.x >= 0 && p.x <= w && (chosen || wet > 0.04 || soon)) {
       const by = up > 0 ? y - r - 38 : y + r + 37;
+      const bx = clamp(p.x, 27, w - 27);
       c.globalAlpha = 1;
-      c.fillStyle = 'rgba(2, 18, 24, .8)'; c.fillRect(p.x - 25, by - 1, 50, 7);
-      c.fillStyle = soon || wet > 0.7 ? COLORS.foe : wet > 0.35 ? COLORS.warn : '#7fe3a1'; c.fillRect(p.x - 24, by, 48 * (1 - wet), 5);
+      c.fillStyle = 'rgba(2, 18, 24, .8)'; c.fillRect(bx - 25, by - 1, 50, 7);
+      c.fillStyle = soon || wet > 0.7 ? COLORS.foe : wet > 0.35 ? COLORS.warn : '#7fe3a1'; c.fillRect(bx - 24, by, 48 * (1 - wet), 5);
       if (chosen || soon) text(fateText(track.target), p.x, up > 0 ? by - 6 : by + 19, soon ? '#ffd873' : '#fff', 12);
     }
     c.globalAlpha = 1;

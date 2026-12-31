@@ -140,6 +140,7 @@ const CUES = {
   implode: (t) => { hiss(t, 1.2, 1.1, 2200, 'lowpass', 0.1); tone(130, t, 1, { type: 'sawtooth', volume: 0.4, slide: 0.2 }); },
   creak: (t) => { const f = 90 + Math.random() * 90; tone(f, t, 1.1, { type: 'sawtooth', volume: 0.12, slide: 0.72 + Math.random() * 0.5 }); tone(f * 2.76, t + 0.1, 0.7, { type: 'triangle', volume: 0.07, slide: 1.2 }); },
   ground: (t) => { hiss(t, 1.4, 0.9, 700); tone(70, t, 0.8, { type: 'sawtooth', volume: 0.35, slide: 0.7 }); },
+  shoal: (t) => { for (const at of [0, 0.22]) tone(880, t + at, 0.14, { type: 'square', volume: 0.12 }); },   // 海底が近い
   blow: (t) => hiss(t, 4, 0.7, 2600, 'bandpass', 0.5),
   splash: (t) => { hiss(t, 0.9, 0.5, 2400, 'bandpass', 0.5); tone(150, t, 0.3, { type: 'triangle', volume: 0.2, slide: 0.5 }); },
   launch: (t) => { hiss(t, 3.6, 1.1, 1500, 'lowpass', 2); tone(58, t, 2.2, { type: 'sawtooth', volume: 0.3, slide: 1.6 }); },

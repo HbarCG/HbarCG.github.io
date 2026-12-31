@@ -546,8 +546,10 @@ export function drawBattle(view, me, dt, sdt) {
   const bed = -battle.ocean.floor(camera.position.x, camera.position.z) + 6;
   camera.position.y = Math.min(-1.5, Math.max(camera.position.y, bed));
   camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
-  // 下の計器に艦が隠れないよう、景色を少し上へずらす
-  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (innerWidth < innerHeight ? 0.17 : innerHeight < 500 ? 0.2 : 0.1), innerWidth, innerHeight);
+  // 下の計器に艦が隠れないよう、景色を少し上へずらす。縦の画面では、空いている所のまんなか（view.middle）に艦を置く
+  const lift = view.middle ? 0.585 - view.middle : innerHeight < 500 ? 0.2 : 0.1;
+  world.lift = world.lift === undefined ? lift : world.lift + (lift - world.lift) * Math.min(1, dt * 4);
+  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * world.lift, innerWidth, innerHeight);
   camera.lookAt(world.at.x + Math.sin(view.bearing) * view.far * 0.6, world.at.y + view.far * 0.03, world.at.z - Math.cos(view.bearing) * view.far * 0.6);
 
   // 深いほど暗く、青くなる。真っ暗にはせず、見える明るさを残す

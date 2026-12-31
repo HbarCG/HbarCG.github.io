@@ -65,7 +65,7 @@ function createSub(battle, type, team, index, mods, player, look) {
     tubes: Array.from({ length: spec.tubes }, () => ({ ready: true, left: 0 })),
     stock: spec.stock - spec.tubes, shkval: spec.shkval, rockets: spec.rockets || 0, decoys: spec.decoys,
     noise: spec.noise, cavitating: false, transient: 0, transientTime: 0, legs: 0, trail: { heading: 0, time: 0 },
-    tracks: new Map(), threats: new Map(), pingAt: -99, decoyAt: -99, groundAt: -99, creakAt: -99, hitBy: null, hitAt: -999,
+    tracks: new Map(), threats: new Map(), pingAt: -99, decoyAt: -99, fall: 0, groundAt: -99, touchAt: -99, careful: true, creakAt: -99, hitBy: null, hitAt: -999,
     dead: false, deadAt: 0, cause: '', ai: {},
     stats: { fired: 0, hits: 0, sinks: 0, spot: 0, zone: 0, evades: 0, struck: 0 },
   };
@@ -313,6 +313,54 @@ function gunfire(battle, ship, dt) {
 
 // ─────────────────────────────── 艦の動き
 
+// 海底との接触。艦首か船底が触れると、その場で止まり、速さに応じた傷がつく。
+// 急な斜面には乗り上がらず、ゆるい斜面では底をこすりながら進む。止まって底に着いているだけなら、傷は増えない。
+function touchBottom(battle, sub, before, dt) {
+  const { spec } = sub;
+  const { ocean } = battle;
+  const half = spec.length * 0.45;
+  const bowX = sub.x + Math.sin(sub.heading) * half;
+  const bowZ = sub.z - Math.cos(sub.heading) * half;
+  const bed = ocean.floor(sub.x, sub.z) - spec.beam * 0.6;
+  const bowBed = ocean.floor(bowX, bowZ) - spec.beam * 0.4;
+  const bow = sub.depth + Math.sin(sub.pitch) * half - bowBed;   // 艦首が、どれだけ海底に食いこんだか
+  const belly = sub.depth - bed;
+  if (bow <= 0 && belly <= 0) return;
+  const knots = Math.hypot(sub.speed, Math.max(0, sub.sink) / KNOT);
+  const steep = (bed - bowBed) / half > 0.2;
+
+  if (bow > 0 && sub.speed > 0) {
+    if (steep) { sub.x = before.x; sub.z = before.z; sub.speed *= Math.max(0, 1 - 2.5 * dt); }
+    else sub.depth -= Math.min(bow, 3 * dt);
+    if (sub.pitch > 0) sub.pitch = Math.max(0, sub.pitch - 6 * RAD * dt);
+  }
+  if (sub.depth > bed) { sub.depth = Math.max(spec.beam * 0.32, bed); sub.sink = Math.min(sub.sink, 0); }
+  sub.speed *= Math.max(0, 1 - 0.12 * dt);
+
+  // 傷：触れた瞬間と、そのあとも動いてこすっているあいだ、4秒ごと
+  const first = battle.time - sub.touchAt > 1.5;
+  sub.touchAt = battle.time;
+  if (battle.time - sub.groundAt < 4 || knots < (first ? 0.5 : 1.5)) return;
+  sub.groundAt = battle.time;
+  const zone = sub.zones[bow > 0 ? 0 : 1 + Math.floor(battle.rand() * 4)];
+  zone.breach += (0.006 + 0.0035 * knots) * (first && bow > 0 && steep ? 1.8 : 1) * Math.cbrt(spec.disp / 3000) * spec.hull;   // 正面からぶつかると重い。大きい艦ほど勢いも大きい
+  zone.down = Math.max(zone.down, 10 + knots);
+  noiseMaker(battle, sub, 24, 14);
+  battle.events.push({ type: 'ground', sub, knots });
+}
+
+// いまの速さと傾きのまま進むと、何秒で海底に触れるか（40秒より先は見ない）
+export function groundIn(battle, sub) {
+  const ahead = sub.speed * KNOT;
+  if (ahead < 0.5 && sub.sink < 0.2) return null;
+  for (let t = 0; t <= 40; t += 2) {
+    const far = ahead * t + sub.spec.length * 0.45;
+    const fall = sub.fall > 0 ? Math.min(sub.fall * t, Math.max(sub.targetDepth - sub.depth, sub.sink * t)) : sub.fall * t;
+    if (sub.depth + fall + sub.spec.beam * 0.6 > battle.ocean.floor(sub.x + Math.sin(sub.heading) * far, sub.z - Math.cos(sub.heading) * far)) return t;
+  }
+  return null;
+}
+
 function moveSub(battle, sub, dt) {
   const { spec } = sub;
   const { ocean } = battle;
@@ -336,7 +384,8 @@ function moveSub(battle, sub, dt) {
   let deepest = 1e9;
   for (const t of [0, 25, 55, 90]) deepest = Math.min(deepest, ocean.floor(sub.x + Math.sin(sub.heading) * ahead * t, sub.z - Math.cos(sub.heading) * ahead * t));
   sub.floorAhead = deepest;
-  const target = sub.blow ? 0 : clamp(sub.orderDepth, 14, Math.max(14, deepest - 18 - spec.beam));
+  // 海底の手前で止めるのは、副長やほかの艦が操るときだけ（careful）。自分で操艦するときは、号令どおりに潜る
+  const target = sub.blow ? 0 : Math.max(14, sub.careful ? Math.min(sub.orderDepth, deepest - 18 - spec.beam) : sub.orderDepth);
   sub.targetDepth = target;
   const off = target - sub.depth;
   const steep = (spec.disp > 20000 ? 12 : 20) * RAD;
@@ -351,6 +400,7 @@ function moveSub(battle, sub, dt) {
   sub.net = Math.max(0, sub.water - reserve * RULES.autoTrim) - sub.mbt * reserve * (1 - RULES.autoTrim);
   const drift = Math.sign(sub.net) * Math.sqrt(Math.abs(sub.net) / spec.disp) * 14;
   sub.sink += ((drift - sub.sink) / 9) * dt;
+  const before = { x: sub.x, z: sub.z, depth: sub.depth };
   sub.depth += (ahead * Math.sin(sub.pitch) + sub.sink + clamp(off * 0.02, -0.35, 0.35)) * dt;
 
   const surface = spec.beam * 0.32;
@@ -367,22 +417,8 @@ function moveSub(battle, sub, dt) {
   if (ocean.floor(sub.x, sub.z) < spec.beam + 4) { sub.x -= Math.sin(sub.heading) * ahead * dt * 1.02; sub.z += Math.cos(sub.heading) * ahead * dt * 1.02; sub.speed *= 1 - Math.min(1, dt); }
   if (sub.scope && sub.depth > 19) sub.scope = false;
 
-  // 海底にぶつかる
-  const bottom = ocean.floor(sub.x, sub.z) - spec.beam * 0.6;
-  if (sub.depth > bottom) {
-    const crash = Math.max(sub.speed / 6, sub.sink);
-    sub.depth = Math.max(surface, bottom);
-    sub.sink = Math.min(sub.sink, 0);
-    if (crash > 1 && battle.time - sub.groundAt > 20) {
-      sub.groundAt = battle.time;
-      const zone = sub.zones[battle.rand() < 0.6 ? 0 : 2];
-      zone.breach += 0.012 * crash * spec.hull;
-      zone.down = Math.max(zone.down, 25);
-      noiseMaker(battle, sub, 24, 14);
-      battle.events.push({ type: 'ground', sub });
-    }
-    sub.speed *= 1 - 0.12 * dt;
-  }
+  touchBottom(battle, sub, before, dt);
+  sub.fall = (sub.depth - before.depth) / dt;
 
   // 電池：速く走るほど急に減る（速力の3乗）。浅いところでは空気を取り入れて充電できる
   if (spec.battery) {

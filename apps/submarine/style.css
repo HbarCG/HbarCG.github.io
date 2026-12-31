@@ -92,8 +92,9 @@ button:disabled { opacity: .4; cursor: default; }
 #heat .ic { width: 21px; height: 21px; }
 #heat.warm { color: var(--warn); }
 #heat.caught { color: #ff8a76; animation: beckon .7s infinite; }
-#btn-scope, #btn-lens { position: absolute; top: calc(306px + var(--safe-t)); right: calc(8px + var(--safe-r)); width: 56px; height: 48px; font-weight: 700; }
-#btn-lens { right: calc(68px + var(--safe-r)); }
+/* 倍率は、潜望鏡の丸い絵の右下のすみに置く */
+#btn-lens { position: absolute; top: calc(var(--y, 40%) + var(--r, 150px) - 46px); right: calc(8px + var(--safe-r)); width: 52px; height: 44px; font-weight: 700; }
+.peep #slice { visibility: hidden; }
 #btn-scope[aria-pressed="true"] { background: #1f6f78; border-color: #9ff0e4; }
 #scope { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% var(--y, 40%), transparent calc(var(--r, 150px) - 9px), rgba(1, 7, 10, .97) var(--r, 150px)); }
 #scope.off { display: none; }
@@ -149,7 +150,7 @@ button:disabled { opacity: .4; cursor: default; }
 #btn-auto { grid-area: mate; }
 #helm { grid-area: helm; }
 #stances { grid-area: stances; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border-radius: 6px; }
-.tools { grid-area: tools; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tools { grid-area: tools; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 #btn-target { grid-area: target; }
 #btn-weapon { grid-area: weapon; }
 #btn-fire { grid-area: fire; }
@@ -158,6 +159,7 @@ button:disabled { opacity: .4; cursor: default; }
 #throttle span { flex: 1; display: grid; place-items: center; font-size: 13px; border-top: 1px solid rgba(160, 215, 212, .14); color: var(--muted); pointer-events: none; }
 #throttle span.loud { box-shadow: inset 3px 0 var(--warn); }
 #throttle span.on { background: var(--go); color: #1c2520; font-weight: 700; }
+#deep { display: none; }
 #diver i { position: absolute; left: 0; right: 0; pointer-events: none; }
 #diver [data-m]::after { content: attr(data-m); display: block; font: 600 10px/13px system-ui, sans-serif; text-align: center; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 #diver .layer { height: 0; border-top: 2px dashed rgba(130, 235, 225, .75); }
@@ -674,6 +676,34 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
 @keyframes flip { 0% { opacity: 0; transform: perspective(600px) rotateX(-80deg) scale(.9); } 60% { transform: perspective(600px) rotateX(12deg) scale(1.03); } }
 .open .row { width: min(440px, 100%); margin: 0; }
 
+/* 縦長の画面。まんなかは海と艦のためにあけておき、計器は上と下に寄せる */
+@media (orientation: portrait) {
+  /* 深さのレバーと海の断面図を、1つにまとめる */
+  #panel { grid-template: "damage state state state" 30px "read read read read" auto "levers mate helm helm" 48px "levers tools tools tools" 48px "levers target target fire" 45px "levers weapon weapon fire" 45px / 134px 58px minmax(0, 1fr) 92px; }
+  #panel.auto { grid-template: "damage damage state state" 30px "read read read read" auto "slice mate stances stances" 50px "slice tools tools tools" 48px "target weapon weapon fire" 62px / 118px 58px minmax(0, 1fr) 118px; }
+  #panel:not(.auto) #slice { display: none; }
+  #slice { grid-area: slice; width: 100%; height: 100%; }
+  #state { margin: 0; text-align: right; }
+  #throttle { flex: 0 0 50px; }
+  #deep { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+  #diver .layer, #diver .floor, #diver .test, #diver .now { display: none; }
+  #diver .want, #diver b { left: 52%; }
+  #read [data-help="read:course"] { display: none; }   /* 針路は、上の方位の帯でわかる */
+  .tools { gap: 5px; }
+  #panel .tools button { padding: 1px 0; }
+  #panel .tools small { font-size: 10.5px; letter-spacing: -.03em; }
+  /* 上：知らせは2つまで、小さな海図は小さめ */
+  #btn-chart { width: 98px; }
+  #mini { width: 96px; height: 96px; }
+  #btn-cam { top: calc(216px + var(--safe-t)); width: 98px; }
+  #log li:nth-child(n+3) { display: none; }
+  #seen { top: calc(160px + var(--safe-t)); }
+  #alert { top: calc(226px + var(--safe-t)); }
+  #gains { top: 50%; }
+  /* 潜望鏡をのぞいているあいだは、丸い絵に重なるものを消す */
+  .peep #btn-chart, .peep #btn-cam, .peep #log, .peep #seen { display: none; }
+}
+
 /* 横長の画面 */
 @media (orientation: landscape) {
   #panel { background: none; pointer-events: none; align-items: end; column-gap: 8px;
@@ -723,7 +753,7 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #dock[data-tab="home"] .sortie .mode { grid-column: 1 / -1; min-height: 60px; }
   #dock[data-tab="home"] .sortie .mode { grid-column: span 4; }
   #dock[data-tab="home"] .sortie .mode:last-child { grid-column: span 5; }
-  #btn-scope, #btn-lens { top: calc(114px + var(--safe-t)); }
+  #btn-lens { top: calc(114px + var(--safe-t)); }
   #mission { max-width: 290px; flex: 0 0 290px; }
   .sortie button:not(.mode) .tier { display: none; }   /* 遭遇戦のボタンにも同じTierが出ている */
   .brief-top .art { max-height: 19vh; }
@@ -760,17 +790,13 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #btn-chart { width: 190px; }
   #mini { width: 188px; height: 188px; }
   #btn-cam { top: 340px; width: 190px; }
-  #btn-scope, #btn-lens { top: 390px; }
+  #btn-lens { top: 390px; }
   #log { font-size: 14px; }
   #dock h1 { font-size: 34px; }
 }
 /* 背の低いスマホ */
 @media (orientation: portrait) and (max-height: 700px) {
   #dock h1 { font-size: 22px; }
-  #slice { width: 112px; height: 74px; }
-  #state { margin-right: 118px; }
-  #btn-scope { right: calc(142px + var(--safe-r)); }
-  #btn-lens { right: calc(202px + var(--safe-r)); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition: none !important; } #gains p { text-align: center; }
 #gains .art { width: 150px; display: inline-block; }

@@ -1,6 +1,6 @@
 // 無音潜航：全体の進行・戦いの操作・保存。母港は dock.js、結果と箱は rewards.js、訓練は tutorial.js。
 import { SUBS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, STAGE_TIERS, stagePay } from './data.js';
-import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, launchMissile, missileBar, rocketBar, watchers } from './engine.js';
+import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, groundIn, launchMissile, missileBar, rocketBar, watchers } from './engine.js';
 import { think, assist } from './ai.js';
 import { thinkShip } from './shipai.js';
 import { beginMission, missionOf } from './mission.js';
@@ -279,7 +279,7 @@ function report(event) {
     case 'fire': if (mine) A.cue({ shkval: 'shkval', rocket: 'launch' }[event.torpedo.kind] || 'fire'); break;
     case 'splash': if (flat(me, event) < 4000) A.cue('splash'); if (ui.story) surfaceBlast(event.x, event.z, 0, 'charge'); if (event.rocket.owner === me) say('着水', 'good', 'missile'); break;
     case 'decoy': if (mine) { A.cue('decoy'); } break;
-    case 'ground': if (mine) { alertText('海底'); A.cue('ground'); } break;
+    case 'ground': if (mine) { alertText('海底に接触'); A.cue('ground'); buzz(event.knots > 6 ? [120, 60, 200] : 90); } break;
     case 'creak': if (mine) { A.cue('creak'); if (event.strain > 0.3) alertText('深すぎる', false, 2.6, 'depth'); } break;
     case 'explosion': V.blast(event.x, event.z, event.depth, event.onSub); if (ui.story && event.depth < 60) surfaceBlast(event.x, event.z, 0, event.onSub && event.depth < 16 ? 'torpedo' : 'charge'); A.cue(Math.hypot(event.x - me.x, event.z - me.z) < 1600 ? 'boom' : 'far'); break;
     case 'hit':
@@ -372,6 +372,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 const early = () => Boolean(drill && drill.state.at < drill.count - 2);   // 訓練で、まだ副長を紹介していない
 const STANCES = { advance: ['進撃', 'advance'], wait: ['待機', 'ear'], leave: ['離脱', 'leave'] };
 function setAuto(value) {
+  if (ui.auto && !value && !me.blow) me.orderDepth = Math.round(me.targetDepth ?? me.orderDepth);   // 副長が海底を避けていた深さを、そのまま引きつぐ
   ui.auto = value;
   if (value) { ui.autoSeen = true; me.silent = false; me.ai.think = 0; } else { ui.waypoint = null; me.course = me.heading; me.helm = 0; }
   $('panel').classList.toggle('auto', value);
@@ -449,7 +450,7 @@ function shoot() {
   if (!torpedo) { say('発射管が使えない', 'bad', 'warn'); return; }
 }
 function blow() {
-  if (me.dead || me.blow) { if (me.blow && me.water < waterLimit(me) * RULES.autoTrim) { me.blow = false; me.orderDepth = 60; } return; }
+  if (me.dead || me.blow) { if (me.blow && me.water < waterLimit(me) * RULES.autoTrim) { me.blow = false; me.orderDepth = clamp(Math.min(60, me.floorAhead - 30), 15, 60); } return; }
   if (me.air <= 0) { say('空気がない', 'bad', 'blow'); return; }
   takeOver();
   me.air -= 1;
@@ -576,7 +577,9 @@ function gauges() {
   const quiet = cavitationSpeed(me);
   put('r-speed', `<span class="${me.cavitating ? 'loud' : ''}">${Math.abs(me.speed).toFixed(1)}</span> <small>kn</small>`);
   put('r-course', `${C.degrees(me.heading)}<small>°</small>`);
-  const under = me.floorAhead - me.depth;
+  // 自分で操艦しているときは、海底に触れる前に知らせる
+  const crash = me.dead || me.surfaced ? null : groundIn(battle, me);
+  if (crash !== null && crash > 0 && crash <= 20 && !ui.auto && performance.now() - (ui.crashAt || 0) > 9000) { ui.crashAt = performance.now(); alertText('海底が近い', false, 2); A.cue('shoal'); buzz(60); }
   put('r-depth', `<span class="${me.depth > me.spec.test ? 'bad' : ''}">${Math.round(me.depth)}</span><small>/${me.spec.test}m</small>`);
   const loud = me.noise - 95;
   put('r-noise', `<span class="${loud > 24 ? 'bad' : loud > 14 ? 'loud' : ''}">${Math.round(me.noise)}</span> <small>dB</small>`);
@@ -585,11 +588,11 @@ function gauges() {
   const limit = waterLimit(me);
   let state = '';
   if (me.dead) state = me.cause;
+  else if (crash !== null) state = crash > 0 ? `海底まで${crash}秒` : '海底に接触';
   else if (me.surfaced && me.stranded > 0) state = `退艦まで${Math.ceil((RULES.strandTime - me.stranded) / save.rate)}`;
   else if (me.net > 0) state = '沈みつつある';
   else if (me.zones.some((zone) => zone.breach > 0.003)) state = '浸水';
   else if (me.depth > me.spec.test) state = '深すぎる';
-  else if (under < 45 && me.speed > 3) state = '海底が近い';
   else if (ui.weapon === 'missile' && missileBar(battle, me)) { const [text, mark] = BARS[missileBar(battle, me)]; state = `${icon(mark)}${text}`; }
   else if (ui.weapon === 'rocket' && track && rocketBar(battle, me, track) && rocketBar(battle, me, track) !== 'load') { const [text, mark] = HOLDS[rocketBar(battle, me, track)]; state = `${icon(mark)}${text}`; }
   else if (me.snorkel) state = '充電中';
@@ -698,7 +701,7 @@ function missionPanel() {
   const wants = goal.kind === 'photo' && far < goal.r && !ui.scope;
   $('btn-scope').classList.toggle('focus', wants);
   $('btn-scope').setAttribute('aria-pressed', ui.scope || ui.wantScope);
-  put('btn-scope', icon('scope', 'large'));
+  put('btn-scope', `${icon('scope')}<small>${ui.scope || ui.wantScope ? '下げる' : '潜望鏡'}</small>`);
   put('btn-lens', ui.tight ? '×1' : '×4');
 }
 
@@ -709,6 +712,7 @@ function setScope(on) {
   if (on && me.depth > 18.5) { ui.wantScope = true; me.course = me.heading; me.order = Math.min(me.order, 0.35); say('潜望鏡深度へ', '', 'scope'); return; }
   ui.scope = me.scope = on;
   $('scope').hidden = $('btn-lens').hidden = !on;
+  $('hud').classList.toggle('peep', on);
   if (on) {
     const track = me.tracks.get(ui.target);
     ui.aim = battle.goal.kind === 'photo' ? bearingTo(me, battle.goal.units[0]) + 0.12 : track ? track.bearing : me.heading;
@@ -723,6 +727,7 @@ function keepScope() {
   if (ui.wantScope && me.depth <= 18.5) setScope(true);
   if (ui.scope && !me.scope) setScope(false);   // 深く潜ってしまったとき
 }
+const SKY = 106;   // 縦の画面で、上の計器が終わる高さ
 function scopeFrame(dt, sdt, target, blink) {
   if (ui.leaveScope && performance.now() > ui.leaveScope) { ui.leaveScope = 0; setScope(false); return; }
   // 船に近い向きを見ていると、船へ吸いつくように合わせる
@@ -733,9 +738,11 @@ function scopeFrame(dt, sdt, target, blink) {
   }
   me.scopeAim = ui.aim;
   const tall = innerWidth < innerHeight;
-  const middle = tall ? 0.38 : 0.45;
-  const radius = Math.min(innerWidth * 0.49, innerHeight * (tall ? 0.29 : 0.44));
-  $('scope').style.cssText = `--y:${middle * 100}%;--r:${radius}px`;
+  // 縦の画面では、方位の帯と下の計器のあいだに、ちょうど収める
+  const middle = tall ? (SKY + ui.low) / 2 / innerHeight : 0.45;
+  const radius = Math.min(innerWidth * 0.49, tall ? (ui.low - SKY) / 2 : innerHeight * 0.44);
+  document.documentElement.style.setProperty('--y', `${middle * 100}%`);
+  document.documentElement.style.setProperty('--r', `${radius}px`);
   const fov = (2 * Math.atan((Math.tan(width / 2) * innerHeight) / 2 / radius) * 180) / Math.PI;
   V.drawAbove({ x: me.x, y: 3.2, z: me.z, bearing: ui.aim, pitch: 0.004, fov, shift: 0.5 - middle }, dt, sdt);
   C.drawMarks($('marks'), battle, me, target, blink, TORPEDOES.fast.speed, true);
@@ -803,6 +810,7 @@ function advance(dt) {
   while (left > 0.0001) {
     const now = Math.min(0.2, left);
     left -= now;
+    me.careful = ui.auto;   // 海底を避けるのは、副長にまかせているときだけ
     if (!drill) for (const sub of battle.subs) if (sub !== me && !sub.dead) (sub.ship ? thinkShip : think)(battle, sub, now, ui.stage);
     if (ui.scope || ui.wantScope) keepScope();
     else if (ui.auto && !me.dead) {
@@ -859,10 +867,12 @@ function frame(dt) {
   ui.slowClock += dt;
   if (ui.slowClock > 0.09) {
     ui.slowClock = 0;
+    ui.low = $('panel').getBoundingClientRect().top;   // 下の計器の、上のふち。艦と潜望鏡を、その上の空いた所に映す
+    view.middle = innerWidth < innerHeight ? (SKY + ui.low) / 2 / innerHeight : null;
     gauges();
     seenPanel();
     C.drawDamage($('damage'), me);
-    C.drawSlice($('slice'), battle, me, deepest());
+    C.drawSlice(innerWidth < innerHeight && !ui.auto ? $('deep') : $('slice'), battle, me, deepest());
     C.drawCompass($('compass'), battle, me, ui.scope ? ui.aim : view.bearing, target, blink);
     const options = { target: ui.target, waypoint: ui.waypoint, blink, towed: towedReady(me), view: ui.scope ? ui.aim : view.bearing };
     if (ui.chart) {
