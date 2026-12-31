@@ -7,7 +7,7 @@ import { beginMission, missionOf } from './mission.js';
 import { surfaceBlast, shipHigh } from './surface.js';
 import * as H from './help.js';
 import { makeRosters } from './roster.js';
-import { readSave, boatOf, boatMods, afterBattle, collection, newMedals } from './growth.js';
+import { readSave, freshSave, boatOf, boatMods, afterBattle, collection, newMedals } from './growth.js';
 import { $, dialog, closeDialog, isOpen, buzz } from './dialog.js';
 import { showResult, setStore, openNext } from './rewards.js';
 import { DRILL, makeDrill } from './tutorial.js';
@@ -65,17 +65,34 @@ function showSetup(then) {
   const full = document.documentElement.requestFullscreen;
   const row = (id, mark, name, on) => `<button type="button" data-id="${id}" data-help="set:${id}" aria-pressed="${on}">${icon(mark, 'large')}${name}<i class="switch"></i></button>`;
   dialog(`<div class="switches">${row('sound', 'sound', '音', A.isOn())}${row('helper', 'wheel', '副長にまかせて始める', helped())}${row('light', 'battery', '軽い描画', lightly())}${full ? row('full', 'screen', '全画面', Boolean(document.fullscreenElement)) : ''}</div>
-    ${full ? '' : '<p class="note">iPhoneの全画面は、共有ボタン →「ホーム画面に追加」。</p>'}<div class="row"><button type="button" data-id="guide">${icon('info')}手引き</button><button type="button" class="main" data-id="close">閉じる</button></div>`, {
+    ${mode === 'dock' ? `<button type="button" class="erase" data-id="fresh" data-help="set:fresh">${icon('undo')}はじめから</button>` : ''}${full ? '' : '<p class="note">iPhoneの全画面は、共有ボタン →「ホーム画面に追加」。</p>'}<div class="row"><button type="button" data-id="guide">${icon('info')}手引き</button><button type="button" class="main" data-id="close">閉じる</button></div>`, {
     onClose: then,
     onPress: async ({ id }) => {
       if (id === 'close') { closeDialog(); return; }
       if (id === 'guide') { showGuide(then); return; }
+      if (id === 'fresh') { askFresh(then); return; }
       if (id === 'sound') { A.setOn(!A.isOn()); A.cue('bell'); }
       if (id === 'helper') save.helper = !helped();
       if (id === 'light') { save.light = !lightly(); V.setLight(save.light); }
       if (id === 'full') { try { save.full = !document.fullscreenElement; if (save.full) await document.documentElement.requestFullscreen(); else await document.exitFullscreen(); } catch { /* 許されない場面 */ } }
       store();
       showSetup(then);
+    },
+  });
+}
+
+// 記録を消して、最初の1隻から。取り返しがつかないので、消えるものを見せてたしかめる
+function askFresh(then) {
+  const old = { light: save.light, helper: save.helper, full: save.full };
+  dialog(`<div class="about"><h2>はじめから</h2><p>いまの記録はすべて消えて、<br>元には戻せません。</p>
+      <p class="tally"><span>${icon('sub')}<b>${save.owned.length}</b>隻</span><span>${icon('gear')}<b>${save.items.length}</b>個</span><span>${icon('flag')}<b>${save.count.wins}</b>勝</span><span>${icon('star', 'gold')}<b>${save.merit}</b></span></p></div>
+    <div class="row"><button type="button" class="main" data-id="no">やめる</button><button type="button" class="danger" data-id="fresh" data-help="set:fresh">消してはじめる</button></div>`, {
+    onPress: ({ id }) => {
+      if (id !== 'fresh') { showSetup(then); return; }
+      for (const key of Object.keys(save)) delete save[key];
+      Object.assign(save, freshSave(old));
+      store();
+      location.reload();
     },
   });
 }
@@ -800,9 +817,15 @@ function advance(dt) {
   return sdt;
 }
 
+let rested = 0;
 function frame(dt) {
   if (mode === 'loading') return;
-  if (mode === 'dock') { V.drawDock(dt, innerWidth < innerHeight ? D.dockShift() : 0.2); return; }
+  if (mode === 'dock') {
+    if (lightly() && !rested) { rested = dt; return; }   // 軽い描画では、母港の海を2コマに1回だけ描き、指の動きをなめらかにする
+    V.drawDock(dt + rested, innerWidth < innerHeight ? D.dockShift() : 0.2);
+    rested = 0;
+    return;
+  }
   if (ui.done) return;
   if (ui.rush) { alertText('計算中', true, 1); rush(); return; }
   const stopped = paused || H.helping() || (isOpen() && !me.dead);   // 沈んだあとは、窓を開いていても戦いは進む

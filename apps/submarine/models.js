@@ -222,19 +222,36 @@ function killMarks(count) {
 // 船体の模様：吸音タイルの継ぎ目・ハッチ・水あか・塗り分け
 // 水中では暗く沈んで見えるので、塗料の色を実物より少し明るくする
 const tone = (spec) => new THREE.Color(spec.shape.color).multiplyScalar(2.6).getHexString();
+// 模様は1枚が大きい。使っている艦の数を数えておき、だれも使わなくなった古いものから捨てる（ためこむと、スマホのブラウザが落ちる）
 const skins = new Map();
-function hullSkin(type, paintId) {
-  const key = `${type}/${paintId}`;
-  if (skins.has(key)) return skins.get(key);
+const IDLE = 2;                  // 使っていなくても、とっておく枚数
+let fine = 1;                    // 模様の細かさ（1 で 2048×512）
+export const setFine = (value) => { fine = value; };
+function useSkin(type, paintId, size) {
+  const key = `${type}/${paintId}/${size}`;
+  const skin = skins.get(key) || hullSkin(type, paintId, size);
+  skins.delete(key);
+  skins.set(key, skin);          // 新しく使ったものを、うしろへ
+  skin.users += 1;
+  return skin;
+}
+function leaveSkin(skin) {
+  skin.users -= 1;
+  const idle = [...skins].filter(([, one]) => one.users <= 0);
+  for (const [key, one] of idle.slice(0, Math.max(0, idle.length - IDLE))) { one.map.dispose(); one.bumpMap.dispose(); skins.delete(key); }
+}
+export const skinCount = () => skins.size;
+function hullSkin(type, paintId, size) {
   const spec = SUBS[type];
   const w = 2048;
   const h = 512;
   const paint = document.createElement('canvas');
-  paint.width = w; paint.height = h;
+  paint.width = w * size; paint.height = h * size;
   const bump = document.createElement('canvas');
-  bump.width = w; bump.height = h;
+  bump.width = w * size; bump.height = h * size;
   const c = paint.getContext('2d');
   const b = bump.getContext('2d');
+  c.scale(size, size); b.scale(size, size);
   c.fillStyle = baseColor(spec, paintId);
   c.fillRect(0, 0, w, h);
   b.fillStyle = '#808080';
@@ -295,19 +312,17 @@ function hullSkin(type, paintId) {
     if (color) texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
   };
-  const skin = { map: make(paint, true), bumpMap: make(bump, false) };
-  skins.set(key, skin);
-  return skin;
+  return { map: make(paint, true), bumpMap: make(bump, false), users: 0 };
 }
 
 // tune(material) は、水中の光を足すために view.js から渡される
-// look は { paint 塗装, kills 撃沈した数 }
+// look は { paint 塗装, kills 撃沈した数, fine 模様の細かさ }
 export function makeSub(type, tune = (m) => m, look = {}) {
   const paintId = PAINTS[look.paint] ? look.paint : 'black';
   const spec = SUBS[type];
   const { shape, length: L, beam: B } = spec;
   const group = new THREE.Group();
-  const skin = hullSkin(type, paintId);
+  const skin = useSkin(type, paintId, look.fine || fine);
   const shine = paintId === 'gold' ? { roughness: 0.3, metalness: 0.75 } : { roughness: 0.6, metalness: 0.15 };
   const hullPaint = tune(new THREE.MeshStandardMaterial({ map: skin.map, bumpMap: skin.bumpMap, bumpScale: 1.2, ...shine }));
   const paint = tune(new THREE.MeshStandardMaterial({ color: baseColor(spec, paintId), ...shine }));
@@ -412,7 +427,7 @@ export function makeSub(type, tune = (m) => m, look = {}) {
     if (shape.shafts === 3) addScrew(0, L * 0.503, B * 0.14);
   } else addScrew(0, L * 0.503, B * (shape.prop ? 0.29 : 0.27));
 
-  group.userData = { screws, rudders, bowPlanes, type };
+  group.userData = { screws, rudders, bowPlanes, type, skin };
   return group;
 }
 
@@ -445,9 +460,11 @@ export function makeTorpedo(kind, tune = (m) => m) {
   return group;
 }
 
-// 使い終わった形を片づける（模様は使い回すので残す）
+// 使い終わった形を片づける。艦の模様は、使っている数を減らす
 export function dispose(object) {
   object.traverse((one) => {
+    if (one.userData.skin) { leaveSkin(one.userData.skin); one.userData.skin = null; }
+    if (one.isInstancedMesh) one.dispose();
     if (one.geometry && !one.isLineSegments) one.geometry.dispose();
     if (one.material) one.material.dispose();
   });

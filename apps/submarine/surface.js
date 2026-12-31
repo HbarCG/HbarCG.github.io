@@ -250,7 +250,7 @@ export function makeWake(spec, dark = 1) {
 
 let top = null;
 export function startSurface(battle, skyId, light) {
-  if (top) { top.scenery.scene.traverse((one) => { if (one.geometry) one.geometry.dispose(); if (one.material) one.material.dispose(); }); top = null; }
+  if (top) { dispose(top.scenery.scene); top = null; }
   const scenery = makeScenery(skyId, light);
   const dark = 1 - scenery.look.night * 0.78;
   const { scene } = scenery;

@@ -450,6 +450,8 @@ const blank = () => ({
 });
 
 // 保存してあった記録を読む。はじめの版の記録も、失わないように引きつぐ
+// 「はじめから」：進んだ記録をすべて消し、端末にあわせた設定だけを残す
+export const freshSave = ({ light, helper, full }) => readSave({ version: 2, light, helper, full });
 export function readSave(raw, rand = Math.random) {
   const save = blank();
   const old = raw && typeof raw === 'object' ? raw : {};

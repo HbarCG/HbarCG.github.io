@@ -28,9 +28,9 @@ button:disabled { opacity: .4; cursor: default; }
 .ic.gold { color: var(--go); fill: rgba(242, 193, 78, .3); }
 .ic.faint { opacity: .4; }
 .art { max-width: 100%; height: auto; opacity: 0; transition: opacity .25s; pointer-events: none; }
-.art[src^="blob"] { opacity: 1; }
+.art:is([src^="blob"], [src^="pictures"]) { opacity: 1; }
 .art.shade { filter: brightness(0) drop-shadow(0 0 1px rgba(150, 225, 225, .9)); }
-.art[src^="blob"].shade { opacity: .75; }
+.art:is([src^="blob"], [src^="pictures"]).shade { opacity: .75; }
 .art.foe { filter: drop-shadow(0 0 1px #ff8c7a) sepia(.6) saturate(2.6) hue-rotate(-32deg); }
 .art.wreck { filter: brightness(.55); transform: rotate(24deg); margin: 40px 0; }
 #stage, #marks { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
@@ -319,7 +319,7 @@ button:disabled, #hud button:disabled { pointer-events: none; }   /* 触れた�
 .tree .lv { position: absolute; right: -2px; top: -7px; min-width: 20px; height: 20px; padding: 0 3px; font-size: 11px; border-width: 1.500px; background: #0b2a35; }
 .tree .lv .ic { width: 12px; height: 12px; }
 .tree .have { background: #184e5a; border-color: var(--l, var(--line)); }
-.tree .near .art, .tree .far .art { filter: grayscale(1); }
+.tree .near .art { opacity: .8; }
 .tree .far { opacity: .72; }
 .tree .near .lv, .tree .meter i { color: var(--muted); border-color: var(--muted); }
 .tree .ready { border-color: var(--go); box-shadow: 0 0 12px rgba(242, 193, 78, .5); }
@@ -552,6 +552,9 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 .stages small { font-size: 11px; }
 .maps [aria-pressed="true"], .stages [aria-pressed="true"] { border: 3px solid var(--go); }
 .switches { display: grid; gap: 6px; }
+.erase { width: 100%; min-height: 48px; margin-top: 10px; background: none; border-color: #b0574a; color: #ffb3a6; }
+.erase .ic { margin-right: 8px; }
+.row .danger { background: #c4452c; color: #fff; border: 0; font-weight: 700; }
 .switches button { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 6px 12px; font-weight: 600; text-align: left; }
 .switch { position: relative; margin-left: auto; width: 46px; height: 26px; border-radius: 13px; background: #28454d; }
 .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #dfeceb; transition: left .15s; }

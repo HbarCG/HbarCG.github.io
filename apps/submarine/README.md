@@ -80,6 +80,7 @@
 | `help.js` | 触れると出る説明の文章と、その出し方 |
 | `dialog.js` | 手前に出す窓 |
 | `gallery.js` | 艦・装備・箱・海域の絵。3Dの形を組み立てて1枚ずつ写す |
+| `pictures/` | 塗装していない艦の絵（姿と影絵）。`scripts/submarine-pictures.mjs` で描き直せる。なければゲームがその場で描く |
 | `icons.js` | 線で描いた印・勲章・階級章（SVG） |
 | `three.module.min.js` | 3Dを描くライブラリ three.js 0.170.0（MITライセンス、`LICENSE-three.txt`）。同梱している |
 
@@ -88,4 +89,5 @@
 ## 調整と確認
 
 - 釣り合い：`node scripts/submarine-balance.mjs 64 4`（回数と、作戦の段階）。頂点の6隻をくらべるときは `160 4 taigei,seawolf,papa,typhoon,mike,ohio` のように艦を足す。最後に `mix` を付けると、書いた艦だけを混ぜて戦わせる。撃沈と生還のどちらもほかを大きく上回る艦が出たら、弱みを強める。全艦を自動で戦わせ、勝率・長さ・命中率・艦ごとの成績を出す。第1段階は味方が7割ほど勝ち、第4段階で半々、その先は艦を鍛えないと苦しい、1戦が4倍速で5〜6分、をねらっている
+- 重さ：艦の模様は1枚が大きいので、使い終わったら `dispose()` で必ず片づける（`models.js`）。一覧に並べる艦の絵は、その場で描かず `pictures/` を使う。ここを守らないと、スマホのブラウザが落ちる
 - 画面：`python3 -m http.server` で開く。アドレスの最後に `#test` を付けると、コンソールから `submarine.save.merit = 9999; submarine.store()` などが使える

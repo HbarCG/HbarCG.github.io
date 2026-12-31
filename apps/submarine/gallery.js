@@ -6,18 +6,31 @@ import * as THREE from './three.module.min.js';
 import { makeSub, makeTorpedo, propeller, foil, dispose } from './models.js';
 import { makeOcean } from './ocean.js';
 import { terrain } from './chart.js';
-import { SHIPS, RULES } from './data.js';
+import { SHIPS, SUBS, RULES } from './data.js';
 import { makeShip, makeMissile, makeMine, makeBase } from './shipyard.js';
 import { makeScenery, makeWake } from './surface.js';
 import { missionOf } from './mission.js';
 
 const done = new Map();     // 絵の名前 → 画像のアドレス
+// 塗装していない艦の絵（姿と影絵）は数が多いので、先に描いて pictures/ に置いてある。
+// 艦の形を変えたり足したりしたら、scripts/submarine-pictures.mjs で描き直す。ファイルがなければ、その場で描く
+for (const id of Object.keys(SUBS)) { done.set(`boat:${id}:black:0`, `pictures/${id}.webp`); done.set(`boat:${id}:black`, `pictures/${id}.webp`); done.set(`side:${id}`, `pictures/${id}-side.webp`); }
+document.addEventListener('error', (event) => {
+  const image = event.target;
+  const name = image.matches && image.matches('img.art') && image.dataset.name;
+  if (!name || !done.has(name) || !done.get(name).startsWith('pictures/')) return;
+  done.delete(name);
+  image.dataset.art = name;
+  image.src = EMPTY;
+  queue.push(image);
+  if (!busy) { busy = true; requestAnimationFrame(next); }
+}, true);
 const queue = [];
 let busy = false;
 
 // 絵の大きさ。届く前から場所をとっておき、画面がずれないようにする
 const SIZE = { boat: [400, 170], side: [300, 90], gear: [220, 220], crate: [260, 220], torpedo: [240, 56], map: [220, 220], base: [220, 160], scene: [400, 220], plan: [300, 300] };
-export const art = (name, kind = '', alt = '') => `<img class="art ${kind}" width="${SIZE[name.split(':')[0]][0]}" height="${SIZE[name.split(':')[0]][1]}" alt="${alt}" draggable="false" ${done.has(name) ? `src="${done.get(name)}"` : `data-art="${name}"`}>`;
+export const art = (name, kind = '', alt = '') => `<img class="art ${kind}" width="${SIZE[name.split(':')[0]][0]}" height="${SIZE[name.split(':')[0]][1]}" alt="${alt}" draggable="false" decoding="async" data-name="${name}" ${done.has(name) ? `src="${done.get(name)}"` : `data-art="${name}"`}>`;
 
 // 戦いの前などに、使う絵を先に描いておく
 export function prepare(names) { for (const name of names) if (!done.has(name)) queue.push({ isConnected: true, dataset: { art: name }, classList: { add() {} }, removeAttribute() {} }); if (queue.length && !busy) { busy = true; requestAnimationFrame(next); } }
@@ -39,7 +52,7 @@ async function next() {
   const name = image.dataset.art;
   try { if (!done.has(name)) done.set(name, await draw(name)); image.src = done.get(name); image.classList.add('ready'); } catch (error) { console.error(name, error); }
   image.removeAttribute('data-art');
-  requestAnimationFrame(next);
+  setTimeout(() => requestAnimationFrame(next), 40);   // 1枚ごとに間をあけて、指の動きをじゃましない
 }
 const address = (canvas) => new Promise((ok, no) => { canvas.toBlob((blob) => (blob ? ok(URL.createObjectURL(blob)) : no(new Error('絵にできない'))), 'image/webp', 0.9); });
 
@@ -99,11 +112,12 @@ function shoot(object, w, h, turn, lift, fill = 0.94, bright = 1.15) {
   return copy;
 }
 
-async function draw(name) {
+// 絵を1枚描く（scripts/submarine-pictures.mjs からも使う）
+export async function draw(name) {
   const [kind, id, more, extra] = name.split(':');
-  if (kind === 'boat') return address(shoot(makeSub(id, undefined, { paint: more, kills: Number(extra) || 0 }), 400, 170, -Math.PI / 2 - 0.42, 0.2, 0.97, more === 'black' ? 2.6 : 1.5));
+  if (kind === 'boat') return address(shoot(makeSub(id, undefined, { paint: more, kills: Number(extra) || 0, fine: 0.5 }), 400, 170, -Math.PI / 2 - 0.42, 0.2, 0.97, more === 'black' ? 2.6 : 1.5));
   if (kind === 'side' && SHIPS[id]) return address(shoot(makeShip(id), 300, 90, -Math.PI / 2, 0.03, 0.98, 2.2));
-  if (kind === 'side') return address(shoot(makeSub(id), 300, 90, -Math.PI / 2, 0.02, 0.98, 3));
+  if (kind === 'side') return address(shoot(makeSub(id, undefined, { fine: 0.5 }), 300, 90, -Math.PI / 2, 0.02, 0.98, 3));
   if (kind === 'gear') return address(shoot(GEARS[id](), 220, 220, ...(VIEW[id] || [-0.6, 0.42])));
   if (kind === 'crate') return address(shoot(crate(id, more === 'open'), 260, 220, -0.55, 0.36));
   if (kind === 'base') return address(shoot(id === 'mine' ? makeMine(undefined, 4) : makeBase(id), 220, 160, 0.4, 0.22, 0.96, 1.6));
@@ -170,7 +184,7 @@ function scene(mission) {
   renderer.setSize(w, h, false);
   renderer.toneMappingExposure = mission.sky === 'night' ? 2.6 : 1.1;   // 夜の絵は、小さくても見えるように明るく写す
   renderer.render(world.scene, camera);
-  world.scene.traverse((one) => { if (one.geometry) one.geometry.dispose(); if (one.material) one.material.dispose(); });
+  dispose(world.scene);
   c.drawImage(canvas, 0, 0);
   if (mission.id === 'photo') {   // 潜望鏡でのぞいた絵にする
     c.fillStyle = 'rgba(2, 8, 12, .93)'; c.beginPath(); c.rect(0, 0, w, h); c.moveTo(w / 2 + h * 0.48, h / 2); c.arc(w / 2, h / 2, h * 0.48, 0, 7); c.fill('evenodd');

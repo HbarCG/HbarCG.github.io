@@ -24,17 +24,19 @@ const look = () => { const boat = G.boatOf(save, looking); return { paint: boat.
 export function enterDock() { looking = save.pick; tab = 'home'; training = false; V.showDock(looking, look()); draw(); }
 // 下の板が覆っている分だけ、艦を上へずらして映す
 export const dockShift = () => Math.min(0.36, (($('dock-body').offsetHeight + 54) / innerHeight) * 0.5 - 0.06);
-const refresh3d = () => V.showDock(looking, look());
+// 3Dの艦を作り直す。続けて触れたときは、最後の1隻だけを作る
+let waiting = 0;
+const refresh3d = () => { clearTimeout(waiting); waiting = setTimeout(() => { if (!$('dock').hidden) V.showDock(looking, look()); }, 80); };
 const boxCount = () => Object.values(save.boxes).reduce((sum, n) => sum + n, 0);
 const tasksReady = () => save.tasks.filter((task) => G.taskDone(save, task) >= G.TASKS[task.id].n).length;
 const meter = (value, all) => `<div class="meter"><i style="width:${Math.min(100, (value / all) * 100)}%"></i></div>`;
 const has = (id) => save.owned.includes(id);
-const boatArt = (id, kind = '') => { const boat = G.boatOf(save, id); return art(`boat:${id}:${boat.paint}:${Math.min(40, boat.kills)}`, kind, SUBS[id].name); };
+const boatArt = (id, kind = '') => { const boat = G.boatOf(save, id); const marks = boat.paint === 'black' && kind !== 'hero' ? 0 : Math.min(40, boat.kills); return art(`boat:${id}:${boat.paint}:${marks}`, kind, SUBS[id].name); };   // 小さな絵では撃沈の印が見えないので、描いてある絵を使う
 const color = (rarity) => `style="--r:${G.RARITY[rarity].color}"`;
 const inUse = (uid) => Object.values(save.boats).some((one) => Object.values(one.fit).includes(uid));
 const pips = (n, all) => `<span class="pips">${Array.from({ length: all }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 
-export function draw() {
+export function draw(only = '') {
   const rank = G.rankIndex(save.exp);
   const next = G.RANKS[rank + 1];
   $('wallet').innerHTML = `<span class="rank" data-say="階級：${G.RANKS[rank][1]}|戦いで得た経験で上がる、艦長としての位。${next ? `次は${next[1]}。帯が満ちると昇進する。` : 'いちばん上の位。'}">${insignia(rank)}${next ? meter(save.exp - G.RANKS[rank][0], next[0] - G.RANKS[rank][0]) : ''}</span><span data-help="stat:merit">${icon('merit', 'gold')}<b>${save.merit}</b></span><span data-help="stat:gear">${icon('gear')}<b>${save.parts}</b></span>`;
@@ -48,6 +50,11 @@ export function draw() {
   const scroll = same ? body.scrollTop : 0;
   const climb = same && showing === 'tree' ? body.querySelector('.tree').scrollTop : -1;
   body.dataset.view = showing;
+  if (only === 'look' && climb >= 0) {   // 系統図で艦を選んだだけなら、図はそのままにして、下の欄だけを替える
+    body.querySelectorAll('.tree [data-boat]').forEach((one) => one.setAttribute('aria-pressed', one.dataset.boat === looking));
+    body.querySelector('.picked').outerHTML = card();
+    return;
+  }
   body.innerHTML = { home, story, boat, tree, gear, box, book, task }[showing]();
   body.scrollTop = scroll;
   if (showing === 'tree') {   // 系統図は、見ていた場所のまま。はじめて開いたときは、いまの艦が見えるところへ
@@ -292,7 +299,7 @@ function press(button) {
     if (got) { A.cue('drop2'); celebrate(`${art(`crate:${got.box}`)}<br>${icon('gear')}+${got.parts}`); }
   } else if (data.do) { if (act(data.do, one) === false) return; }
   store();
-  draw();
+  draw(data.boat ? 'look' : '');
 }
 
 function scrap(items) {

@@ -3,7 +3,7 @@
 import * as THREE from './three.module.min.js';
 import { SUBS, KNOT } from './data.js';
 import { fbm, seeded } from './ocean.js';
-import { makeSub, makeGhost, makeTorpedo, dispose } from './models.js';
+import { makeSub, makeGhost, makeTorpedo, dispose, setFine } from './models.js';
 import { makeShip, makeMine, shipOutline } from './shipyard.js';
 import { startSurface, drawSurface } from './surface.js';
 
@@ -74,12 +74,14 @@ const sunColor = new THREE.Color('#bfeaf2');
 
 export function setLight(value) {
   light = value;
+  setFine(light ? 0.5 : 1);
   quality = maxQuality();
   if (renderer) { renderer.shadowMap.enabled = !light; resize(); }
 }
 
 export function initView(canvas, lightly) {
   light = lightly;
+  setFine(light ? 0.5 : 1);
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !light, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
@@ -401,11 +403,7 @@ export function startBattle(battle) {
 
 function clear() {
   if (!scene) return;
-  scene.traverse((one) => {
-    if (one.geometry && !one.isLineSegments) one.geometry.dispose();
-    if (one.material) one.material.dispose();
-    if (one.isInstancedMesh) one.dispose();
-  });
+  dispose(scene);
   world = null;
 }
 
