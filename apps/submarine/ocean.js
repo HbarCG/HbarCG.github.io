@@ -97,6 +97,16 @@ const SHAPES = {
       return Math.max(45, depth + Math.max(cut, start * 0.75) * 380 + fbm(x / 240, z / 240, seed + 9, 4) * 34);
     };
   },
+  // 海溝：ふつうの深さの海を、深い裂け目が蛇のように横切る。まんなかは広く、両わきに棚が残る
+  trench(seed) {
+    return (x, z) => {
+      const bend = Math.sin(z / 1500) * 700;
+      const off = Math.abs(x - bend) + fbm(x / 800, z / 800, seed, 4) * 620;
+      const branch = Math.abs(z - Math.sin(x / 1100) * 500) + fbm(x / 600, z / 600, seed + 2, 4) * 420;
+      const cut = Math.max(1 - smooth(450, 1900, off), (1 - smooth(260, 1100, branch)) * 0.75);
+      return Math.max(140, 380 + cut * 800 + fbm(x / 900, z / 900, seed + 4) * 90 + fbm(x / 240, z / 240, seed + 9, 4) * 44);
+    };
+  },
   // ここから下は物語の海域。深さが負のところは陸（-80 なら高さ80mの丘）になる
   ocean(seed) {
     return (x, z) => Math.max(120, 430 + fbm(x / 1500, z / 1500, seed) * 260 + fbm(x / 260, z / 260, seed + 9, 4) * 34);

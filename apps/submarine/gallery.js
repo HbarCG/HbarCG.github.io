@@ -109,7 +109,7 @@ async function draw(name) {
   if (kind === 'base') return address(shoot(id === 'mine' ? makeMine(undefined, 4) : makeBase(id), 220, 160, 0.4, 0.22, 0.96, 1.6));
   if (kind === 'scene') return address(scene(missionOf(id)));
   if (kind === 'plan') return address(plan(missionOf(id)));
-  if (name === 'torpedo:missile') return address(shoot(makeMissile(), 240, 56, -Math.PI / 2 - 0.3, 0.12, 0.98, 1.4));
+  if (name === 'torpedo:missile' || name === 'torpedo:rocket') return address(shoot(makeMissile(), 240, 56, -Math.PI / 2 - 0.3, 0.12, 0.98, 1.4));
   if (kind === 'torpedo') return address(shoot(makeTorpedo(id), 240, 56, -Math.PI / 2 - 0.3, 0.12, 0.98, 2.6));
   if (kind === 'map') {
     const canvas = terrain(makeOcean(id, 4), 220);

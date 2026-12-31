@@ -1,6 +1,6 @@
 // 無音潜航：全体の進行・戦いの操作・保存。母港は dock.js、結果と箱は rewards.js、訓練は tutorial.js。
 import { SUBS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, stagePay } from './data.js';
-import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, launchMissile, missileBar, watchers } from './engine.js';
+import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, launchMissile, missileBar, rocketBar, watchers } from './engine.js';
 import { think, assist } from './ai.js';
 import { thinkShip } from './shipai.js';
 import { beginMission, missionOf } from './mission.js';
@@ -106,7 +106,7 @@ function sortie(options = {}) {
     mapId, drill: Boolean(options.drill), stage: options.drill ? 1 : mission ? mission.stage : save.stage,
     seed: options.drill ? DRILL.seed : mission ? mission.seed : options.seed || Math.floor(Math.random() * 1e9),
     rosters: options.drill ? DRILL.rosters : mission ? [[type], []] : makeRosters(type, Math.random),
-    player: { mods: options.drill ? {} : boatMods(save, type), paint: boat.paint, kills: boat.kills },
+    player: { mods: options.drill ? DRILL.mods : boatMods(save, type), paint: boat.paint, kills: boat.kills },
   });
   if (mission) {
     battle.rand = Math.random;
@@ -258,7 +258,8 @@ function report(event) {
     case 'pinged': if (me.dead) break; if (!event.caught) { say(`${C.degrees(event.bearing)}°`, '', 'ping'); A.cue('pinged'); break; } alertText('見つかった', false, 2.6, 'ping', event.bearing); A.cue('pinged'); break;
     case 'echo': say(`${event.track.target.spec.name} ${C.range(flat(me, event.track))}`, 'good', 'ping'); A.cue('echo'); break;
     case 'ping': if (mine) A.cue('ping'); break;
-    case 'fire': if (mine) A.cue(event.torpedo.kind === 'shkval' ? 'shkval' : 'fire'); break;
+    case 'fire': if (mine) A.cue({ shkval: 'shkval', rocket: 'launch' }[event.torpedo.kind] || 'fire'); break;
+    case 'splash': if (flat(me, event) < 4000) A.cue('splash'); if (ui.story) surfaceBlast(event.x, event.z, 0, 'charge'); if (event.rocket.owner === me) say('着水', 'good', 'missile'); break;
     case 'decoy': if (mine) { A.cue('decoy'); } break;
     case 'ground': if (mine) { alertText('海底'); A.cue('ground'); } break;
     case 'creak': if (mine) { A.cue('creak'); if (event.strain > 0.3) alertText('深すぎる', false, 2.6, 'depth'); } break;
@@ -396,7 +397,7 @@ function slider(element, move, end) {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) element.addEventListener(type, (event) => { if (event.pointerId === id) { id = null; if (end && me) end(); } });
 }
 slider($('throttle'), (x, y) => order(Math.min(6, Math.floor((1 - y) * 7))));
-const deepest = () => me.spec.test * 1.3;
+const deepest = () => Math.min(me.spec.test * 1.3, Math.max(500, battle.ocean.deepest));   // 深度のレバーの、いちばん下
 slider($('diver'), (x, y) => { takeOver(); if (ui.scope || ui.wantScope) setScope(false); me.orderDepth = clamp(Math.round((y * deepest()) / 5) * 5, 15, me.spec.crush); if (me.blow && me.orderDepth > 30) me.blow = false; });
 slider($('helm'), (x) => { const v = clamp((x - 0.5) * 2.4, -1, 1); ui.helmPad = Math.abs(v) < 0.08 ? 0 : v; ui.waypoint = null; }, () => { ui.helmPad = null; });
 
@@ -414,13 +415,16 @@ function nextTarget() {
   const i = list.findIndex((track) => track.id === ui.target);
   ui.target = list[(i + 1) % list.length].id;
 }
-const weapons = () => [...(me.missiles > 0 && battle.strike ? ['missile'] : []), 'fast', 'quiet', ...(me.spec.shkval ? ['shkval'] : [])];
+const weapons = () => [...(me.missiles > 0 && battle.strike ? ['missile'] : []), 'fast', 'quiet', ...(me.spec.shkval ? ['shkval'] : []), ...(me.spec.rockets ? ['rocket'] : [])];
 const BARS = { far: ['発射海域の外', 'zone'], deep: ['45mより浅く', 'depth'], fast: ['7kn以下へ', 'speed'], load: ['装填中', 'reload'], empty: ['弾切れ', 'missile'], none: ['', 'missile'] };
+// 対潜ミサイルを撃てない理由（engine.js の rocketBar）
+const HOLDS = { out: ['弾切れ', 'missile'], blind: ['標的なし', 'guide'], low: [`${TORPEDOES.rocket.depth}mより浅く`, 'depth'], close: ['近すぎる', 'missile'], long: ['遠すぎる', 'missile'], load: ['装填中', 'reload'] };
 function shoot() {
   if (me.dead || battle.result || ui.cut) return;
   if (ui.weapon === 'missile') { const bar = missileBar(battle, me); if (bar) say(BARS[bar][0], 'bad', BARS[bar][1]); else launchMissile(battle, me); return; }
   const track = me.tracks.get(ui.target);
   if (!readyTubes(me)) { say('装填中'); return; }
+  if (ui.weapon === 'rocket') { const bar = rocketBar(battle, me, track); if (bar) { say(HOLDS[bar][0], 'bad', HOLDS[bar][1]); return; } }
   if (ui.weapon === 'shkval' && !me.shkval) { say('弾切れ', 'bad', 'torpedo'); return; }
   if (me.surfaced) { say('海面では撃てない'); return; }
   const torpedo = fire(battle, me, ui.weapon, track, view.bearing);
@@ -569,6 +573,7 @@ function gauges() {
   else if (me.depth > me.spec.test) state = '深すぎる';
   else if (under < 45 && me.speed > 3) state = '海底が近い';
   else if (ui.weapon === 'missile' && missileBar(battle, me)) { const [text, mark] = BARS[missileBar(battle, me)]; state = `${icon(mark)}${text}`; }
+  else if (ui.weapon === 'rocket' && track && rocketBar(battle, me, track) && rocketBar(battle, me, track) !== 'load') { const [text, mark] = HOLDS[rocketBar(battle, me, track)]; state = `${icon(mark)}${text}`; }
   else if (me.snorkel) state = '充電中';
   else if (me.cavitating) state = `泡　${Math.floor(quiet)}kn以下へ`;
   else if (health(me, 'control') < 0.6) state = '聴音低下';
@@ -592,7 +597,7 @@ function gauges() {
   const face = (picture, name, badge = '') => `${picture}<small>${name}</small>${badge === '' ? '' : `<i class="badge">${badge}</i>`}`;
   if (ui.weapon === 'missile' && !weapons().includes('missile')) ui.weapon = 'fast';
   if (ui.weapon === 'missile') put('btn-weapon', face(art('torpedo:missile'), '対地', me.missiles));
-  else put('btn-weapon', face(art(`torpedo:${ui.weapon}`), `${TORPEDOES[ui.weapon].speed}kn`, ui.weapon === 'shkval' ? me.shkval : me.stock + ready));
+  else put('btn-weapon', face(art(`torpedo:${ui.weapon}`), ui.weapon === 'rocket' ? '対潜' : `${TORPEDOES[ui.weapon].speed}kn`, { shkval: me.shkval, rocket: me.rockets }[ui.weapon] ?? me.stock + ready));
   // 正体がわかるまでは、影だけを見せる
   if (ui.weapon === 'missile') put('btn-target', `${art(`base:${battle.bases[0].kind}`, 'foe')}<span class="aim"><i style="width:${Math.round((battle.bases[0].hp / battle.bases[0].full) * 100)}%" class="good"></i></span>`);
   else put('btn-target', track ? `${track.q > 0.6 ? art(`side:${track.target.type}`, 'foe') : icon('sub', 'unknown')}<span class="aim"><i style="width:${Math.round(track.q * 100)}%" class="${track.q >= 0.5 ? 'good' : ''}"></i></span>` : `${icon('guide', 'faint')}<small>標的なし</small>`);
@@ -811,7 +816,7 @@ function frame(dt) {
   else if (ui.scope && !ui.chart) scopeFrame(dt, sdt, target, blink);
   else if (!ui.chart) {
     V.drawBattle(view, me, dt, sdt);
-    C.drawMarks($('marks'), battle, me, target, blink, (TORPEDOES[ui.weapon] || TORPEDOES.fast).speed);
+    C.drawMarks($('marks'), battle, me, target, blink, (TORPEDOES[ui.weapon === 'rocket' ? 'fast' : ui.weapon] || TORPEDOES.fast).speed);
   }
   // 映像のあいだは、計器を隠して上下に黒い帯を出す
   if ($('hud').classList.contains('cut') !== Boolean(ui.cut)) { $('hud').classList.toggle('cut', Boolean(ui.cut)); $('film').className = 'bars'; $('film').innerHTML = icon('skip'); $('film').hidden = !ui.cut; }

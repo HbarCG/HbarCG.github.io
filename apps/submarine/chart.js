@@ -64,7 +64,7 @@ export function terrain(ocean, size) {
     const d = depth[k];
     const right = depth[k + (x < size - 1 ? 1 : 0)];
     const below = depth[k + (y < size - 1 ? size : 0)];
-    const t = clamp(d / 560, 0, 1);
+    const t = clamp(d / (ocean.deepest > 900 ? 1150 : 560), 0, 1);
     const [a, b, m] = t < 0.35 ? [shallow, middle, t / 0.35] : [middle, deep, (t - 0.35) / 0.65];
     let light = 1 + clamp((d - right + d - below) / step * 0.35, -0.35, 0.35);
     for (const line of [50, 100]) if (Math.floor(d / line) !== Math.floor(right / line) || Math.floor(d / line) !== Math.floor(below / line)) light *= 1.16;
@@ -267,6 +267,13 @@ export function drawChart(canvas, battle, me, options) {
     c.lineWidth = 2;
     c.beginPath(); c.moveTo(x, y); c.lineTo(x - Math.sin(torpedo.heading) * 11 * px, y + Math.cos(torpedo.heading) * 11 * px); c.stroke();
     c.beginPath(); c.arc(x, y, mine ? 2 : 3.5 * px + 1, 0, 7); c.fill();
+  }
+  // 味方の対潜ミサイルと、その落ちる場所
+  c.strokeStyle = c.fillStyle = '#fff'; c.lineWidth = 1.5;
+  for (const rocket of battle.rockets) if (rocket.team === me.team) {
+    const x = X(rocket.aim.x); const y = Y(rocket.aim.z);
+    c.globalAlpha = 0.6; c.beginPath(); c.arc(x, y, 6 * px, 0, 7); c.moveTo(x - 9 * px, y); c.lineTo(x + 9 * px, y); c.moveTo(x, y - 9 * px); c.lineTo(x, y + 9 * px); c.stroke(); c.globalAlpha = 1;
+    c.beginPath(); c.arc(X(rocket.x), Y(rocket.z), 3 * px, 0, 7); c.fill();
   }
   c.fillStyle = '#d9fffa';
   for (const decoy of battle.decoys) if (decoy.team === me.team) { c.beginPath(); c.arc(X(decoy.x), Y(decoy.z), 2.4, 0, 7); c.fill(); }

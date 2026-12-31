@@ -325,8 +325,9 @@ function moveUnits(dt, sdt) {
     }
     if (sub.dead && Math.random() < dt * 30) add('water', sub.x + spread(sub.spec.length * 0.3) * s, 0, sub.z - spread(sub.spec.length * 0.3) * c, spread(4), 8 + Math.random() * 9, spread(4), 2.4, 4, 11, 12);
   }
-  inMap(top.missiles, battle.missiles || [], () => { const m = makeMissile(scenery.hazy); m.scale.setScalar(1.8); return m; });
-  for (const missile of battle.missiles || []) {
+  const flying = [...battle.missiles, ...battle.rockets.filter((rocket) => rocket.y >= 0)];   // 巡航ミサイルと、対潜ミサイル
+  inMap(top.missiles, flying, () => { const m = makeMissile(scenery.hazy); m.scale.setScalar(1.8); return m; });
+  for (const missile of flying) {
     const model = top.missiles.get(missile.id);
     model.position.set(missile.x, missile.y, missile.z);
     model.rotation.set(missile.pitch, -missile.heading, 0, 'YXZ');

@@ -11,7 +11,8 @@ export const missionOf = (id) => MISSIONS.find((one) => one.id === id);
 export function beginMission(battle, mission) {
   const [me] = battle.subs;
   const [x, z, heading] = mission.start;
-  Object.assign(me, { x, z, heading, course: heading, missiles: mission.missiles || 0, ai: {} });
+  Object.assign(me, { x, z, heading, course: heading, ai: {} });
+  me.missiles = mission.missiles ? mission.missiles + (me.spec.strike || 0) : 0;   // ミサイルの系統の艦は、よぶんに積んでいる
   me.depth = me.orderDepth = clamp(80, 20, battle.ocean.floor(x, z) - 40);
   Object.assign(battle, { mission, pay: mission.pay, heat: 0, topHeat: 0, spotted: 0, hold: 0, at: 0, dark: mission.sky === 'night', datum: null, units: [], stars: [] });
   battle.zone.points = [0, 0];

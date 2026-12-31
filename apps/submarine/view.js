@@ -510,6 +510,8 @@ export function drawBattle(view, me, dt, sdt) {
       }
     }
   }
+  // 対潜ミサイル：海面へ上がるまでの、泡の柱
+  for (const rocket of battle.rockets) if (rocket.y < 0 && Math.hypot(rocket.x - camera.position.x, rocket.z - camera.position.z) < 1300) spray(Math.min(24, 700 * sdt), rocket.x, rocket.y - 4, rocket.z, 5, 3, 2.4, 1.2);
   for (const decoy of battle.decoys) if (Math.hypot(decoy.x - camera.position.x, decoy.z - camera.position.z) < 1300) spray(Math.random() < dt * 60 ? 2 : 0, decoy.x, -decoy.depth, decoy.z, 4, 2.4, 1.6, 0.9);
 
   // 探信音の波面

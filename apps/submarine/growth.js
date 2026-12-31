@@ -2,7 +2,7 @@
 //
 // 艦の練度・装備・塗装・勲章・任務・階級と、記録（セーブ）の形をここで決める。
 // お金は一切かからない。期限つきの報酬や、日ごとの参加をうながす仕組みも入れない。
-import { SUBS, SUB_ORDER, SHIPS, SHIP_ORDER, STAGES } from './data.js';
+import { SUBS, SUB_ORDER, LINES, SHIPS, SHIP_ORDER, STAGES } from './data.js';
 import { MISSIONS } from './story.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -260,17 +260,10 @@ export function boatPower(save, id) {
 // ─────────────────────────────── 艦の系統（配備の条件）
 // 戦功をためるだけでは買えない。手前の艦に乗り、練度を上げ、その艦で敵を沈めると、次の艦への道が開く。
 // 練度も撃沈も艦ごとの記録なので、1隻だけを使いつづけて、いちばん奥の艦へ飛ぶことはできない
-export const PATH = {
-  t209: [{ from: 'kilo', level: 3, kills: 2 }],
-  alfa: [{ from: 'kilo', level: 5, kills: 4 }],
-  la: [{ from: 't209', level: 5, kills: 4 }],
-  soryu: [{ from: 't209', level: 7, kills: 6 }],
-  akula: [{ from: 'alfa', level: 7, kills: 7 }],
-  taigei: [{ from: 'soryu', level: 12, kills: 12 }],
-  seawolf: [{ from: 'la', level: 12, kills: 15 }],
-  papa: [{ from: 'alfa', level: 14, kills: 18 }],
-  typhoon: [{ from: 'akula', level: 12, kills: 15 }],
-};
+// 系統の何番目へ進むかで決まる条件。1番目は、はじまりの艦（キロ型）から進む
+const STEPS = [{ level: 3, kills: 2 }, { level: 4, kills: 3 }, { level: 6, kills: 5 }, { level: 8, kills: 8 }, { level: 10, kills: 10 }];
+export const PATH = {};
+for (const { boats } of Object.values(LINES)) boats.forEach((id, i) => { PATH[id] = [{ from: i ? boats[i - 1] : 'kilo', ...STEPS[i] }]; });
 // 条件ごとに、いまどこまで進んだか
 export const pathOf = (save, id) => (PATH[id] || []).map((need) => {
   const have = save.owned.includes(need.from);
@@ -279,11 +272,11 @@ export const pathOf = (save, id) => (PATH[id] || []).map((need) => {
 });
 export const pathOpen = (save, id) => pathOf(save, id).every((need) => need.ok);
 export const canBuy = (save, id) => !save.owned.includes(id) && pathOpen(save, id) && save.merit >= SUBS[id].cost;
-// 次にめざす艦。乗っている艦の先にあるものを、先にすすめる
+// 次にめざす艦。乗っている艦のすぐ先にあるものを、先にすすめる
 export function nextBoat(save, id) {
   const left = SUB_ORDER.filter((one) => !save.owned.includes(one));
   const near = left.filter((one) => PATH[one].some((need) => save.owned.includes(need.from)));
-  return left.find((one) => pathOpen(save, one)) || near.find((one) => PATH[one].some((need) => need.from === id)) || near[0] || left[0];
+  return near.find((one) => PATH[one].some((need) => need.from === id)) || left.find((one) => pathOpen(save, one)) || near[0] || left[0];
 }
 
 // ─────────────────────────────── 階級
@@ -332,6 +325,7 @@ export function claimTask(save, i) {
 // ─────────────────────────────── 勲章
 
 const preyKinds = (save) => SUB_ORDER.filter((id) => save.prey[id]).length;
+const peaks = (save) => Object.values(LINES).filter(({ boats }) => save.owned.includes(boats[boats.length - 1])).length;
 const shipKinds = (save) => SHIP_ORDER.filter((id) => save.prey[id]).length;
 export const storyDone = (save) => MISSIONS.filter((one) => save.story[one.id]).length;
 export const starCount = (mask = 0) => (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
@@ -354,8 +348,8 @@ export const MEDALS = {
   quiet: { name: '無音の勝利', text: '一度も被雷せずに勝つ', n: 1, now: (s) => s.count.clean, box: 'naval' },
   deep: { name: '深淵をのぞく', text: '試験深度をこえて潜り、生きて帰る', n: 1, now: (s) => s.count.deep, box: 'naval' },
   rocket: { name: '泡の槍', text: 'シクヴァルを命中させる', n: 1, now: (s) => s.count.rocket, box: 'naval' },
-  prey: { name: '全艦種撃沈', text: `${SUB_ORDER.length}種の艦をすべて沈める`, n: SUB_ORDER.length, now: preyKinds, box: 'secret' },
-  fleet: { name: '大艦隊', text: `${SUB_ORDER.length}隻の艦をすべて配備する`, n: SUB_ORDER.length, now: (s) => s.owned.length, box: 'secret' },
+  prey: { name: '艦影の記憶', text: 'ちがう艦を10種沈める', n: 10, now: preyKinds, box: 'secret' },
+  fleet: { name: '大艦隊', text: 'ちがう艦を10隻配備する', n: 10, now: (s) => s.owned.length, box: 'secret' },
   master: { name: '名艦の艦長', text: 'どれかの艦を練度20にする', n: 20, now: bestLevel, box: 'secret' },
   plus: { name: '鍛えぬく', text: '装備を＋10まで強化する', n: 10, now: (s) => Math.max(0, s.best.plus), box: 'naval' },
   legend: { name: '伝説を引き揚げる', text: '伝説の装備を手に入れる', n: 1, now: (s) => Object.values(s.seen).filter((list) => list.includes(4)).length, box: 'naval' },
@@ -368,6 +362,10 @@ export const MEDALS = {
   story10: { name: '沈黙の朝', text: '作戦をすべて果たす', n: MISSIONS.length, now: storyDone, box: 'secret' },
   stars: { name: '完全な航海', text: '作戦の星をすべて集める', n: MISSIONS.length * 3, now: storyStars, box: 'secret' },
   painter: { name: '塗装工', text: '塗装を8種そろえる', n: 8, now: (s) => s.paints.length, box: 'naval' },
+  peak: { name: '頂に立つ', text: 'どれかの系統の、いちばん奥の艦を配備する', n: 1, now: peaks, box: 'secret' },
+  peaks: { name: '六つの頂', text: `${Object.keys(LINES).length}つの系統の、いちばん奥の艦をすべて配備する`, n: Object.keys(LINES).length, now: peaks, box: 'secret' },
+  allprey: { name: '海を知りつくす', text: `${SUB_ORDER.length}種の艦をすべて沈める`, n: SUB_ORDER.length, now: preyKinds, box: 'secret' },
+  allfleet: { name: '連合艦隊', text: `${SUB_ORDER.length}隻の艦をすべて配備する`, n: SUB_ORDER.length, now: (s) => s.owned.length, box: 'secret' },
 };
 export function newMedals(save) {
   const got = [];

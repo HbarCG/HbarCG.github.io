@@ -2,7 +2,7 @@
 //
 // 座標は x が東、z が南、depth が深さ（m）。針路 heading は北が 0 で時計回り（ラジアン）。
 // 時間はすべてゲームの中の秒。画面側が「実際の何倍で進めるか」を決めて step(dt) を呼ぶ。
-import { specOf, SHIPS, ZONES, TORPEDOES, MISSILE, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
+import { specOf, SHIPS, ZONES, TORPEDOES, MISSILE, deepDrag, RULES, KNOT, SOUND_SPEED, PERMEABILITY } from './data.js';
 import { makeOcean, seeded } from './ocean.js';
 import { applyMods, stageMods } from './growth.js';
 
@@ -25,7 +25,7 @@ export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, dri
   const battle = {
     ocean, rand: seeded(seed ^ 0x5bd1e995), time: 0, subs: [], torpedoes: [], decoys: [], pings: [], echoes: [],
     zone: { x: 0, z: 0, r: RULES.zoneRadius, points: [0, 0], holder: -1, contested: false },
-    charges: [], mines: [], missiles: [], bases: [], script: null, goal: null, events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
+    charges: [], mines: [], missiles: [], bases: [], rockets: [], script: null, goal: null, events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
   };
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
     const mine = team === 0 && i === 0;
@@ -63,7 +63,7 @@ function createSub(battle, type, team, index, mods, player, look) {
     battery: 1, mbt: 0, blow: false, air: 2, water: 0, net: 0, surfaced: false,
     zones: ZONES.map((zone) => ({ size: spec.disp * PERMEABILITY * zone.water, flood: 0, breach: 0, down: 0 })),
     tubes: Array.from({ length: spec.tubes }, () => ({ ready: true, left: 0 })),
-    stock: spec.stock - spec.tubes, shkval: spec.shkval, decoys: spec.decoys,
+    stock: spec.stock - spec.tubes, shkval: spec.shkval, rockets: spec.rockets || 0, decoys: spec.decoys,
     noise: spec.noise, cavitating: false, transient: 0, transientTime: 0, legs: 0, trail: { heading: 0, time: 0 },
     tracks: new Map(), threats: new Map(), pingAt: -99, decoyAt: -99, groundAt: -99, creakAt: -99, hitBy: null, hitAt: -999,
     dead: false, deadAt: 0, cause: '', ai: {},
@@ -231,6 +231,53 @@ function moveMissiles(battle, dt) {
     }
   }
   battle.missiles = battle.missiles.filter((missile) => !missile.dead);
+}
+
+// ─────────────────────────────── 対潜ミサイル（空を飛び、敵のいそうな場所の真上に短魚雷を落とす）
+
+// 撃てない理由。撃てるときは空の文字
+export function rocketBar(battle, sub, track) {
+  if (!(sub.rockets > 0)) return 'out';
+  if (!track) return 'blind';
+  if (sub.depth > TORPEDOES.rocket.depth) return 'low';
+  if (flat(sub, track) < TORPEDOES.rocket.near) return 'close';
+  if (flat(sub, track) > TORPEDOES.rocket.run) return 'long';
+  return readyTubes(sub) ? '' : 'load';
+}
+function fireRocket(battle, sub, track, tube) {
+  sub.rockets -= 1;
+  Object.assign(tube, { ready: false, left: 0 });
+  const v = TORPEDOES.rocket.speed * KNOT;
+  const time = sub.depth / 18 + flat(sub, track) / v;
+  const miss = 90 + (1 - Math.min(1, track.q)) * 900;   // 位置のあいまいさだけ、落ちる場所がずれる
+  const rocket = {
+    id: battle.nextId++, kind: 'rocket', team: sub.team, owner: sub, targetId: track.id, heading: 0, x: sub.x, z: sub.z, y: -sub.depth, pitch: 1.2, v: 18, age: 0, dead: false,
+    aim: { x: track.x + track.vx * time + (battle.rand() - 0.5) * miss, z: track.z + track.vz * time + (battle.rand() - 0.5) * miss, depth: track.depth },
+  };
+  rocket.heading = bearingTo(rocket, rocket.aim);
+  battle.rockets.push(rocket);
+  sub.stats.fired += 1;
+  noiseMaker(battle, sub, 34, 14);
+  battle.events.push({ type: 'fire', sub, torpedo: rocket });
+  return rocket;
+}
+function moveRockets(battle, dt) {
+  for (const rocket of battle.rockets) {
+    if (rocket.y < 0) { rocket.y += 18 * dt; continue; }   // 海面までは泡とともに上がる
+    const go = TORPEDOES.rocket.speed * KNOT * dt;
+    const left = flat(rocket, rocket.aim);
+    const y = Math.min(300, left * 0.5, rocket.y + 90 * dt);
+    Object.assign(rocket, { pitch: Math.atan2(y - rocket.y, go), y, v: go / dt, age: rocket.age + dt });
+    if (left > go) { rocket.x += Math.sin(rocket.heading) * go; rocket.z -= Math.cos(rocket.heading) * go; continue; }
+    rocket.dead = true;
+    const spec = TORPEDOES.drop;
+    battle.torpedoes.push({
+      id: battle.nextId++, kind: 'drop', spec, team: rocket.team, owner: rocket.owner, targetId: rocket.targetId, wire: false, x: rocket.aim.x, z: rocket.aim.z, depth: 8,
+      heading: rocket.heading, pitch: -0.5, speed: 20, run: 300, mode: 'search', aim: rocket.aim, noise: spec.noise, lock: null, lost: 0, fooled: new Set(), look: 0, weave: battle.rand() * 6, blind: false, passed: true, dead: false,
+    });
+    battle.events.push({ type: 'splash', x: rocket.aim.x, z: rocket.aim.z, rocket });
+  }
+  battle.rockets = battle.rockets.filter((rocket) => !rocket.dead);
 }
 
 // 甲板砲：海面に出た潜水艦は、近くの軍艦に撃たれる
@@ -563,6 +610,7 @@ export function fire(battle, sub, kind, track, bearing = sub.heading) {
   const spec = TORPEDOES[kind];
   const tube = sub.tubes.find((one) => one.ready);
   if (sub.dead || !tube || sub.surfaced && sub.depth < 3 || health(sub, 'bow') < 0.2) return null;
+  if (kind === 'rocket') return rocketBar(battle, sub, track) ? null : fireRocket(battle, sub, track, tube);
   if (kind === 'shkval') { if (sub.shkval <= 0) return null; sub.shkval -= 1; }
   tube.ready = false;
   tube.left = 0;
@@ -625,7 +673,7 @@ function seek(battle, torpedo) {
 
 function moveTorpedo(battle, torpedo, dt) {
   const { spec, owner } = torpedo;
-  torpedo.speed += (spec.speed - torpedo.speed) * Math.min(1, dt / 4);
+  torpedo.speed += (spec.speed * deepDrag(torpedo.depth) - torpedo.speed) * Math.min(1, dt / 4);
   const step = torpedo.speed * KNOT * dt;
   torpedo.run += step;
 
@@ -899,6 +947,7 @@ export function step(battle, dt) {
   if (battle.charges.length) moveCharges(battle, dt);
   if (battle.mines.length) checkMines(battle);
   if (battle.missiles.length) moveMissiles(battle, dt);
+  if (battle.rockets.length) moveRockets(battle, dt);
   movePings(battle);
   // 聞き取りは1隻ずつ時をずらして行い、ひとコマに計算が集まらないようにする
   for (const sub of battle.subs) {

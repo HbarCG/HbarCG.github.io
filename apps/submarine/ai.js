@@ -1,7 +1,7 @@
 // 無音潜航：ほかの艦の艦長（味方も敵も同じ考え方）。
 // 本当の位置は見ない。自分の艦が聞き取った目標（tracks）と魚雷の音（threats）だけで判断する。
-import { RULES, ALLY_STAGE, captainOf } from './data.js';
-import { clamp, wrap, bearingTo, flat, intercept, cavitationSpeed, fire, dropDecoy, ping, readyTubes, maxSpeed } from './engine.js';
+import { RULES, TORPEDOES, ALLY_STAGE, captainOf } from './data.js';
+import { clamp, wrap, bearingTo, flat, intercept, cavitationSpeed, fire, rocketBar, dropDecoy, ping, readyTubes, maxSpeed } from './engine.js';
 
 const toward = (sub, angle, far) => ({ x: sub.x + Math.sin(angle) * far, z: sub.z - Math.cos(angle) * far });
 
@@ -51,7 +51,7 @@ function plan(battle, sub) {
   const lane = clamp(sub.x * 0.9 + (battle.rand() - 0.5) * 1400, -3000, 3000);
   const { role } = sub.spec;
   const scout = role === '快速' || role === '軽';
-  const ambush = role === '待ち伏せ';
+  const ambush = role === '待ち伏せ' || role === 'ミサイル';
   ai.route = scout ? [{ x: lane * 1.25, z: side * 900 }, { x: lane, z: -side * 900 }]
     : ambush ? [{ x: lane * 0.8, z: side * 1500 }, { x: lane * 0.45, z: side * 750 }]
       : [{ x: lane * 0.7, z: side * 1300 }, { x: lane * 0.3, z: side * 200 }];
@@ -65,7 +65,9 @@ function speedOrder(sub, knots) { sub.order = clamp(knots / Math.max(1, maxSpeed
 
 function dive(battle, sub, below) {
   const { layer } = battle.ocean.map;
-  sub.orderDepth = clamp(below ? layer + 60 + sub.id * 5 : layer - 45 - sub.id * 2, 35, sub.spec.test * 0.92);
+  const abyss = sub.spec.role === '深海' && below;   // 深海の系統は、ほかの艦の届かない深さで戦う
+  sub.orderDepth = clamp(abyss ? sub.spec.test * 0.8 : below ? layer + 60 + sub.id * 5 : layer - 45 - sub.id * 2, 35, sub.spec.test * 0.92);
+  if (sub.rockets > 0 && !sub.threats.size) sub.orderDepth = Math.min(sub.orderDepth, TORPEDOES.rocket.depth - 15);   // 対潜ミサイルを撃てる深さにいる
 }
 
 function evade(battle, sub, skill, threat) {
@@ -109,7 +111,8 @@ function attack(battle, sub, skill) {
   if (!sure || running >= 2 || far < 350) return;
   if (battle.rand() > skill.nerve) return;
   const straight = far < 2600 && track.q > 0.86 && sub.shkval > 0;
-  const kind = straight ? 'shkval' : far > 3000 && Math.hypot(track.vx, track.vz) < 6 ? 'quiet' : 'fast';
+  const flying = battle.rockets.some((one) => one.team === sub.team && one.targetId === track.id);
+  const kind = straight ? 'shkval' : !flying && track.q > 0.55 && !rocketBar(battle, sub, track) ? 'rocket' : far > 3000 && Math.hypot(track.vx, track.vz) < 6 ? 'quiet' : 'fast';
   if (fire(battle, sub, kind, track)) {
     ai.fireAt = battle.time + (running ? 55 : 14);
     ai.clear = battle.time + 45;   // 撃った場所はすぐ知られるので、しばらく離れる

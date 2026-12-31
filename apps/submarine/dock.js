@@ -16,11 +16,12 @@ let calls;
 let tab = 'home';
 let looking = 'kilo';
 let slot = 'sonar';
+let training = false; // 「艦」の画面で、1隻の強化を見せているか（ふだんは系統図）
 let chosen = null;   // 装備の画面で、大きく見せている1つ
 
 export function initDock(options) { ({ save, store } = options); calls = options; looking = save.pick; }
 const look = () => { const boat = G.boatOf(save, looking); return { paint: boat.paint, kills: boat.kills }; };
-export function enterDock() { looking = save.pick; tab = 'home'; V.showDock(looking, look()); draw(); }
+export function enterDock() { looking = save.pick; tab = 'home'; training = false; V.showDock(looking, look()); draw(); }
 // 下の板が覆っている分だけ、艦を上へずらして映す
 export const dockShift = () => Math.min(0.36, (($('dock-body').offsetHeight + 54) / innerHeight) * 0.5 - 0.06);
 const refresh3d = () => V.showDock(looking, look());
@@ -37,45 +38,46 @@ export function draw() {
   const rank = G.rankIndex(save.exp);
   const next = G.RANKS[rank + 1];
   $('wallet').innerHTML = `<span class="rank" data-say="階級：${G.RANKS[rank][1]}|戦いで得た経験で上がる、艦長としての位。${next ? `次は${next[1]}。帯が満ちると昇進する。` : 'いちばん上の位。'}">${insignia(rank)}${next ? meter(save.exp - G.RANKS[rank][0], next[0] - G.RANKS[rank][0]) : ''}</span><span data-help="stat:merit">${icon('merit', 'gold')}<b>${save.merit}</b></span><span data-help="stat:gear">${icon('gear')}<b>${save.parts}</b></span>`;
-  const badge = { boat: has(looking) ? G.freePoints(G.boatOf(save, looking)) : 0, box: boxCount(), task: tasksReady() };
+  const badge = { boat: (has(looking) && G.freePoints(G.boatOf(save, looking))) || (SUB_ORDER.some((id) => G.canBuy(save, id)) ? '！' : 0), box: boxCount(), task: tasksReady() };
   $('tabs').innerHTML = [['home', '出撃', 'anchor'], ['boat', '艦', 'sub'], ['gear', '装備', 'gear'], ['box', '箱', 'box'], ['book', '図鑑', 'book'], ['task', '任務', 'flag']].map(([id, name, mark]) => `<button type="button" data-tab="${id}" data-help="tab:${id}" aria-pressed="${id === tab || (id === 'home' && tab === 'story')}">${icon(mark)}<small>${name}</small>${badge[id] ? `<i>${badge[id]}</i>` : ''}</button>`).join('');
   $('dock').dataset.tab = tab;
+  const showing = tab === 'boat' && !(training && has(looking)) ? 'tree' : tab;   // いま見せている画面
+  $('dock').dataset.view = showing;
   const body = $('dock-body');
-  const scroll = body.dataset.tab === tab ? body.scrollTop : 0;
-  body.dataset.tab = tab;
-  body.innerHTML = { home, story, boat, gear, box, book, task }[tab]();
+  const same = body.dataset.view === showing;
+  const scroll = same ? body.scrollTop : 0;
+  const climb = same && showing === 'tree' ? body.querySelector('.tree').scrollTop : -1;
+  body.dataset.view = showing;
+  body.innerHTML = { home, story, boat, tree, gear, box, book, task }[showing]();
   body.scrollTop = scroll;
+  if (showing === 'tree') {   // 系統図は、見ていた場所のまま。はじめて開いたときは、いまの艦が見えるところへ
+    const chart = body.querySelector('.tree');
+    const node = chart.querySelector('[aria-pressed="true"]');
+    chart.scrollTop = climb >= 0 ? climb : node.offsetTop - chart.clientHeight * 0.55;
+  }
   const picked = body.querySelector('.fleet [aria-pressed="true"]');
   if (picked) { const row = picked.parentElement; row.scrollLeft = picked.offsetLeft - row.clientWidth / 2 + picked.clientWidth / 2; }
 }
 
 // ─────────────────────────────── 部品：艦の名前・艦の列・装備の列・性能の図
 
-const heading = (tail = '') => { const boat = G.boatOf(save, looking); return `<div class="boat-name"><h2>${boat.name ? esc(boat.name) : SUBS[looking].name}</h2><button type="button" class="round" data-about="boat:${looking}" aria-label="${SUBS[looking].name}の説明">${icon('info')}</button>${tail}${tab === 'home' || tab === 'boat' ? `<button type="button" class="round to-path" data-do="path" data-help="do:path" aria-label="艦の系統図">${icon('path')}</button>` : ''}</div>`; };
+const heading = (tail = '') => { const boat = G.boatOf(save, looking); return `<div class="boat-name"><h2>${boat.name ? esc(boat.name) : SUBS[looking].name}</h2><button type="button" class="round" data-about="boat:${looking}" aria-label="${SUBS[looking].name}の説明">${icon('info')}</button>${tail}</div>`; };
 function level(id) {
   const boat = G.boatOf(save, id);
   const top = boat.level >= G.MAX_LEVEL;
   return `<div class="level" data-help="level"><b class="lv" data-help="level">${boat.level}</b>${meter(top ? 1 : boat.exp, top ? 1 : G.levelNeed(boat.level))}<span data-help="power">${icon('up')}<b>${G.boatPower(save, id)}</b></span></div>`;
 }
-const fleet = () => `<div class="fleet">${SUB_ORDER.map((id) => `<button type="button" data-boat="${id}" data-say="${SUBS[id].name}|${SUBS[id].text}${has(id) ? '' : needText(id)}" class="${has(id) ? '' : G.canBuy(save, id) ? 'ready' : 'locked'}" aria-pressed="${id === looking}" aria-label="${SUBS[id].name}">${has(id) ? boatArt(id) : art(`boat:${id}:black`, 'shade')}<span>${has(id) ? `<b class="lv">${G.boatOf(save, id).level}</b>${SUBS[id].name}` : `${G.canBuy(save, id) ? '' : icon('lock')}${icon('merit', 'gold')}${SUBS[id].cost}`}</span></button>`).join('')}</div>`;
+// 持っている艦の列。左はしは、系統図へ行くボタン
+const fleet = () => `<div class="fleet"><button type="button" class="to-tree" data-do="tree" data-help="do:tree">${icon('path')}<small>系統図</small></button>${SUB_ORDER.filter(has).map((id) => `<button type="button" data-boat="${id}" data-say="${SUBS[id].name}|${SUBS[id].text}" aria-pressed="${id === looking}" aria-label="${SUBS[id].name}">${boatArt(id)}<span><b class="lv">${G.boatOf(save, id).level}</b>${SUBS[id].name}</span></button>`).join('')}</div>`;
 const slots = (goto) => { const { fit } = G.boatOf(save, looking); return `<div class="slots">${Object.entries(G.SLOTS).map(([id, info]) => { const item = G.itemOf(save, fit[id]); return `<button type="button" data-slot="${id}" ${goto ? 'data-goto="1"' : `aria-pressed="${id === slot}"`} aria-label="${info.name}の装備" data-say="${info.name}の装備|${item ? `${G.GEAR[item.base].name}を積んでいる。${G.GEAR[item.base].text}` : `ここには、まだ何も積んでいない。${{ sonar: '聞く力や照準', quiet: '静かさ', engine: '速さや曲がりやすさ', weapon: '魚雷の強さや装填', hull: '沈みにくさ' }[id]}を高める装備を積める。`}" ${item ? color(item.rarity) : ''}>${item ? `${art(`gear:${item.base}`)}${item.plus ? `<u>+${item.plus}</u>` : ''}` : icon({ sonar: 'ear', quiet: 'noise', engine: 'speed', weapon: 'torpedo', hull: 'hull' }[id], 'faint')}</button>`; }).join('')}</div>`; };
-const buy = () => { const ready = G.canBuy(save, looking); return `<div class="price">${meter(save.merit, SUBS[looking].cost)}</div><button type="button" class="go" data-do="buy" data-help="do:buy" ${ready ? '' : 'disabled'}>${icon(ready ? 'anchor' : 'lock')}${icon('merit')}${SUBS[looking].cost}</button>`; };
+const buy = () => { const ready = G.canBuy(save, looking); return `<div class="price" data-help="do:buy">${meter(save.merit, SUBS[looking].cost)}</div><button type="button" class="go" data-do="buy" data-help="do:buy" ${ready ? '' : 'disabled'}>${icon(ready ? 'anchor' : 'lock')}${icon('merit')}${SUBS[looking].cost}</button>`; };
 // 配備の条件：手前の艦の絵と、練度・撃沈の帯
 const needText = (id) => `${G.pathOf(save, id).map((need) => `${SUBS[need.from].name}を練度${need.level}まで育て、${need.kills}隻沈める（いま練度${need.nowLevel}・${need.nowKills}隻）。`).join('')}そのうえで、戦功${SUBS[id].cost}で配備できる。`;
-const lineText = (id) => { const one = SUBS[id]; return one.line ? `${LINES[one.line].text}${one.top ? `全艦のなかで、${one.top}。` : ''}` : 'はじまりの艦。ここから4つの系統へ分かれる。'; };
+const lineText = (id) => { const one = SUBS[id]; return one.line ? `${LINES[one.line].text}${one.top ? `全艦のなかで、${one.top}。` : ''}` : 'はじまりの艦。ここから6つの系統へ分かれる。'; };
+const lineColor = (id) => (SUBS[id].line ? `--l:${LINES[SUBS[id].line].color};` : '');
 const needs = (id) => `<div class="needs">${G.pathOf(save, id).map((need) => `<button type="button" data-boat="${need.from}" class="${need.ok ? 'ok' : ''}" aria-label="${SUBS[need.from].name}の条件" data-say="配備の条件|${need.have ? '' : `まず${SUBS[need.from].name}を配備する。`}${SUBS[need.from].name}に乗って、練度${need.level}まで育て、敵を${need.kills}隻沈める。いま練度${need.nowLevel}、${need.nowKills}隻。">${need.have ? boatArt(need.from) : art(`boat:${need.from}:black`, 'shade')}<span><b class="lv">${need.level}</b>${meter(need.nowLevel - 1, need.level - 1)}</span><span>${icon('sunk')}${meter(need.nowKills, need.kills)}<b>${Math.min(need.kills, need.nowKills)}/${need.kills}</b></span>${need.ok ? `<i>${icon('check')}</i>` : ''}</button>`).join('')}</div>`;
 
-// 系統図：どの艦から、どの艦へ進めるか。[横, 縦]は置く場所（%）。右の列が、それぞれの系統の頂点
-const PLACES = { kilo: [12.5, 50], t209: [37.5, 25], alfa: [37.5, 75], soryu: [62.5, 11], la: [62.5, 38], akula: [62.5, 88], taigei: [87.5, 11], seawolf: [87.5, 38], papa: [87.5, 63], typhoon: [87.5, 88] };
-const lineColor = (id) => (SUBS[id].line ? `--l:${LINES[SUBS[id].line].color};` : '');
-function showPath() {
-  const lines = Object.entries(G.PATH).flatMap(([id]) => G.pathOf(save, id).map((need) => { const [x1, y1] = PLACES[need.from]; const [x2, y2] = PLACES[id]; return `<path class="${need.ok || has(id) ? 'on' : ''}" style="${lineColor(id)}" d="M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}"/>`; }));
-  const goal = G.nextBoat(save, save.pick);
-  dialog(`<div class="path"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines.join('')}</svg>${SUB_ORDER.map((id) => { const list = G.pathOf(save, id); const part = list.length ? list.reduce((sum, need) => sum + Math.min(1, (need.nowLevel - 1) / (need.level - 1)) + Math.min(1, need.nowKills / need.kills), 0) / list.length / 2 : 1; return `<button type="button" data-id="${id}" style="${lineColor(id)}left:${PLACES[id][0]}%;top:${PLACES[id][1]}%" class="${has(id) ? 'have' : id === goal ? 'next' : ''}" aria-label="${SUBS[id].name}" data-say="${SUBS[id].name}|${lineText(id)}${has(id) ? '配備ずみ。' : needText(id)}">${SUBS[id].line ? icon(LINES[SUBS[id].line].icon, 'mark') : ''}${has(id) ? boatArt(id) : art(`boat:${id}:black`, 'shade')}<small>${SUBS[id].name}</small>${SUBS[id].top ? `<em>${SUBS[id].top}</em>` : ''}${has(id) ? `<b class="lv">${G.boatOf(save, id).level}</b>` : `${meter(part, 1)}<b class="lv">${icon(G.pathOpen(save, id) ? 'merit' : 'lock')}</b>`}</button>`; }).join('')}</div>
-    <div class="row"><button type="button" class="main" data-id="close">閉じる</button></div>`, { onPress: ({ id }) => { closeDialog(); if (id === 'close') return; looking = id; chosen = null; tab = 'home'; if (has(id)) { save.pick = id; store(); } refresh3d(); draw(); } });
-}
-
-const AXES = [['speed', (s) => s.vmax / 45, (s) => `${s.vmax.toFixed(0)}kn`], ['noise', (s) => (126 - s.noise) / 34, (s) => `${s.noise.toFixed(0)}dB`], ['ear', (s) => (Math.max(s.ear, s.towed) - 14) / 22, (s) => `${Math.max(s.ear, s.towed).toFixed(0)}dB`], ['depth', (s) => s.test / 650, (s) => `${s.test}m`], ['hull', (s) => 0.8 - s.hull * 0.6 + s.reserve * 0.8, (s) => `${Math.round(s.reserve * 100)}%`], ['reload', (s) => 45 / s.reload, (s) => `${Math.round(s.reload)}秒`]];
+const AXES = [['speed', (s) => s.vmax / 45, (s) => `${s.vmax.toFixed(0)}kn`], ['noise', (s) => (126 - s.noise) / 34, (s) => `${s.noise.toFixed(0)}dB`], ['ear', (s) => (Math.max(s.ear, s.towed) - 14) / 22, (s) => `${Math.max(s.ear, s.towed).toFixed(0)}dB`], ['depth', (s) => Math.sqrt(s.test / 1050), (s) => `${s.test}m`], ['hull', (s) => 0.8 - s.hull * 0.6 + s.reserve * 0.8, (s) => `${Math.round(s.reserve * 100)}%`], ['reload', (s) => 45 / s.reload, (s) => `${Math.round(s.reload)}秒`]];
 function radar(id) {
   const now = G.applyMods(SUBS[id], has(id) ? G.boatMods(save, id) : {});
   const base = G.applyMods(SUBS[id]);
@@ -87,7 +89,6 @@ function radar(id) {
 // ─────────────────────────────── 出撃
 
 function home() {
-  if (!has(looking)) return `${heading()}<div class="split">${radar(looking)}<div class="facts">${chipsOf(looking)}</div></div>${needs(looking)}${fleet()}<div class="sortie">${buy()}</div>`;
   return `${heading()}${level(looking)}${slots(true)}${fleet()}
     <div class="sortie">
       <button type="button" data-do="stage" data-help="do:stage">${pips(save.stage, STAGES.length)}<small>敵 Lv.${save.stage}</small></button>
@@ -123,13 +124,44 @@ function briefing(id) {
   $('dialog').firstElementChild.classList.add('fill');
 }
 
-const chipsOf = (id) => { const s = SUBS[id]; return `<p>${s.nation}</p>${s.line ? `<p class="line" style="${lineColor(id)}" data-say="${LINES[s.line].name}の系統|${lineText(id)}">${icon(LINES[s.line].icon)}<b>${s.top || LINES[s.line].name}</b></p>${s.gift ? `<div data-say="持ち味|この艦だけが、生まれつき持つ力。">${chips(s.gift)}</div>` : ''}` : ''}<p class="flags"><span>${icon(s.battery ? 'battery' : 'warhead')}${s.kind}</span><span>${icon('torpedo')}${s.tubes}門</span><span>${icon('decoys')}${s.decoys}</span></p>`; };
+// short は、系統図の下の小さな欄に出す分だけ
+const chipsOf = (id, short = false) => { const s = SUBS[id]; if (short) return `${s.line ? `<span class="line" style="${lineColor(id)}" data-say="${LINES[s.line].name}の系統|${lineText(id)}">${icon(LINES[s.line].icon)}${s.top || LINES[s.line].name}</span>` : ''}${s.rockets ? `<span data-say="対潜ミサイル|空を飛んで、遠くの敵の真上に短魚雷を落とす。${s.rockets}発積んでいる。">${icon('missile')}${s.rockets}</span>` : ''}${s.shkval ? `<span data-say="シクヴァル|200ノットで走る超高速魚雷。${s.shkval}本積んでいる。">${icon('cav')}${s.shkval}</span>` : ''}`; return `<p>${s.nation}</p>${s.line ? `<p class="line" style="${lineColor(id)}" data-say="${LINES[s.line].name}の系統|${lineText(id)}">${icon(LINES[s.line].icon)}<b>${s.top || LINES[s.line].name}</b></p>${s.gift ? `<div data-say="持ち味|この艦だけが、生まれつき持つ力。">${chips(s.gift)}</div>` : ''}` : ''}<p class="flags"><span>${icon(s.battery ? 'battery' : 'warhead')}${s.kind}</span><span>${icon('torpedo')}${s.tubes}門</span>${s.rockets ? `<span data-say="対潜ミサイル|空を飛んで、遠くの敵の真上に短魚雷を落とす。${s.rockets}発積んでいる。">${icon('missile')}${s.rockets}</span>` : ''}${s.shkval ? `<span data-say="シクヴァル|200ノットで走る超高速魚雷。${s.shkval}本積んでいる。">${icon('cav')}${s.shkval}</span>` : ''}<span>${icon('decoys')}${s.decoys}</span></p>`; };
+
+// ─────────────────────────────── 艦の系統図
+// 列が系統、下へ行くほど強い艦。いちばん下の6隻が頂点で、それぞれちがうことが一番
+
+// 条件がどこまで進んだか（0〜1）
+const progress = (id) => { const list = G.pathOf(save, id); return list.reduce((sum, need) => sum + Math.min(1, (need.nowLevel - 1) / (need.level - 1)) + Math.min(1, need.nowKills / need.kills), 0) / list.length / 2; };
+function node(id) {
+  const own = has(id);
+  const open = own || G.pathOpen(save, id);
+  const ready = !own && G.canBuy(save, id);
+  const near = own || G.pathOf(save, id).some((need) => need.have);   // 手前の艦を持っている
+  return `<button type="button" data-boat="${id}" style="${lineColor(id)}" class="${own ? 'have' : ready ? 'ready' : near ? 'near' : 'far'} ${open ? 'open' : ''}" aria-pressed="${id === looking}" aria-label="${SUBS[id].name}" data-say="${SUBS[id].name}|${lineText(id)}${own ? '配備ずみ。' : needText(id)}">
+    ${own ? boatArt(id) : art(`boat:${id}:black`)}<small>${SUBS[id].name}</small>${SUBS[id].top ? `<em>${SUBS[id].top}</em>` : ''}${own ? `<b class="lv">${G.boatOf(save, id).level}</b>` : near ? `${open ? '' : meter(progress(id), 1)}<b class="lv">${icon(open ? 'merit' : 'lock')}</b>` : ''}</button>`;
+}
+function tree() {
+  const lines = Object.values(LINES);
+  const root = `<svg viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true">${lines.map((line, i) => `<path class="${has(line.boats[0]) || G.pathOpen(save, line.boats[0]) ? 'on' : ''}" style="--l:${line.color}" d="M300 0C300 28 ${50 + i * 100} 12 ${50 + i * 100} 40"/>`).join('')}</svg>`;
+  return `<div class="tree"><div class="root">${node('kilo')}</div>${root}
+      <div class="lanes">${lines.map((line) => `<b style="--l:${line.color}" data-say="${line.name}の系統|${line.text}いちばん下は${SUBS[line.boats[4]].name}（${SUBS[line.boats[4]].top}）。">${icon(line.icon)}${line.name}</b>`).join('')}</div>
+      <div class="nodes">${[0, 1, 2, 3, 4].map((i) => lines.map((line) => node(line.boats[i])).join('')).join('')}</div></div>
+    ${card()}`;
+}
+// 系統図で選んだ艦の、性能と、できること
+function card() {
+  const now = G.applyMods(SUBS[looking], has(looking) ? G.boatMods(save, looking) : {});
+  const stats = `<div class="stats">${AXES.map(([key, f, text]) => `<span data-help="axis:${key}">${icon(key)}${meter(Math.max(0.04, f(now)), 1)}<small>${text(now)}</small></span>`).join('')}</div>`;
+  const free = has(looking) ? G.freePoints(G.boatOf(save, looking)) : 0;
+  return `<div class="picked">${heading(`<span class="flags">${chipsOf(looking, true)}</span>`)}${stats}
+    ${has(looking) ? `<div class="does"><button type="button" data-do="train" data-help="do:train">${icon('hammer')}強化${free ? `<i>${free}</i>` : ''}</button><button type="button" class="main" data-do="ready" data-help="do:ready">${icon('anchor')}この艦で出撃</button></div>`
+    : `<div class="does">${needs(looking)}${buy()}</div>`}</div>`;
+}
 
 // ─────────────────────────────── 艦（強化・塗装・名前）
 
 const TREE_ICONS = { hush: 'noise', ears: 'ear', power: 'speed', arms: 'torpedo', guard: 'life' };
 function boat() {
-  if (!has(looking)) return home();
   const one = G.boatOf(save, looking);
   const free = G.freePoints(one);
   return `${heading(`<button type="button" class="round" data-do="name" data-help="do:name" aria-label="名前をつける">${icon('pen')}</button>`)}${level(looking)}${fleet()}
@@ -283,7 +315,9 @@ function act(name, one) {
   if (name === 'guide') { calls.onGuide(); return false; }
   if (name === 'setup') { calls.onSetup(); return false; }
   if (name === 'open' || name === 'many') { (name === 'many' ? openMany : openNext)(save, () => { closeDialog(); medals(); draw(); }); return false; }
-  if (name === 'path') { showPath(); return false; }
+  if (name === 'tree') { tab = 'boat'; training = false; return true; }
+  if (name === 'train') { training = true; return true; }
+  if (name === 'ready') { tab = 'home'; return true; }
   if (name === 'reset') one.points = {};
   if (name === 'junk') { const list = save.items.filter((item) => item.rarity <= 1 && !item.plus && !inUse(item.id)); confirm(`<div class="tiles">${list.slice(0, 12).map((x) => `<span ${color(x.rarity)}>${art(`gear:${x.base}`)}</span>`).join('')}</div>`, list); return false; }
   if (name === 'buy') {
@@ -313,8 +347,8 @@ $('dock').addEventListener('click', (event) => {
   if (!button || button.disabled) return;
   A.wake();
   A.cue('tap');
-  if (button.dataset.tab) { tab = button.dataset.tab; if (!has(looking) && tab !== 'home' && tab !== 'boat') { looking = save.pick; refresh3d(); } draw(); return; }
+  if (button.dataset.tab) { tab = button.dataset.tab; training = false; if (!has(looking) && tab !== 'boat') { looking = save.pick; refresh3d(); } draw(); return; }
   press(button);
 });
-export const showBoat = (id) => { looking = id; refresh3d(); draw(); };
+export const showBoat = (id) => { looking = id; tab = 'boat'; training = false; refresh3d(); draw(); };
 export const showTab = (id) => { tab = id; draw(); };

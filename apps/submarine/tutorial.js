@@ -3,7 +3,8 @@
 import { clamp, fire, wrap, waterLimit, bearingTo } from './engine.js';
 import { RULES } from './data.js';
 
-export const DRILL = { mapId: 'seamount', seed: 42, rosters: [['kilo'], ['alfa']] };
+// mods は、はじめての人でも標的を聞きつけやすいように、訓練のあいだだけ足す力
+export const DRILL = { mapId: 'seamount', seed: 42, rosters: [['kilo'], ['alfa']], mods: { noise: 2.5, ear: 6 } };
 
 // 指の置き場所：[触る部品, 動き, 横の位置(0〜1), 縦の位置(0〜1)]
 // 動き：tap 押す / hold 押さえつづける / swipe 横になぞる / pull 下へ引く

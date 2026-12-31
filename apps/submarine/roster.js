@@ -3,10 +3,12 @@ import { SUB_ORDER, TIERS, RULES } from './data.js';
 
 export function makeRosters(mine, rand) {
   const near = SUB_ORDER.filter((id) => Math.abs(TIERS[id] - TIERS[mine]) <= 1);
-  const roster = [mine];
+  // 出てくる艦は、自分の艦のほかに4種まで（種類が多すぎると、覚えられず、描くのも重くなる）
+  const kinds = [mine];
+  while (kinds.length < 5) { const pick = near[Math.floor(rand() * near.length)]; if (!kinds.includes(pick)) kinds.push(pick); }
+  const roster = [...kinds];
   while (roster.length < RULES.team) {
-    const pick = near[Math.floor(rand() * near.length)];
-    // 同じ艦ばかりにならないようにする（候補が3種しかない格もあるので、3隻まで）
+    const pick = kinds[Math.floor(rand() * kinds.length)];
     if (roster.filter((id) => id === pick).length < 3) roster.push(pick);
   }
   const mirror = [...roster];

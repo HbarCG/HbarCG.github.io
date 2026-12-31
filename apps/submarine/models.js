@@ -48,6 +48,9 @@ function hullProfile(shape, t) {
   return Math.max(0.055, 1 - k ** 1.75 * 0.95);
 }
 
+// 船体の高さ（幅に対する割合）。low は、横にふくらんだ平たい艦
+const highOf = (shape) => (shape.twin ? 0.7 : shape.low || 1);
+
 function hullGeometry(spec, segments = 72, sides = 40) {
   const { shape, length, beam } = spec;
   const rings = [];
@@ -56,8 +59,9 @@ function hullGeometry(spec, segments = 72, sides = 40) {
     const s = i / segments;
     const t = s < 0.3 ? (s / 0.3) ** 2 * 0.17 : 0.17 + (s - 0.3) / 0.7 * 0.83;
     const r = Math.max(0.0005, hullProfile(shape, t)) * beam / 2;
-    const flat = shape.twin ? 0.7 : 1;
-    const deck = shape.casing * smooth(0.02, 0.12, t) * smooth(0.93, 0.7, t);
+    const flat = highOf(shape);
+    let deck = shape.casing * smooth(0.02, 0.12, t) * smooth(0.93, 0.7, t);
+    if (shape.hump) deck += shape.hump[2] * 2.6 * smooth(shape.hump[0] - 0.025, shape.hump[0] + 0.01, t) * smooth(shape.hump[1] + 0.12, shape.hump[1], t);   // ミサイルの筒を納めた背中のこぶ
     const ring = [];
     for (let j = 0; j <= sides; j += 1) {
       const a = (j / sides) * Math.PI * 2;
@@ -269,6 +273,19 @@ function hullSkin(type, paintId) {
   for (const at of [0.2, 0.55, 0.68]) for (const y of [0, h]) { c.beginPath(); c.ellipse(at * w, y, w / spec.length * 1.1, h * 0.032, 0, 0, 7); c.stroke(); }
   c.fillStyle = 'rgba(222, 226, 220, .72)';
   for (const at of [0.075, 0.8]) for (const side of [0.18, 0.82]) for (let i = 0; i < 9; i += 1) c.fillRect(at * w, (side + (side < 0.5 ? 1 : -1) * i * 0.014) * h, w / spec.length * 0.5, 3);
+  // ミサイルのふた。[はじめ, おわり, 何組] を背中の左右に並べる（'side' は、ふくらんだ両わき）
+  if (spec.shape.hatch) {
+    const [from, to, n, side] = spec.shape.hatch;
+    const gap = (to - from) / n;
+    const long = Math.min(gap * w * 0.4, (spec.beam * 0.13 * w) / spec.length);
+    const off = side ? 0.13 : spec.shape.twin ? 0.035 : 0.05;
+    c.lineWidth = 2.5; b.lineWidth = 4;
+    for (let i = 0; i < n; i += 1) for (const y of [off, 1 - off]) for (const g of [c, b]) {
+      g.strokeStyle = g === c ? 'rgba(190, 205, 205, .55)' : '#3a3a3a';
+      g.fillStyle = g === c ? 'rgba(0, 0, 0, .28)' : '#9a9a9a';
+      g.beginPath(); g.ellipse((from + (i + 0.5) * gap) * w, y * h, long, h * 0.036, 0, 0, 7); g.fill(); g.stroke();
+    }
+  }
   // 側面のソナー（わずかに出っぱる板）
   for (const y of [0.24, 0.72]) { b.fillStyle = '#a6a6a6'; b.fillRect(w * 0.2, y * h, w * 0.4, h * 0.035); }
   const make = (canvas, color) => {
@@ -299,7 +316,7 @@ export function makeSub(type, tune = (m) => m, look = {}) {
   const add = (geometry, material, parent = group) => { const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh; };
 
   add(hullGeometry(spec), hullPaint).name = 'hull';
-  const high = shape.twin ? 0.7 : 1;
+  const high = highOf(shape);
   const top = (B / 2) * high * (1 + shape.casing * 0.75);
 
   // セイル（艦橋）
@@ -385,13 +402,14 @@ export function makeSub(type, tune = (m) => m, look = {}) {
       screws.push(screw);
     }
   };
-  if (shape.twin || shape.shafts) {   // 推進器が左右に2つある艦
+  if (shape.twin || shape.shafts) {   // 推進器が左右に2つ、またはまんなかにも1つある艦
     for (const side of [-1, 1]) {
       const shaft = add(new THREE.CylinderGeometry(B * 0.035, B * 0.09, L * 0.13, 20), paint);
       shaft.rotation.x = Math.PI / 2;
       shaft.position.set(side * B * 0.2, 0, 0.42 * L);
       addScrew(side * B * 0.2, 0.488 * L, B * 0.12);
     }
+    if (shape.shafts === 3) addScrew(0, L * 0.503, B * 0.14);
   } else addScrew(0, L * 0.503, B * (shape.prop ? 0.29 : 0.27));
 
   group.userData = { screws, rudders, bowPlanes, type };
@@ -423,7 +441,7 @@ export function makeTorpedo(kind, tune = (m) => m) {
     fin.rotation.z = -i * Math.PI / 2;
     group.add(fin);
   }
-  group.scale.setScalar(2.4);   // 実寸では小さすぎて見えないので、大きく描く
+  if (kind === 'drop') group.scale.set(1.7, 1.7, 1.2); else group.scale.setScalar(2.4);   // 実寸では小さすぎて見えないので、大きく描く
   return group;
 }
 
