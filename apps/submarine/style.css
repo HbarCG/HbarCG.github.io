@@ -499,8 +499,35 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 #veil { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: #04161e; }
 #veil .ic { width: 90px; height: 90px; color: #5fb3ae; animation: beckon 1s infinite; }
 
+/* 通信対戦：入り口と、部屋 */
+.door { position: relative; display: grid; gap: 10px; justify-items: stretch; width: min(300px, 100%); margin: 0 auto; text-align: center; }
+.door button { min-height: 52px; font-size: 17px; font-weight: 700; }
+.door .go { background: var(--go); color: #1a2420; border: 0; }
+.door input { text-align: center; font-size: 26px; font-weight: 700; letter-spacing: .3em; text-transform: uppercase; }
+.door input::placeholder { font-size: 17px; letter-spacing: .1em; font-weight: 400; }
+.room { display: grid; gap: 10px; min-width: 0; }
+.room .code { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.room .code b { font-size: 30px; letter-spacing: .2em; color: var(--go); }
+.room .code button { min-height: 42px; padding: 0 14px; font-weight: 700; }
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seat { display: grid; justify-items: center; align-content: start; gap: 3px; padding: 7px; border: 2px solid var(--line); border-radius: 8px; min-width: 0; }
+.seat.ally small { color: var(--ally); }
+.seat.foe small { color: #ff9a86; }
+.seat.set { border-color: var(--go); }
+.seat .art { width: 100%; aspect-ratio: 400 / 170; object-fit: contain; }
+.seat b { font-size: 13px; }
+.seat i { font-style: normal; font-size: 12px; color: var(--muted); }
+.seat.set i { color: var(--go); }
+.seat .nobody { width: 100%; aspect-ratio: 400 / 170; display: grid; place-items: center; opacity: .3; }
+.tiers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.tiers button { min-height: 42px; font-weight: 700; }
+.tiers button[aria-pressed="true"] { border: 2px solid var(--go); background: #184e5a; opacity: 1; }
+.room .riders { padding: 2px 0 4px; min-width: 0; }
+
 /* 作戦の一覧と、出撃前の説明 */
 .sortie .mode { grid-column: span 3; min-height: 92px; padding: 0; border: 2px solid var(--go); display: grid; align-content: space-between; justify-items: start; }
+.sortie.three .mode { grid-column: span 2; }
+.sortie.three .mode b { font-size: 18px; letter-spacing: 0; }
 .mode .art, .missions .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .mode b { position: relative; padding: 5px 9px; font-size: 20px; letter-spacing: .06em; text-shadow: 0 1px 5px #000, 0 0 12px #000; }
 .mode span .ic { margin-right: 4px; }
@@ -753,6 +780,7 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   #dock[data-tab="home"] .sortie .mode { grid-column: 1 / -1; min-height: 60px; }
   #dock[data-tab="home"] .sortie .mode { grid-column: span 4; }
   #dock[data-tab="home"] .sortie .mode:last-child { grid-column: span 5; }
+  #dock[data-tab="home"] .sortie.three .mode { grid-column: span 3; }
   #btn-lens { top: calc(114px + var(--safe-t)); }
   #mission { max-width: 290px; flex: 0 0 290px; }
   .sortie button:not(.mode) .tier { display: none; }   /* 遭遇戦のボタンにも同じTierが出ている */
@@ -765,6 +793,16 @@ summary { min-height: 40px; padding: 10px 0; color: var(--muted); cursor: pointe
   .riders { padding: 2px 12px 4px; }
   .sortie .go { font-size: 17px; letter-spacing: 0; }
   .box { padding: 12px 16px; }
+  .box:has(.room) { width: min(720px, 100%); }
+  .room { grid-template: "code tiers" auto "seats riders" auto "seats row" 1fr / 1fr 1fr; gap: 8px 14px; }
+  .room .code { grid-area: code; margin: 0; }
+  .room .seats { grid-area: seats; }
+  .room .tiers { grid-area: tiers; }
+  .room .riders { grid-area: riders; }
+  .room .row { grid-area: row; margin: 0; align-self: end; }
+  .door { grid-template-columns: 1fr auto 1fr; width: 100%; align-items: center; }
+  .door .go { grid-row: span 2; }
+  .door p { grid-row: span 2; margin: 0; }
   .split .radar { max-height: 118px; }
   .haul.opened { width: min(790px, 100%); grid-template: "tiles chest" auto "tiles sum" auto "tiles look" 1fr "tiles row" auto / 1fr 290px; gap: 4px 12px; }
   .haul.opened .chest { grid-area: chest; }

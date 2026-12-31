@@ -20,16 +20,17 @@ export const cavitationSpeed = (sub) => 4.6 * Math.sqrt((10 + sub.depth) / 10) *
 export const spreading = (r) => 20 * Math.log10(clamp(r, 10, 1000)) + 10 * Math.log10(Math.max(r / 1000, 1)) + r / 1000;
 
 // stage は作戦の段階（敵味方の艦の鍛えられ方）、player は自分の艦の強化と塗装（ally は、部隊の力のうち味方の艦にも効く分）。drill は訓練（勝敗をつけない）
-export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, drill = false }) {
-  const ocean = makeOcean(mapId, seed);
+// duel は通信対戦：両軍の1隻目に人が乗り、強化はどの艦にも効かせない。sea は、先に作っておいた海底
+export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, drill = false, duel = false, sea = null }) {
+  const ocean = sea || makeOcean(mapId, seed);
   const battle = {
     ocean, rand: seeded(seed ^ 0x5bd1e995), time: 0, subs: [], torpedoes: [], decoys: [], pings: [], echoes: [],
     zone: { x: 0, z: 0, r: RULES.zoneRadius, points: [0, 0], holder: -1, contested: false },
     charges: [], mines: [], missiles: [], bases: [], rockets: [], script: null, goal: null, events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
   };
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
-    const mine = team === 0 && i === 0;
-    const mods = mine ? player.mods : team ? stageMods(stage) : addMods(stageMods(stage, 0.6), player.ally);
+    const mine = (team === 0 || duel) && i === 0;
+    const mods = duel ? {} : mine ? player.mods : team ? stageMods(stage) : addMods(stageMods(stage, 0.6), player.ally);
     battle.subs.push(createSub(battle, type, team, i, mods, mine, mine ? player : {}));
   }));
   return battle;
@@ -93,6 +94,7 @@ export const waterLimit = (sub) => sub.spec.disp * sub.spec.reserve;
 //   soon true なら、もう撃たなくても沈む
 //   hits 沈めるのに、あと何発いりそうか（まんなかの威力の魚雷で数える）
 export function fate(sub) {
+  if (sub.told) return sub.told;   // 通信対戦では、サーバーが見通しだけを知らせてくる
   if (sub.ship) {
     const end = sub.flood + sub.leak;
     return { wet: Math.min(1, sub.flood), soon: end >= 1, hits: Math.max(1, Math.ceil((1 - end) * sub.spec.tough)) };
@@ -484,7 +486,7 @@ function newTrack(battle, sub, target) {
     bias: battle.rand() * 2 - 1, slant: battle.rand() * 2 - 1, dive: battle.rand() * 2 - 1,
   };
   sub.tracks.set(target.id, track);
-  if (sub.player) battle.events.push({ type: 'contact', track });
+  if (sub.player) battle.events.push({ type: 'contact', track, to: sub });
   return track;
 }
 
@@ -559,7 +561,7 @@ function sense(battle, sub, dt) {
     if (margin > 0) {
       if (!sub.threats.has(torpedo.id)) {
         sub.threats.set(torpedo.id, { torpedo, since: battle.time });
-        if (sub.player) battle.events.push({ type: 'torpedo', torpedo, bearing: bearingTo(sub, torpedo) });
+        if (sub.player) battle.events.push({ type: 'torpedo', torpedo, bearing: bearingTo(sub, torpedo), to: sub });
         if (sub.ship && battle.goal) battle.datum = { x: torpedo.x - Math.sin(torpedo.heading) * 1400 + (battle.rand() - 0.5) * 900, z: torpedo.z + Math.cos(torpedo.heading) * 1400 + (battle.rand() - 0.5) * 900, time: battle.time };
       }
     } else sub.threats.delete(torpedo.id);
@@ -587,6 +589,7 @@ function share(battle) {
 
 // だれが sub に気づいているか。{ sub: 気づいている艦, sure: 撃てるほど正確につかんでいるか } を、近い順に返す
 export function watchers(battle, sub) {
+  if (battle.watched) return battle.watched;   // 通信対戦では、サーバーが知らせてくる
   const list = [];
   for (const one of battle.subs) {
     if (one.team === sub.team || one.dead) continue;
@@ -630,7 +633,7 @@ function movePings(battle) {
         track.shared = false;
         estimate(sub, track);
         sub.pinged = battle.time;
-        if (sub.player) battle.events.push({ type: 'pinged', bearing: track.bearing, caught: back || !wave.sub.ship });
+        if (sub.player) battle.events.push({ type: 'pinged', bearing: track.bearing, caught: back || !wave.sub.ship, to: sub });
       }
       if (back) battle.echoes.push({ at: battle.time + r / SOUND_SPEED, from: wave.sub, target: sub });
     }
@@ -645,7 +648,7 @@ function movePings(battle) {
     track.lastHeld = battle.time;
     track.shared = false;
     estimate(echo.from, track);
-    if (echo.from.player) battle.events.push({ type: 'echo', track });
+    if (echo.from.player) battle.events.push({ type: 'echo', track, to: echo.from });
   }
   battle.echoes = battle.echoes.filter((echo) => !echo.done);
 }
@@ -753,7 +756,7 @@ function moveTorpedo(battle, torpedo, dt) {
           torpedo.lost = 0;
           if (torpedo.mode !== 'home') torpedo.mode = 'home';
           if (!found.decoy) (torpedo.hunted ||= new Set()).add(found.thing);
-          if (!was && !found.decoy && found.thing.player) battle.events.push({ type: 'locked', torpedo });
+          if (!was && !found.decoy && found.thing.player) battle.events.push({ type: 'locked', torpedo, to: found.thing });
         } else if (torpedo.mode === 'home') {
           torpedo.lost += 1;
           if (torpedo.lost > 4) torpedo.mode = 'search';

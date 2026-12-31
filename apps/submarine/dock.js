@@ -20,6 +20,8 @@ let training = false; // 「艦」の画面で、1隻の強化を見せている
 let squad = false;    // 「艦」の画面で、部隊の力を見せているか
 let chosen = null;   // 装備の画面で、大きく見せている1つ
 
+let duel = false;   // 対戦サーバーが動いているか
+export function openDuel(open) { duel = open; if (open && tab === 'home' && !$('dock').hidden) draw(); }
 export function initDock(options) { ({ save, store } = options); calls = options; looking = save.pick; }
 const look = () => { const boat = G.boatOf(save, looking); return { paint: boat.paint, kills: boat.kills }; };
 export function enterDock() { looking = save.pick; tab = 'home'; training = squad = false; V.showDock(looking, look()); draw(); }
@@ -100,13 +102,14 @@ function radar(id) {
 
 function home() {
   return `${heading()}${level(looking)}${slots(true)}${fleet()}
-    <div class="sortie">
+    <div class="sortie ${duel ? 'three' : ''}">
       <button type="button" data-do="stage" data-help="do:stage">${pips(save.stage, STAGES.length)}<small>敵 Lv.${save.stage}</small>${tier(STAGE_TIERS[save.stage - 1])}</button>
       <button type="button" data-do="map" data-help="do:map" class="pic">${save.map === 'any' ? icon('dice') : art(`map:${save.map}`)}<small>${save.map === 'any' ? 'おまかせ' : MAPS[save.map].name}</small></button>
       <button type="button" data-do="setup" data-help="do:setup">${icon('sliders')}<small>設定</small></button>
       ${save.trained ? '' : `<button type="button" class="go" data-do="drill" data-help="do:drill">${icon('wheel')}訓練航海</button>`}
       <button type="button" class="mode" data-do="story" data-help="do:story">${art(`scene:${nextMission().id}`)}<b>作戦</b><span>${icon('star', 'gold')}${allStars()}/${MISSIONS.length * 3}</span></button>
       <button type="button" class="mode" data-do="go" data-help="do:go">${art('scene:hunter')}<b>遭遇戦</b><span>${icon('sub')}7 × 7</span>${tier(STAGE_TIERS[save.stage - 1])}</button>
+      ${duel ? `<button type="button" class="mode" data-do="duel" data-help="do:duel">${art('scene:arrow')}<b>対戦</b><span>${icon('sub')}1 × 1</span></button>` : ''}
     </div>`;
 }
 
@@ -351,6 +354,7 @@ function chooseStage(stage) {
 
 function act(name, one) {
   if (name === 'go') { calls.onSortie(); return false; }
+  if (name === 'duel') { calls.onDuel(); return false; }
   if (name === 'story') { tab = 'story'; return true; }
   if (name === 'back') { tab = 'home'; return true; }
   if (name === 'drill') { calls.onDrill(); return false; }

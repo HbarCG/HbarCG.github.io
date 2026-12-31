@@ -132,22 +132,27 @@ const SHAPES = {
   },
 };
 
-// 海底の深さを、あらかじめ格子で計算しておく
-export function makeOcean(mapId, seed) {
+// 海底の深さを、あらかじめ格子で計算しておく。
+// slowly にすると、格子は空のまま返る。fill(行数) を呼ぶたびに少しずつ埋まり、全部できると true を返す
+// （対戦サーバーは1度に使える計算の量が限られているので、部屋で待つあいだに少しずつ作る）
+export function makeOcean(mapId, seed, slowly = false) {
   const map = MAPS[mapId];
   const size = 225;                       // 格子の数
   const reach = RULES.half + 1400;        // 海域の外側も少し作る
   const cell = (reach * 2) / (size - 1);
   const shape = SHAPES[mapId](seed);
   const grid = new Float32Array(size * size);
-  let deepest = 0;
-  for (let j = 0; j < size; j += 1) {
-    for (let i = 0; i < size; i += 1) {
-      const d = shape(i * cell - reach, j * cell - reach);
-      grid[j * size + i] = d;
-      if (d > deepest) deepest = d;
+  let next = 0;   // つぎに計算する行
+  const fill = (rows) => {
+    for (const end = Math.min(size, next + rows); next < end; next += 1) {
+      for (let i = 0; i < size; i += 1) {
+        const d = shape(i * cell - reach, next * cell - reach);
+        grid[next * size + i] = d;
+        if (d > ocean.deepest) ocean.deepest = d;
+      }
     }
-  }
+    return next === size;
+  };
   const floor = (x, z) => {
     const fx = Math.min(size - 1.001, Math.max(0, (x + reach) / cell));
     const fz = Math.min(size - 1.001, Math.max(0, (z + reach) / cell));
@@ -204,5 +209,7 @@ export function makeOcean(mapId, seed) {
     for (let k = back[from], i = 0; k >= 0 && i < 60; k = back[k], i += 1) { const p = mid(k); if (point && !clear(a, p, need * 0.7)) break; point = p; }
     return point || b;
   };
-  return { map, mapId, seed, size, reach, cell, grid, deepest, floor, blocked, way };
+  const ocean = { map, mapId, seed, size, reach, cell, grid, deepest: 0, floor, blocked, way, fill };
+  if (!slowly) fill(size);
+  return ocean;
 }

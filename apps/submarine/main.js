@@ -11,6 +11,7 @@ import { readSave, freshSave, boatOf, boatMods, corpsMods, settleStage, afterBat
 import { $, dialog, closeDialog, isOpen, buzz } from './dialog.js';
 import { showResult, setStore, openNext } from './rewards.js';
 import { DRILL, makeDrill } from './tutorial.js';
+import * as N from './net.js';
 import { art, prepare } from './gallery.js';
 import { icon, HAND } from './icons.js';
 import * as D from './dock.js';
@@ -115,12 +116,13 @@ function launch(options) {
 }
 
 function sortie(options = {}) {
+  const { duel } = options;   // 通信対戦：サーバーの戦いの写し（mirror.js）
   const mission = options.story ? missionOf(options.story) : null;   // 物語の作戦
-  const type = options.drill ? 'kilo' : options.boat || save.pick;
+  const type = duel ? duel.me.type : options.drill ? 'kilo' : options.boat || save.pick;
   const boat = boatOf(save, type);
-  if (!options.drill && !mission) settleStage(save);   // 敵の強さを、必ずこの艦が出られるところに合わせる
+  if (!options.drill && !mission && !duel) settleStage(save);   // 敵の強さを、必ずこの艦が出られるところに合わせる
   const mapId = options.drill ? DRILL.mapId : mission ? mission.map : options.map || (save.map === 'any' ? MAP_ORDER[Math.floor(Math.random() * MAP_ORDER.length)] : save.map);
-  battle = createBattle({
+  battle = duel ? duel.battle : createBattle({
     mapId, drill: Boolean(options.drill), stage: options.drill ? 1 : mission ? mission.stage : save.stage,
     seed: options.drill ? DRILL.seed : mission ? mission.seed : options.seed || Math.floor(Math.random() * 1e9),
     rosters: options.drill ? DRILL.rosters : mission ? [[type], []] : makeRosters(type, Math.random, STAGE_TIERS[save.stage - 1]),
@@ -132,7 +134,7 @@ function sortie(options = {}) {
     if (save.story[mission.id]) battle.pay = Math.round(mission.pay * 0.4);   // 2度目からは、任務の戦功が少なくなる
   }
   [me] = battle.subs;
-  ui = { type, weapon: 'fast', target: null, waypoint: null, chart: false, near: false, helmPad: null, fallClock: 0, slowClock: 0, alertUntil: 0, camera: null, over: false, stage: mission ? mission.stage : save.stage, story: mission, scope: false, wantScope: false, aim: 0, tight: false, cut: null, rush: false, auto: false, stance: 'advance', slow: 0, facts: { prey: [], rocket: 0, deep: false } };
+  ui = { type, weapon: 'fast', target: null, waypoint: null, chart: false, near: false, helmPad: null, fallClock: 0, slowClock: 0, alertUntil: 0, camera: null, over: false, stage: mission ? mission.stage : save.stage, story: mission, duel: Boolean(duel), scope: false, wantScope: false, aim: 0, tight: false, cut: null, rush: false, auto: false, stance: 'advance', slow: 0, facts: { prey: [], rocket: 0, deep: false } };
   V.endOffset();
   V.startBattle(battle);
   C.drawSheet(battle.ocean, lightly());
@@ -151,7 +153,8 @@ function sortie(options = {}) {
   $('score').hidden = Boolean(mission);
   $('mission').hidden = $('btn-scope').hidden = !mission;
   $('r-power-row').hidden = !me.spec.battery;
-  $('btn-rate').textContent = `×${save.rate}`;
+  $('btn-rate').textContent = `×${pace()}`;
+  $('btn-rate').disabled = Boolean(duel);
   setAuto(!options.drill && helped());
   drawThrottle();
   drill = null;
@@ -160,7 +163,7 @@ function sortie(options = {}) {
     const state = makeDrill(seen);
     drill = { state, count: state.count, looked: (n) => { seen.looked += n; } };
   } else if (mission) tellGoal();
-  else { say(MAPS[mapId].name, '', 'compass'); H.helpOnce('#score', $('score')); }
+  else { say(battle.ocean.map.name, '', 'compass'); H.helpOnce('#score', $('score')); }
   stayAwake(true);
   A.cue('bell');
 }
@@ -325,6 +328,7 @@ function showDeath() {
 }
 
 function finish() {
+  if (ui.duel) { const { result } = battle; A.hush(); stayAwake(false); N.finished(); N.showEnd(result, { again: () => N.rematch(), home }); return; }
   const { result } = battle;
   const book = collection(save);
   const rate = stagePay(ui.stage) * (1 + book.bonus / 100);
@@ -354,7 +358,17 @@ function rush() {
   if (battle.result) { ui.rush = false; ui.over = false; ui.done = true; finish(); }
 }
 
+// 時間の速さ。通信対戦では、2人とも同じ4倍
+const pace = () => (ui && ui.duel ? 4 : save.rate);
+// 通信対戦は止められないので、降りるかどうかだけをたずねる
+function askQuit() {
+  dialog(`<h2 class="result">対戦中</h2><p class="why">対戦は止まりません。</p><div class="row"><button type="button" class="danger" data-id="quit">降りる</button><button type="button" class="main" data-id="go">続ける</button></div>`, { onPress: ({ id }) => {
+    closeDialog();
+    if (id === 'quit') { N.leave(); home(); }
+  } });
+}
 function pause() {
+  if (ui && ui.duel) { if (mode === 'battle' && !isOpen() && !ui.done && !document.hidden) askQuit(); return; }
   if (mode !== 'battle' || paused || isOpen() || ui.done) return;
   paused = true;
   A.rest(true);
@@ -446,6 +460,7 @@ function shoot() {
   if (ui.weapon === 'rocket') { const bar = rocketBar(battle, me, track); if (bar) { say(HOLDS[bar][0], 'bad', HOLDS[bar][1]); return; } }
   if (ui.weapon === 'shkval' && !me.shkval) { say('弾切れ', 'bad', 'torpedo'); return; }
   if (me.surfaced) { say('海面では撃てない'); return; }
+  if (ui.duel) { N.act('fire', { w: ui.weapon, t: track ? track.id : 0, b: Math.round(view.bearing * 100) / 100 }); return; }
   const torpedo = fire(battle, me, ui.weapon, track, view.bearing);
   if (!torpedo) { say('発射管が使えない', 'bad', 'warn'); return; }
 }
@@ -464,12 +479,12 @@ const actions = {
   fire: shoot,
   target: nextTarget,
   weapon: () => { const list = weapons(); ui.weapon = list[(list.indexOf(ui.weapon) + 1) % list.length]; },
-  ping: () => { if (!me.dead && !ping(battle, me)) say('まだ探信できない'); },
-  decoy: () => { if (!me.dead) dropDecoy(battle, me); },
+  ping: () => { if (ui.duel) { N.act('ping'); return; } if (!me.dead && !ping(battle, me)) say('まだ探信できない'); },
+  decoy: () => { if (ui.duel) { N.act('decoy'); return; } if (!me.dead) dropDecoy(battle, me); },
   silent: () => { if (!me.dead) setSilent(!me.silent); },
   blow,
   menu: pause,
-  rate: () => { save.rate = { 2: 4, 4: 8, 8: 2 }[save.rate] || 4; $('btn-rate').textContent = `×${save.rate}`; store(); },
+  rate: () => { if (ui.duel) return; save.rate = { 2: 4, 4: 8, 8: 2 }[save.rate] || 4; $('btn-rate').textContent = `×${save.rate}`; store(); },
   chart: () => showChart(true),
   close: () => showChart(false),
   scope: () => setScope(!(ui.scope || ui.wantScope)),
@@ -589,7 +604,7 @@ function gauges() {
   let state = '';
   if (me.dead) state = me.cause;
   else if (crash !== null) state = crash > 0 ? `海底まで${crash}秒` : '海底に接触';
-  else if (me.surfaced && me.stranded > 0) state = `退艦まで${Math.ceil((RULES.strandTime - me.stranded) / save.rate)}`;
+  else if (me.surfaced && me.stranded > 0) state = `退艦まで${Math.ceil((RULES.strandTime - me.stranded) / pace())}`;
   else if (me.net > 0) state = '沈みつつある';
   else if (me.zones.some((zone) => zone.breach > 0.003)) state = '浸水';
   else if (me.depth > me.spec.test) state = '深すぎる';
@@ -635,7 +650,7 @@ function gauges() {
   $('btn-fire').classList.toggle('unsure', ui.weapon === 'missile' ? Boolean(missileBar(battle, me)) : !track || track.q < 0.5);
   $('btn-fire').disabled = me.dead || !ready;
   const wait = RULES.pingWait - (battle.time - me.pingAt);
-  put('btn-ping', face(icon('ping'), wait > 0 ? Math.ceil(wait / save.rate) : '探信'));
+  put('btn-ping', face(icon('ping'), wait > 0 ? Math.ceil(wait / pace()) : '探信'));
   $('btn-ping').disabled = me.dead || wait > 0;
   put('btn-decoy', face(icon('decoys'), '囮', me.decoys));
   $('btn-decoy').disabled = me.dead || !me.decoys;
@@ -801,7 +816,27 @@ function filmFrame(dt, sdt) {
 
 // ─────────────────────────────── 毎コマの進行
 
+// 通信対戦の1コマ：操艦をサーバーへ送り、写しを進める
+function advanceDuel(dt) {
+  steer(dt);
+  N.steer(me, ui);
+  const events = N.flow(dt, dt * pace());
+  for (const event of events) report(event);
+  pickTarget();
+  const trouble = N.trouble();
+  if (trouble && !battle.result) { if ($('alert').hidden || ui.trouble) alertText(trouble, true, 0.5); ui.trouble = true; } else ui.trouble = false;
+  return dt * pace();
+}
+// 標的が消えたら、いちばん確かな目標へ自動で移す（自分で外したときは移さない）
+function pickTarget() {
+  if (me.tracks.has(ui.target)) return;
+  ui.target = null;
+  if (!ui.free) { const best = [...me.tracks.values()].sort((a, b) => b.q - a.q)[0]; if (best) ui.target = best.id; }
+  if (!me.tracks.size) ui.free = false;
+}
+
 function advance(dt) {
+  if (ui.duel) return advanceDuel(dt);
   ui.slow = Math.max(0, ui.slow - dt);
   const rate = drill ? drill.state.rate : ui.cut ? ui.cut.rate : save.rate;
   const sdt = dt * rate * (ui.slow > 0 ? 0.22 : 1);   // 命中の瞬間は、時間の流れをゆるめて見せる
@@ -821,12 +856,7 @@ function advance(dt) {
   }
   for (const event of battle.events) report(event);
   battle.events.length = 0;
-  // 標的が消えたら、いちばん確かな目標へ自動で移す（自分で外したときは移さない）
-  if (!me.tracks.has(ui.target)) {
-    ui.target = null;
-    if (!ui.free) { const best = [...me.tracks.values()].sort((a, b) => b.q - a.q)[0]; if (best) ui.target = best.id; }
-    if (!me.tracks.size) ui.free = false;
-  }
+  pickTarget();
   return sdt;
 }
 
@@ -922,7 +952,17 @@ try {
     '#heat': () => ['発見度', `${seenText()}赤い輪は、知られている度合い。${battle.mission.hide ? '一周すると失敗になる。' : ''}静かに深く離れると下がる。`],
     '#btn-weapon': () => (ui.weapon === 'missile' ? ['巡航ミサイル', '陸の基地を撃つ。押すと、魚雷に変わる。右上の数字は残り。'] : [TORPEDOES[ui.weapon].name, `${TORPEDOES[ui.weapon].text}。押すと、撃つ種類が変わる。右上の数字は残り。`]),
   });
-  D.initDock({ save, store, onSortie: () => launch(), onDrill: () => launch({ drill: true }), onStory: (id, boat) => launch({ story: id, boat }), onGuide: () => showGuide(D.draw), onSetup: () => showSetup(D.draw) });
+  D.initDock({ save, store, onSortie: () => launch(), onDrill: () => launch({ drill: true }), onStory: (id, boat) => launch({ story: id, boat }), onGuide: () => showGuide(D.draw), onSetup: () => showSetup(D.draw), onDuel: () => N.showDuel() });
+  N.setCalls({
+    onStart: (duel) => { if (mode === 'battle') return; launch({ duel }); },
+    onEnd: () => { if (mode === 'battle') home(); },
+  });
+  // 対戦サーバーが動いていれば「対戦」のボタンを出す。さそいの行き先（#room=合言葉）から来たら、すぐ部屋へ
+  N.openForDuel().then((open) => {   // 返事がなければ、何も出さない
+    D.openDuel(open);
+    const [, code] = location.hash.match(/^#room=([A-Z0-9]{4})$/) || [];
+    if (open && code) { history.replaceState(null, '', location.pathname); if (mode === 'dock') N.showDuel(code); }
+  });
   V.initView(stage, lightly());
   D.enterDock();
   requestAnimationFrame(loop);

@@ -4,3 +4,6 @@ Thumbs.db
 
 # 有料記事の平文原稿と鍵。公開リポジトリには絶対に入れない（scripts/encrypt-paid.mjs を参照）
 paid-src/
+
+# 対戦サーバーを手元で試したときにできる作業用のフォルダ
+.wrangler/

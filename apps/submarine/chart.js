@@ -317,10 +317,12 @@ export function feedFall(battle, me) {
   const base = loud + (battle.din > 0 ? 0.35 : 0);
   for (let i = 0; i < 360; i += 1) { const hiss = base * (0.5 + Math.random() * 0.5) + Math.random() * 0.24; row.set([hiss * 20, 22 + hiss * 150, 18 + hiss * 105], i * 3); }
   heard = [];
-  const add = (thing, noise, kind, name) => {
-    const margin = hearing(battle, me, thing, noise);
+  const add = (thing, noise, kind, name, track) => {
+    // 通信対戦では、敵の本当の場所は届かない（veiled）。聞こえた方角と強さだけを使う
+    if (thing.veiled && !(track && track.held)) return;
+    const margin = thing.veiled ? track.margin : hearing(battle, me, thing, noise);
     if (margin < -5) return;
-    const bearing = bearingTo(me, thing);
+    const bearing = thing.veiled ? track.bearing : bearingTo(me, thing);
     if (margin > -2) heard.push({ kind, bearing, name });
     const at = Math.round((bearing * 180) / Math.PI + 360);
     const wide = 1.1 + clamp(margin / 12, 0, 3);
@@ -334,7 +336,7 @@ export function feedFall(battle, me) {
       if (sub === me || sub.dead) continue;
       const track = me.tracks.get(sub.id);
       if (sub.team === me.team) add(sub, sub.noise, 'ally', '味方');
-      else add(sub, sub.noise, track ? 'foe' : 'unknown', track ? (track.q > 0.6 ? sub.spec.name : '敵') : '？');
+      else add(sub, sub.noise, track ? 'foe' : 'unknown', track ? (track.q > 0.6 ? sub.spec.name : '敵') : '？', track);
     }
     for (const torpedo of battle.torpedoes) if (torpedo.owner !== me || torpedo.run > 300) add(torpedo, torpedo.noise, torpedo.team === me.team ? 'ally' : 'torpedo', torpedo.team === me.team ? '' : '魚雷');
   }
