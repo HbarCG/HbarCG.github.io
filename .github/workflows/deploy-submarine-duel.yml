@@ -11,6 +11,10 @@ on:
       - "apps/submarine/*.js"
       - ".github/workflows/deploy-submarine-duel.yml"
   workflow_dispatch:
+    inputs:
+      seconds:
+        description: "置いたあとに自動で対戦させてみる秒数"
+        default: "20"
 
 permissions:
   contents: read
@@ -62,3 +66,9 @@ jobs:
       - name: Check the server
         if: steps.key.outputs.ready == 'yes'
         run: curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors https://submarine-duel.hbarcg.workers.dev/
+
+      - name: Try a match
+        if: steps.key.outputs.ready == 'yes'
+        env:
+          SECONDS_TO_PLAY: ${{ inputs.seconds || '20' }}
+        run: node workers/submarine/check.mjs https://submarine-duel.hbarcg.workers.dev "$SECONDS_TO_PLAY"
