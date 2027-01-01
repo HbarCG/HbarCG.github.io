@@ -430,7 +430,7 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 .trees .pips i { width: 34px; height: 9px; }
 .trees .full { color: var(--go); }
 .trees small { font-size: 11px; }
-.points { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px; color: var(--go); }
+.points { white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px; color: var(--go); }
 .points b { font-size: 20px; }
 .refit { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 0 1 280px; padding: 0 10px; min-height: 40px; white-space: nowrap; }
 .refit span { display: inline-flex; align-items: center; gap: 3px; }
