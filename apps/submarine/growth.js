@@ -4,6 +4,7 @@
 // お金は一切かからない。期限つきの報酬や、日ごとの参加をうながす仕組みも入れない。
 import { SUBS, SUB_ORDER, LINES, SHIPS, SHIP_ORDER, STAGES, STAGE_TIERS, TIERS, inTier } from './data.js';
 import { MISSIONS } from './story.js';
+import { MODES } from './modes.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -537,6 +538,7 @@ export function readSave(raw, rand = Math.random) {
   save.open = clamp(Math.round(save.open) || 1, 1, STAGES.length);
   save.stage = clamp(Math.round(save.stage) || 1, 1, save.open);
   save.many = clamp(Math.round(save.many) || 7, 1, 7);
+  if (!Object.hasOwn(MODES, save.mode)) save.mode = 'clash';
   for (const id of save.owned) { const one = boatOf(save, id); one.refit = clamp(Math.round(one.refit) || 0, 0, REFIT_MAX); }
   // 部隊の力がなかったころの記録には、これまで艦に乗ってきたぶんの経験をわたす
   if (!old.corps) for (const id of save.owned) { const { level, exp } = boatOf(save, id); let all = exp; for (let i = 1; i < level; i += 1) all += levelNeed(i); growCorps(save, corpsKey(id), all); }

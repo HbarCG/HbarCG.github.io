@@ -8,6 +8,10 @@ import { surfaceProject, shipHigh } from './surface.js';
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
 export const COLORS = { me: '#f4fbfa', ally: '#62c4ff', foe: '#ff6b57', warn: '#ffb648', calm: '#8fd6cf', dim: 'rgba(190, 225, 225, .55)' };
 export const GOAL = '#ffd873';
+// 海域の色：味方が青、敵が赤、取り合っているあいだは黄
+const toneOf = (area) => (area.contested ? COLORS.warn : area.holder === 0 ? COLORS.ally : area.holder === 1 ? COLORS.foe : '#d6efec');
+// 両軍の戦艦の [軍, 場所]。味方はいまの場所、敵は知らされた場所
+const flagsOf = ({ mode }) => (mode && mode.seen ? mode.flags.map((ship, team) => [team, team ? mode.seen[1] : ship]) : []);
 // 敵があとどれくらいで沈むか（目安）
 export const fateText = (sub) => { const { soon, hits } = fate(sub); return soon ? 'まもなく沈む' : `あと約${hits}発`; };
 export const degrees = (angle) => String((Math.round((angle * 180) / Math.PI) + 360) % 360).padStart(3, '0');
@@ -191,8 +195,7 @@ export function drawChart(canvas, battle, me, options) {
 
   if (battle.goal) drawGoal(c, battle, me, X, Y, scale, px, blink);
   // 管制海域
-  const { zone } = battle;
-  if (!battle.goal) {
+  if (!battle.goal) for (const zone of battle.areas) {
   const tone = zone.contested ? COLORS.warn : zone.holder === 0 ? COLORS.ally : zone.holder === 1 ? COLORS.foe : '#d6efec';
   c.beginPath();
   c.arc(X(zone.x), Y(zone.z), zone.r * scale, 0, 7);
@@ -207,6 +210,12 @@ export function drawChart(canvas, battle, me, options) {
     c.stroke();
   });
   c.globalAlpha = 1;
+  if (zone.name) { c.font = `700 ${small ? 11 : 15}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText(zone.name, X(zone.x), Y(zone.z)); c.textBaseline = 'alphabetic'; }
+  }
+  // 守り合い：両軍の戦艦。敵の戦艦は、知らされたおよその場所に描く
+  for (const [team, at] of flagsOf(battle)) {
+    c.fillStyle = team ? COLORS.foe : COLORS.ally; c.strokeStyle = 'rgba(2, 18, 24, .8)'; c.lineWidth = 1.5;
+    c.beginPath(); c.ellipse(X(at.x), Y(at.z), 11 * px, 4.5 * px, 0, 0, 7); c.fill(); c.stroke();
   }
 
   // 艦首ソナーの死角（真後ろ）
@@ -436,7 +445,8 @@ export function drawCompass(canvas, battle, me, bearing, target, blink) {
     if (Math.abs(off) > 0.49) { const s = Math.sign(off); c.moveTo(x + s * 5, h - 7); c.lineTo(x - s * 4, h - 12); c.lineTo(x - s * 4, h - 2); } else { c.moveTo(x, h - 12); c.lineTo(x - size, h - 2); c.lineTo(x + size, h - 2); }
     c.fill();
   };
-  if (!battle.goal) pip(bearingTo(me, battle.zone), 'rgba(214, 239, 236, .75)', 4);
+  for (const [team, at] of flagsOf(battle)) pip(bearingTo(me, at), team ? GOAL : COLORS.ally, team ? 7 : 5);
+  if (!battle.goal) for (const area of battle.areas) pip(bearingTo(me, area), toneOf(area), area.name ? 5 : 4);
   else if (battle.goal.x !== undefined) pip(bearingTo(me, battle.goal), GOAL, 7);
   const watch = watchOf(battle, me);
   for (const track of me.tracks.values()) if (track.held || track.shared) pip(track.bearing, COLORS.foe, track === target ? 7 : 4);
@@ -727,6 +737,13 @@ export function drawMarks(canvas, battle, me, target, blink, aimSpeed, above) {
     if (q) { c.fillStyle = GOAL; c.strokeStyle = 'rgba(2, 18, 24, .8)'; c.lineWidth = 2; c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x - 9, q.y - 14); c.lineTo(q.x + 9, q.y - 14); c.closePath(); c.stroke(); c.fill(); text(range(flat(me, goal)), q.x, q.y - 20, GOAL, 13); }
     return;
   }
-  const p = project(battle.zone.x, battle.zone.z, 120);
-  if (p && flat(me, battle.zone) > battle.zone.r) text(`管制海域 ${range(flat(me, battle.zone))}`, p.x, p.y, 'rgba(214, 239, 236, .9)', 11);
+  for (const area of battle.areas) {
+    const p = project(area.x, area.z, 120);
+    if (p && flat(me, area) > area.r) text(`${area.name || '管制海域'} ${range(flat(me, area))}`, p.x, p.y, toneOf(area), area.name ? 15 : 11);
+  }
+  for (const [team, at] of flagsOf(battle)) {
+    if (team && [...me.tracks.values()].some((track) => track.target === battle.mode.flags[1] && track.q > 0.35)) continue;   // 聞こえている敵の戦艦には、もう赤い輪がある
+    const p = project(at.x, at.z, 0);
+    if (p) text(`${team ? '敵' : '味方'}の戦艦 ${range(flat(me, at))}`, p.x, p.y, team ? GOAL : COLORS.ally, 12);
+  }
 }

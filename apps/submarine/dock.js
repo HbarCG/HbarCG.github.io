@@ -1,5 +1,6 @@
 // 無音潜航：母港の画面（出撃・艦・装備・箱・図鑑・任務）。
 // 見てわかることは絵と印だけで伝え、説明の文章は、絵を押したときの窓（about）にだけ出す。
+import { MODES } from './modes.js';
 import { SUBS, SUB_ORDER, LINES, SHIPS, SHIP_ORDER, MAPS, MAP_ORDER, STAGES, STAGE_TIERS, TIERS, tierText, stagePay } from './data.js';
 import { MISSIONS, STARS } from './story.js';
 import * as G from './growth.js';
@@ -100,16 +101,30 @@ function radar(id) {
 
 // ─────────────────────────────── 出撃
 
+// 遭遇戦の決まりを、絵で見せる小さな図。青が味方、赤が敵
+const ring = (x, y, r, color, name = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" fill-opacity=".22" stroke="${color}" stroke-width="2"/>${name ? `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${name}</text>` : ''}`;
+const boatAt = (x, y, color, turn = 0) => `<g transform="translate(${x} ${y}) rotate(${turn})"><ellipse rx="10" ry="3.2" fill="${color}"/><rect x="-2" y="-6" width="5" height="4" fill="${color}"/></g>`;
+const warship = (x, y, color) => `<path d="M${x - 17} ${y}h34l-5 7h-24zM${x - 8} ${y}v-5h5v-5h6v5h5v5z" fill="${color}"/>`;
+const [BLUE, RED, PALE] = ['#62c4ff', '#ff6b57', '#d6efec'];
+const scene = (inside) => `<svg viewBox="0 0 120 54" aria-hidden="true">${inside}</svg>`;
+const RULE_ART = {
+  clash: () => scene(ring(60, 27, 19, PALE) + boatAt(20, 16, BLUE) + boatAt(24, 38, BLUE) + boatAt(100, 16, RED) + boatAt(96, 38, RED)),
+  tons: () => scene(`${boatAt(30, 15, RED, 28)}<text x="30" y="44" text-anchor="middle" font-size="16" font-weight="700" fill="${BLUE}">+10</text>${boatAt(88, 15, RED, 28)}${boatAt(88, 15, RED, 28)}<text x="88" y="45" text-anchor="middle" font-size="22" font-weight="700" fill="${BLUE}">+30</text>`),
+  hold: () => scene(ring(22, 27, 16, BLUE, 'A') + ring(60, 27, 16, '#ffb648', 'B') + ring(98, 27, 16, RED, 'C')),
+  guard: () => scene(`${warship(24, 16, BLUE)}${warship(96, 16, RED)}<path d="M40 40h34M68 35l7 5-7 5" fill="none" stroke="${PALE}" stroke-width="2"/>${boatAt(26, 41, BLUE)}`),
+};
+
 function home() {
   return `${heading()}${level(looking)}${slots(true)}${fleet()}
     <div class="sortie menu ${duel ? 'three' : ''}">
       <button type="button" data-do="stage" data-help="do:stage">${pips(save.stage, STAGES.length)}<small>敵 Lv.${save.stage}</small>${tier(STAGE_TIERS[save.stage - 1])}</button>
+      <button type="button" data-do="mode" data-help="do:mode">${icon(MODES[save.mode].icon)}<small>${MODES[save.mode].name}</small></button>
       <button type="button" data-do="map" data-help="do:map" class="pic">${save.map === 'any' ? icon('dice') : art(`map:${save.map}`)}<small>${save.map === 'any' ? 'おまかせ' : MAPS[save.map].name}</small></button>
       <button type="button" data-do="count" data-help="do:count">${icon('sub')}<b>${save.many} 対 ${save.many}</b></button>
       <button type="button" data-do="setup" data-help="do:setup">${icon('sliders')}<small>設定</small></button>
       ${save.trained ? '' : `<button type="button" class="go" data-do="drill" data-help="do:drill">${icon('wheel')}訓練航海</button>`}
       <button type="button" class="mode" data-do="story" data-help="do:story">${art(`scene:${nextMission().id}`)}<b>作戦</b><span>${icon('star', 'gold')}${allStars()}/${MISSIONS.length * 3}</span></button>
-      <button type="button" class="mode" data-do="go" data-help="do:go">${art('scene:hunter')}<b>遭遇戦</b><span>${icon('sub')}${save.many} 対 ${save.many}</span>${tier(STAGE_TIERS[save.stage - 1])}</button>
+      <button type="button" class="mode" data-do="go" data-help="do:go">${art('scene:hunter')}<b>遭遇戦</b><span>${icon(MODES[save.mode].icon)}${MODES[save.mode].name}</span>${tier(STAGE_TIERS[save.stage - 1])}</button>
       ${duel ? `<button type="button" class="mode" data-do="duel" data-help="do:duel">${art('scene:arrow')}<b>対戦</b><span>${icon('share')}合言葉</span></button>` : ''}
     </div>`;
 }
@@ -384,6 +399,10 @@ function act(name, one) {
   }
   if (name === 'map') {
     dialog(`<div class="maps"><button type="button" data-id="any" aria-pressed="${save.map === 'any'}">${icon('dice')}<b>おまかせ</b></button>${MAP_ORDER.map((id) => `<button type="button" data-id="${id}" data-say="${MAPS[id].name}|${MAPS[id].text}" aria-pressed="${save.map === id}">${art(`map:${id}`)}<b>${MAPS[id].name}</b><small data-help="layer">${icon('depth')}${MAPS[id].layer}m</small></button>`).join('')}</div>`, { onPress: ({ id }) => { save.map = id; store(); closeDialog(); draw(); } });
+    return false;
+  }
+  if (name === 'mode') {   // 遭遇戦の決まり
+    dialog(`<div class="ways">${Object.entries(MODES).map(([id, one]) => `<button type="button" data-id="${id}" aria-pressed="${save.mode === id}">${RULE_ART[id]()}<span><b>${one.name}</b><small>${one.text}</small></span></button>`).join('')}</div>`, { onPress: ({ id }) => { save.mode = id; store(); closeDialog(); draw(); } });
     return false;
   }
   if (name === 'count') {   // 遭遇戦の隻数

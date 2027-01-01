@@ -1,6 +1,7 @@
 // 無音潜航：ほかの艦の艦長（味方も敵も同じ考え方）。
 // 本当の位置は見ない。自分の艦が聞き取った目標（tracks）と魚雷の音（threats）だけで判断する。
 import { RULES, TORPEDOES, ALLY_STAGE, captainOf } from './data.js';
+import { modeGoal } from './modes.js';
 import { clamp, wrap, bearingTo, flat, intercept, cavitationSpeed, fire, rocketBar, dropDecoy, ping, readyTubes, maxSpeed } from './engine.js';
 
 const toward = (sub, angle, far) => ({ x: sub.x + Math.sin(angle) * far, z: sub.z - Math.cos(angle) * far });
@@ -101,7 +102,8 @@ function attack(battle, sub, skill) {
     const far = flat(sub, track);
     if (track.q < 0.4 || far > 7000) continue;
     const running = battle.torpedoes.filter((one) => one.team === sub.team && one.targetId === track.id).length;
-    const score = (track === ai.focus ? 2 : 0) + track.q * 3 - far / 2600 - running * 0.9;
+    const score = (track === ai.focus ? 2 : 0) + (track.target.tag === 'flag' ? 1.2 : 0)   // 守り合いでは、相手の戦艦を先にねらう
+      + track.q * 3 - far / 2600 - running * 0.9;
     if (!best || score > best.score) best = { track, far, running, score };
   }
   ai.target = best;
@@ -226,11 +228,26 @@ function decide(battle, sub, skill) {
   if (ai.target) {
     // 目標を聞きながら、斜めに針路をとって距離を割り出す
     const { track, far } = ai.target;
+    if (track.target.tag === 'flag' && far > 2800) {   // 守り合いの戦艦は遠くからでもはっきり聞こえる。撃てる距離まで、まっすぐ寄せる
+      steer(battle, sub, onWay(battle, sub, track, 60));
+      speedOrder(sub, cruise);
+      return;
+    }
     if (!ai.leg || battle.time > ai.leg.until) ai.leg = { until: battle.time + 55 + battle.rand() * 35, side: ai.leg ? -ai.leg.side : battle.rand() < 0.5 ? 1 : -1 };
     const lean = far > 4200 ? 0.45 : far > 2200 ? 0.85 : 1.35;
     steer(battle, sub, bearingTo(sub, track) + ai.leg.side * lean);
     speedOrder(sub, sub.spec.battery ? 5 : sub.spec.stalk || 8);
     if (track.q > 0.3 && track.q < skill.aim && far < 3800 && !skill.helper && battle.time - track.lastHeld < 40 && battle.rand() < 0.012 * skill.nerve) ping(battle, sub);
+    return;
+  }
+
+  // 決まり（modes.js）が行き先を決めているなら、そこへ向かい、着いたら中をゆっくり回る
+  const post = battle.mode && modeGoal(battle, sub);
+  if (post) {
+    const spin = battle.time / 160 + sub.id;
+    const at = { x: post.x + Math.sin(spin) * post.r * 0.45, z: post.z + Math.cos(spin) * post.r * 0.45 };
+    steer(battle, sub, onWay(battle, sub, flat(sub, post) < post.r ? at : post, 60));
+    speedOrder(sub, flat(sub, post) < post.r ? Math.min(cruise, 7) : battle.time < 400 ? Math.min(cruise * 1.35, cavitationSpeed(sub) * 0.97) : cruise);
     return;
   }
 

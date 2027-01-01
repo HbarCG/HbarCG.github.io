@@ -385,15 +385,13 @@ export function startBattle(battle) {
   world.bubbles = makeBubbles();
   scene.add(world.rays, world.snow, world.bubbles);
   // 管制海域：海底から立つ、うすい光の壁
-  world.zone = new THREE.Mesh(new THREE.CylinderGeometry(battle.zone.r, battle.zone.r, 700, 72, 1, true), new THREE.ShaderMaterial({
+  world.walls = (battle.mission ? [battle.zone] : battle.areas).map((area) => { const wall = new THREE.Mesh(new THREE.CylinderGeometry(area.r, area.r, 700, 72, 1, true), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color('#9fdfe8') } },
     vertexShader: 'varying vec2 u; varying float far; void main() { u = uv; vec4 p = modelViewMatrix * vec4(position, 1.0); far = length(p.xyz); gl_Position = projectionMatrix * p; }',
     fragmentShader: 'uniform vec3 color; varying vec2 u; varying float far; void main() { float s = step(0.94, fract(u.x * 72.0)) + step(0.985, fract(u.y * 14.0)); gl_FragColor = vec4(color * s * 0.22 * exp(-far * far * 0.0000009), 1.0); }',
-  }));
-  world.zone.position.set(battle.zone.x, -350, battle.zone.z);
+  })); wall.position.set(area.x, -350, area.z); wall.userData.area = area; scene.add(wall); return wall; });
   Object.assign(world, { mines: new Map(), charges: new Map() });
-  if (battle.mission) startSurface(battle, battle.mission.sky, light);   // 物語の作戦では、海の上の景色も用意する
-  scene.add(world.zone);
+  if (battle.sky) startSurface(battle, battle.sky, light);   // 水上の船が出る戦いでは、海の上の景色も用意する
   world.flash = new THREE.PointLight('#ffd9a0', 0, 900, 1.2);
   scene.add(world.flash);
   const me = battle.subs[0];
@@ -578,11 +576,12 @@ export function drawBattle(view, me, dt, sdt) {
   world.snow.material.uniforms.glow.value = 0.6 + light * 0.6;
   if (battle.goal) {   // 物語の作戦では、光の壁が「いまの目的地」を示す
     const { goal } = battle;
-    world.zone.visible = goal.r > 0 && goal.kind !== 'guard';
-    world.zone.position.set(goal.x || 0, -350, goal.z || 0);
-    world.zone.scale.set((goal.r || 1) / battle.zone.r, 1, (goal.r || 1) / battle.zone.r);
+    const [wall] = world.walls;
+    wall.visible = goal.r > 0 && goal.kind !== 'guard';
+    wall.position.set(goal.x || 0, -350, goal.z || 0);
+    wall.scale.set((goal.r || 1) / battle.zone.r, 1, (goal.r || 1) / battle.zone.r);
   }
-  world.zone.material.uniforms.color.value.set(battle.goal ? '#ffd277' : battle.zone.contested ? '#ffd277' : battle.zone.holder === 0 ? '#6fd0ff' : battle.zone.holder === 1 ? '#ff7a62' : '#9fdfe8');
+  for (const { material, userData: { area } } of world.walls) material.uniforms.color.value.set(battle.goal || area.contested ? '#ffd277' : area.holder === 0 ? '#6fd0ff' : area.holder === 1 ? '#ff7a62' : '#9fdfe8');
   bubbles.userData.flush();
   renderer.render(scene, camera);
 }

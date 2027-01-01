@@ -4,6 +4,7 @@ import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed
 import { think, assist } from './ai.js';
 import { thinkShip } from './shipai.js';
 import { beginMission, missionOf } from './mission.js';
+import { MODES, beginMode, backIn } from './modes.js';
 import { surfaceBlast, shipHigh } from './surface.js';
 import * as H from './help.js';
 import { makeRosters } from './roster.js';
@@ -133,6 +134,7 @@ function sortie(options = {}) {
     beginMission(battle, mission);
     if (!save.story[mission.id]) battle.pay = Math.round(mission.pay * RULES.first);
   }
+  if (!mission && !duel && !options.drill) beginMode(battle, options.mode || save.mode);
   [me] = battle.subs;
   ui = { type, weapon: 'fast', target: null, waypoint: null, chart: false, near: false, helmPad: null, fallClock: 0, slowClock: 0, alertUntil: 0, camera: null, over: false, stage: mission ? mission.stage : save.stage, story: mission, duel: Boolean(duel), scope: false, wantScope: false, aim: 0, tight: false, cut: null, rush: false, auto: false, stance: 'advance', slow: 0, facts: { prey: [], rocket: 0, deep: false } };
   V.endOffset();
@@ -151,7 +153,8 @@ function sortie(options = {}) {
   for (const id of ['alert', 'btn-cam', 'chart', 'coach', 'scope', 'film', 'btn-lens']) $(id).hidden = true;
   $('hud').className = '';
   $('score').hidden = Boolean(mission);
-  $('mission').hidden = $('btn-scope').hidden = !mission;
+  $('mission').hidden = !mission;
+  $('btn-scope').hidden = !battle.sky;
   $('r-power-row').hidden = !me.spec.battery;
   $('btn-rate').textContent = `×${pace()}`;
   $('btn-rate').disabled = Boolean(duel);
@@ -163,7 +166,10 @@ function sortie(options = {}) {
     const state = makeDrill(seen);
     drill = { state, count: state.count, looked: (n) => { seen.looked += n; } };
   } else if (mission) tellGoal();
-  else { say(battle.ocean.map.name, '', 'compass'); }
+  else {
+    say(battle.ocean.map.name, '', 'compass');
+    if (battle.mode) alertText(MODES[battle.mode.id].name, true, 3, MODES[battle.mode.id].icon);
+  }
   H.hintOnce(() => say('長押しで説明', '', 'info'));
   stayAwake(true);
   A.cue('bell');
@@ -281,11 +287,11 @@ function report(event) {
     case 'echo': say(`${event.track.target.spec.name} ${C.range(flat(me, event.track))}`, 'good', 'ping'); A.cue('echo'); break;
     case 'ping': if (mine) A.cue('ping'); break;
     case 'fire': if (mine) A.cue({ shkval: 'shkval', rocket: 'launch' }[event.torpedo.kind] || 'fire'); break;
-    case 'splash': if (flat(me, event) < 4000) A.cue('splash'); if (ui.story) surfaceBlast(event.x, event.z, 0, 'charge'); if (event.rocket.owner === me) say('着水', 'good', 'missile'); break;
+    case 'splash': if (flat(me, event) < 4000) A.cue('splash'); if (battle.sky) surfaceBlast(event.x, event.z, 0, 'charge'); if (event.rocket.owner === me) say('着水', 'good', 'missile'); break;
     case 'decoy': if (mine) { A.cue('decoy'); } break;
     case 'ground': if (mine) { alertText('海底に接触'); A.cue('ground'); buzz(event.knots > 6 ? [120, 60, 200] : 90); } break;
     case 'creak': if (mine) { A.cue('creak'); if (event.strain > 0.3) alertText('深すぎる', false, 2.6, 'depth'); } break;
-    case 'explosion': V.blast(event.x, event.z, event.depth, event.onSub); if (ui.story && event.depth < 60) surfaceBlast(event.x, event.z, 0, event.onSub && event.depth < 16 ? 'torpedo' : 'charge'); A.cue(Math.hypot(event.x - me.x, event.z - me.z) < 1600 ? 'boom' : 'far'); break;
+    case 'explosion': V.blast(event.x, event.z, event.depth, event.onSub); if (battle.sky && event.depth < 60) surfaceBlast(event.x, event.z, 0, event.onSub && event.depth < 16 ? 'torpedo' : 'charge'); A.cue(Math.hypot(event.x - me.x, event.z - me.z) < 1600 ? 'boom' : 'far'); break;
     case 'hit':
       if (mine) { alertText('被雷', false, 3.5, 'warhead'); buzz([200, 60, 300]); } else if (event.owner === me) { gain(`${icon('warhead', 'large')} ${C.fateText(sub)}`, RULES.reward.hit); A.cue('gain'); buzz(60); ui.slow = 0.7; if (sub.ship) watch('ship', sub, 3.2); if (event.kind === 'shkval') ui.facts.rocket += 1; } else {
         const heard = me.tracks.get(sub.id);
@@ -294,7 +300,7 @@ function report(event) {
       break;
     case 'sunk':
       V.burst(sub);
-      if (mine) { alertText(event.cause === '航行不能' ? '総員退艦' : event.cause, false, 4, 'sunk'); A.cue('implode'); ui.over = performance.now() + 3800; } else {
+      if (mine) { alertText(event.cause === '航行不能' ? '総員退艦' : event.cause, false, 4, 'sunk'); A.cue('implode'); if (!battle.mode) ui.over = performance.now() + 3800; } else {
         say(sub.spec.name, ally ? 'bad' : 'good', 'sunk');
         if (event.killer === me) { ui.facts.prey.push(sub.type); gain(`${art(`side:${sub.type}`, 'foe')}<br>${STREAK[Math.min(7, me.stats.sinks)]}`, RULES.reward.sink, true); A.cue(me.stats.sinks > 1 ? 'drop3' : 'drop2'); buzz([60, 40, 160]); ui.slow = 1.2; if (sub.ship) watch('ship', sub, 4.6); }
       }
@@ -315,6 +321,18 @@ function report(event) {
     case 'missed': say('外れた', 'bad', 'missile'); if (ui.cut && ui.cut.thing === event.missile) ui.cut.until = performance.now() + 600; break;
     case 'strike': surfaceBlast(event.missile.x, event.missile.z, event.base.high + 6, 'fire'); A.cue('strike'); buzz([80, 40, 260]); gain(icon('missile', 'large'), 60, true); if (ui.cut) ui.cut.until = performance.now() + 3000; break;
     case 'photo': $('film').className = 'flash'; $('film').hidden = false; setTimeout(() => { if (!ui || !ui.cut) $('film').hidden = true; }, 700); A.cue('shutter'); buzz(40); ui.leaveScope = performance.now() + 1500; break;
+    // 遭遇戦の決まり（modes.js）：点が入った、海域の持ち主が変わった、代わりの艦で戻った
+    case 'score': say(`${event.team === me.team ? '味方' : '敵'} +${event.points}`, event.team === me.team ? 'good' : 'bad', 'torpedo'); break;
+    case 'area': {
+      const { area, was } = event;
+      if (area.holder < 0) { if (was === me.team) say(`${area.name}を失った`, 'bad', 'zone'); break; }
+      const good = area.holder === me.team;
+      say(`${area.name}を${good ? '取った' : '取られた'}`, good ? 'good' : 'bad', 'zone'); A.cue(good ? 'gain' : 'spotted'); break;
+    }
+    case 'back':
+      if (!mine) break;
+      Object.assign(ui, { target: null, waypoint: null, broken: [], hunted: 0 }); view.subject = me; view.jump = true; view.offset = 0.35;
+      alertText('代わりの艦で復帰', true, 2.4, 'sub'); A.cue('bell'); drawThrottle(); break;
     case 'end':
       ui.over = performance.now() + (ui.cut ? 4200 : 2600);
       if (ui.story) { alertText(event.why, event.winner === me.team, 3, event.winner === me.team ? 'flag' : 'warn'); A.cue(event.winner === me.team ? 'win' : 'lose'); break; }
@@ -641,13 +659,26 @@ $('map').addEventListener('click', (event) => {
 // ─────────────────────────────── 計器
 
 const put = (id, html) => { const element = $(id); if (element.dataset.now !== html) { element.dataset.now = html; element.innerHTML = html; } };
+// 点で競う決まりの得点板。時計は残り時間になる
+function scoreboard() {
+  const { mode } = battle;
+  const left = Math.max(0, mode.limit - battle.time);
+  put('clock', `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`);
+  for (const team of [0, 1]) put(`boats-${team}`, mode.id === 'guard' ? `${icon('ship')}<b>${Math.round(battle.zone.points[team])}</b><small>%</small>` : `<b>${Math.floor(mode.score[team])}</b>${mode.id === 'hold' ? battle.areas.filter((area) => area.holder === team).map((area) => `<small>${area.name}</small>`).join('') : ''}`);
+}
 function gauges() {
   const track = me.tracks.get(ui.target);
   if (ui.story) missionPanel();
-  put('clock', `${String(Math.floor(battle.time / 60)).padStart(2, '0')}:${String(Math.floor(battle.time % 60)).padStart(2, '0')}`);
-  for (const team of [0, 1]) put(`boats-${team}`, battle.subs.filter((sub) => sub.team === team).sort((a, b) => (team ? a.dead - b.dead : b.dead - a.dead)).map((sub) => `<i class="${sub.dead ? 'gone' : ''}"></i>`).join(''));
+  if (battle.sky) {
+    $('btn-scope').setAttribute('aria-pressed', ui.scope || ui.wantScope);
+    put('btn-scope', `${icon('scope')}<small>${ui.scope || ui.wantScope ? '下げる' : '潜望鏡'}</small>`);
+    put('btn-lens', ui.tight ? '×1' : '×4');
+  }
+  if (!battle.mode) put('clock', `${String(Math.floor(battle.time / 60)).padStart(2, '0')}:${String(Math.floor(battle.time % 60)).padStart(2, '0')}`);
+  if (!battle.mode) for (const team of [0, 1]) put(`boats-${team}`, battle.subs.filter((sub) => sub.team === team).sort((a, b) => (team ? a.dead - b.dead : b.dead - a.dead)).map((sub) => `<i class="${sub.dead ? 'gone' : ''}"></i>`).join(''));
   // 敵が管制海域を取りはじめたら、方角つきで知らせる。6割まで進んだら、もう一度
-  if (!battle.goal && !battle.drill && !battle.result && !me.dead) {
+  if (battle.mode) scoreboard();
+  if (!battle.goal && !battle.mode && !battle.drill && !battle.result && !me.dead) {
     const taken = battle.zone.points[1];
     const step = battle.zone.holder !== 1 ? 0 : taken > 60 ? 2 : taken > 2 ? 1 : 0;
     if (step > (ui.taken || 0)) { ui.taken = step; alertText('海域を取られる', false, 3, 'zone', bearingTo(me, battle.zone)); A.cue('spotted'); buzz(150); }
@@ -670,7 +701,7 @@ function gauges() {
   watchBroken();
   const limit = waterLimit(me);
   let state = '';
-  if (me.dead) state = me.cause;
+  if (me.dead) state = battle.mode ? `復帰まで${Math.ceil(backIn(battle, me) / pace())}秒` : me.cause;
   else if (crash !== null) state = crash > 0 ? `海底まで${crash}秒` : '海底に接触';
   else if (me.surfaced && me.stranded > 0) state = `退艦まで${Math.ceil((RULES.strandTime - me.stranded) / pace())}`;
   else if (me.net > 0) state = '沈みつつある';
@@ -791,9 +822,6 @@ function missionPanel() {
   put('btn-leave', `${icon('home')}<small>帰投</small>`);
   const wants = goal.kind === 'photo' && far < goal.r && !ui.scope;
   $('btn-scope').classList.toggle('focus', wants);
-  $('btn-scope').setAttribute('aria-pressed', ui.scope || ui.wantScope);
-  put('btn-scope', `${icon('scope')}<small>${ui.scope || ui.wantScope ? '下げる' : '潜望鏡'}</small>`);
-  put('btn-lens', ui.tight ? '×1' : '×4');
 }
 
 // 潜望鏡：深さ20mより浅いところで上げる。深いときは、まず潜望鏡深度まで上がる
@@ -806,14 +834,14 @@ function setScope(on) {
   $('hud').classList.toggle('peep', on);
   if (on) {
     const track = me.tracks.get(ui.target);
-    ui.aim = battle.goal.kind === 'photo' ? bearingTo(me, battle.goal.units[0]) + 0.12 : track ? track.bearing : me.heading;
+    ui.aim = (battle.goal && battle.goal.kind === 'photo') ? bearingTo(me, battle.goal.units[0]) + 0.12 : track ? track.bearing : me.heading;
     ui.tight = false;
     me.course = me.heading;
     A.cue('scope');
   }
 }
 function keepScope() {
-  if (ui.auto) { me.order = me.depth > 40 ? 0.35 : Math.min(me.order, battle.goal.kind === 'photo' ? 0 : 0.2); drawThrottle(); }
+  if (ui.auto) { me.order = me.depth > 40 ? 0.35 : Math.min(me.order, (battle.goal && battle.goal.kind === 'photo') ? 0 : 0.2); drawThrottle(); }
   me.orderDepth = 16;
   if (ui.wantScope && me.depth <= 18.5) setScope(true);
   if (ui.scope && !me.scope) setScope(false);   // 深く潜ってしまったとき
@@ -1029,6 +1057,7 @@ try {
   H.startHelp({ told: () => save.told, keep: store, drilling: () => Boolean(drill) });
   H.addHelp({
     '#stage': () => (mode === 'dock' ? ['いまの艦', 'なぞると、回して見られる。'] : H.textOf('sea')),
+    '#score': () => (battle.mode ? [MODES[battle.mode.id].name, `青が味方、赤が敵。${MODES[battle.mode.id].more}時計は残り時間。`] : ['戦いのようす', '青が味方、赤が敵の残り。敵を全滅させるか、下の線（中央の海域）を先に満たすと勝ち。']),
     '#mission': () => { const [name, text] = H.textOf(goalKey()); return [name, text + (battle.mission.hide ? '見つかりつづけると失敗。' : '')]; },
     '#seen': () => ['気づいている敵', `${seenText()}赤い目は正確につかまれているしるし。矢印は、いま見ている向きから見た方角。海や海図でも、その船に目の印が付く。`],
     '#heat': () => ['発見度', `${seenText()}赤い輪は、知られている度合い。${battle.mission.hide ? '一周すると失敗になる。' : ''}静かに深く離れると下がる。`],

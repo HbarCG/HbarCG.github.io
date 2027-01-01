@@ -27,8 +27,10 @@ export function createBattle({ mapId, seed, rosters, stage = 3, player = {}, dri
     ocean, rand: seeded(seed ^ 0x5bd1e995), time: 0, subs: [], torpedoes: [], decoys: [], pings: [], echoes: [],
     zone: { x: 0, z: 0, r: RULES.zoneRadius, points: [0, 0], holder: -1, contested: false },
     share: drill || !rosters[1].length ? 1 : Math.min(1, rosters[1].length / RULES.team),   // 隻数の割合（7隻で1）。少ないほど近くから始まり、制限時間が短く、海域の確保はゆっくり進む
+    areas: null,                  // 取り合う海域の一覧。決まりによって変わる（modes.js）。下で、ふだんの中央の海域を入れる
     charges: [], mines: [], missiles: [], bases: [], rockets: [], script: null, goal: null, events: [], result: null, drill, din: 0, shareClock: 0, nextId: 1,
   };
+  battle.areas = [battle.zone];
   rosters.forEach((roster, team) => roster.forEach((type, i) => {
     const mine = (team === 0 || duel) && i === 0;
     const mods = duel ? duelMods(type) : mine ? player.mods : team ? stageMods(stage) : addMods(stageMods(stage, 0.6), player.ally);
@@ -59,6 +61,7 @@ function createSub(battle, type, team, index, mods, player, look) {
   const floor = battle.ocean.floor(x, z);
   const depth = clamp(70 + battle.rand() * 60, 25, floor - 40);
   return {
+    birth: { index, mods, look },   // 代わりの艦で戻るとき（revive）に、同じ艦を作り直すための控え
     id: battle.nextId++, type, spec, team, player, paint: look.paint, kills: look.kills || 0, senseClock: battle.rand() * 0.5, name: `${team === 0 ? 'アオ' : 'アカ'}${index + 1}`,
     x, z, depth, heading: team === 0 ? 0 : Math.PI, pitch: 0, speed: 5, rudder: 0, yaw: 0, sink: 0,
     order: 0.3, helm: 0, course: team === 0 ? 0 : Math.PI, orderDepth: depth, silent: false,
@@ -72,6 +75,15 @@ function createSub(battle, type, team, index, mods, player, look) {
     dead: false, deadAt: 0, cause: '', ai: {},
     stats: { fired: 0, hits: 0, sinks: 0, spot: 0, zone: 0, evades: 0, struck: 0 },
   };
+}
+
+// 沈んだ艦を、自軍の端から出直させる。記録（stats）と番号はそのまま引きつぐ
+export function revive(battle, sub) {
+  const { id, stats, birth } = sub;
+  const fresh = createSub(battle, sub.type, sub.team, birth.index, birth.mods, sub.player, birth.look);
+  Object.assign(sub, fresh, { id, stats, stranded: 0, imploded: false, scope: false, snorkel: false, mending: -1 });
+  for (const other of battle.subs) other.tracks.delete(id);
+  for (const torpedo of battle.torpedoes) if (torpedo.lock === sub) torpedo.lock = null;
 }
 
 // 区画がどれだけ働けるか（1で万全、浸水や衝撃で下がる）
@@ -1144,7 +1156,7 @@ export function reward(battle, sub, pay = 1) {
     ['海域の確保', Math.round(sub.stats.zone), sub.stats.zone * r.zone],
     ['生還', sub.dead ? 0 : 1, sub.dead ? 0 : r.survive],
     ['乗員の脱出', sub.cause === '航行不能' ? 1 : 0, r.survive / 2],
-    [won ? '勝利' : battle.result && battle.result.winner < 0 ? '引き分け' : '参加', 1, battle.goal ? 0 : (won ? r.win : battle.result && battle.result.winner < 0 ? r.draw : r.lose) * share],
+    [won ? '勝利' : battle.result && battle.result.winner < 0 ? '引き分け' : '参加', 1, battle.goal ? 0 : (won ? r.win : battle.result && battle.result.winner < 0 ? r.draw : r.lose) * share * (battle.mode ? battle.mode.prize : 1)],
   ].filter((line) => line[1] > 0 && line[2] > 0);
   const total = Math.round(lines.reduce((sum, line) => sum + line[2], 0) * pay);
   return { lines, total };
