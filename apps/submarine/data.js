@@ -25,6 +25,8 @@ export const TORPEDOES = {
   shkval: { name: 'シクヴァル', short: '超高速', speed: 195, run: 9000, turn: 2, noise: 165, warhead: 210, seeker: 0, wire: false, text: '泡に包まれて195ノットで直進する。誘導はなく、照準の正確さがすべて' },
   // 対潜ミサイル：海面から飛び出し、敵のいそうな場所の真上に drop（短魚雷）を落とす。speed は空を飛ぶ速さ
   rocket: { name: '対潜ミサイル', short: '対潜', speed: 466, run: 9000, near: 1500, depth: 220, turn: 0, noise: 160, warhead: 0, seeker: 0, wire: false, text: '空を飛んで、敵の真上に短魚雷を落とす。1500mより遠く、深さ220mより浅いところから撃つ。撃つ音は大きい' },
+  // 対艦ミサイル：海面すれすれを飛び、近くまで来ると自分で船を探して突っこむ。護衛の多い船には撃ち落とされやすい（engine.js の moveMissiles）
+  antiship: { name: '対艦ミサイル', short: '対艦', speed: 466, run: 9000, near: 1500, depth: 45, knots: 7, turn: 0, noise: 160, warhead: 260, seeker: 2500, wire: false, text: '海面すれすれを飛び、水上艦に当たる。45mより浅く、7ノット以下で撃つ。続けて撃つほど、撃ち落とされにくい' },
   drop: { name: '短魚雷', short: '短', speed: 42, run: 6000, turn: 12, noise: 136, warhead: 170, seeker: 950, wire: false, text: '' },
 };
 // 深いほど水の圧力で魚雷の足がにぶる。250mより深いところから効きはじめ、1000mで半分ちかくになる

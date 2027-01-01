@@ -65,7 +65,7 @@ function createSub(battle, type, team, index, mods, player, look) {
     battery: 1, mbt: 0, blow: false, air: 2, water: 0, net: 0, surfaced: false,
     zones: ZONES.map((zone) => ({ size: spec.disp * PERMEABILITY * zone.water, flood: 0, breach: 0, down: 0 })),
     tubes: Array.from({ length: spec.tubes }, () => ({ ready: true, left: 0 })),
-    stock: spec.stock - spec.tubes, shkval: spec.shkval, rockets: spec.rockets || 0, decoys: spec.decoys,
+    stock: spec.stock - spec.tubes, shkval: spec.shkval, rockets: spec.rockets || 0, antiship: spec.antiship || 0, decoys: spec.decoys,
     noise: spec.noise, cavitating: false, transient: 0, transientTime: 0, legs: 0, trail: { heading: 0, time: 0 },
     tracks: new Map(), threats: new Map(), pingAt: -99, decoyAt: -99, fall: 0, groundAt: -99, touchAt: -99, careful: true, creakAt: -99, hitBy: null, hitAt: -999,
     dead: false, deadAt: 0, cause: '', ai: {},
@@ -224,16 +224,69 @@ export function launchMissile(battle, sub) {
   battle.events.push({ type: 'launch', sub, missile });
   return missile;
 }
+// 対艦ミサイルを撃てない理由。撃てるときは空の文字
+export function antishipBar(battle, sub, track) {
+  const spec = TORPEDOES.antiship;
+  if (!(sub.antiship > 0)) return 'out';
+  if (!track) return 'blind';
+  if (!track.target.ship) return 'under';
+  if (flat(sub, track) < spec.near) return 'close';
+  if (flat(sub, track) > spec.run) return 'long';
+  if (sub.depth > spec.depth) return 'deep';
+  if (Math.abs(sub.speed) > spec.knots) return 'fast';
+  return readyTubes(sub) ? '' : 'load';
+}
+export function launchAntiship(battle, sub, track) {
+  if (sub.dead || antishipBar(battle, sub, track)) return null;
+  sub.antiship -= 1;
+  sub.stats.fired += 1;
+  Object.assign(sub.tubes.find((tube) => tube.ready), { ready: false, left: 0 });
+  const miss = (1 - Math.min(1, track.q)) * 900;   // 位置のあいまいさだけ、ねらいがずれる。近くまで行けば自分で船を探す
+  const aim = { x: track.x + (battle.rand() - 0.5) * miss, z: track.z + (battle.rand() - 0.5) * miss, vx: track.vx, vz: track.vz };
+  const missile = { id: battle.nextId++, owner: sub, prey: track.target, x: sub.x, z: sub.z, y: -sub.depth, heading: bearingTo(sub, aim), pitch: 1.2, v: 14, age: 0, tried: new Set(), aim };
+  battle.missiles.push(missile);
+  noiseMaker(battle, sub, 42, 16);
+  battle.events.push({ type: 'launch', sub, missile });
+  return missile;
+}
+// 飛んでいるあいだ、目標の動きを見こしてねらいを進める。近くまで来たら、いちばん近い敵の船へ向かう（目標とはかぎらない）
+function seekShip(battle, missile, dt) {
+  const { aim } = missile;
+  aim.x += aim.vx * dt;
+  aim.z += aim.vz * dt;
+  if (flat(missile, aim) > TORPEDOES.antiship.seeker && !missile.found) return;
+  const ships = battle.subs.filter((ship) => ship.ship && !ship.dead && ship.team !== missile.owner.team && flat(ship, aim) < 1100).sort((a, b) => flat(a, aim) - flat(b, aim));
+  if (ships[0] && !missile.found) battle.events.push({ type: 'homing', missile });
+  missile.found = ships[0] || null;
+  if (missile.found) { missile.prey = missile.found; Object.assign(aim, { x: missile.prey.x, z: missile.prey.z, vx: 0, vz: 0 }); }
+}
+// 軍艦の大砲や機銃に撃ち落とされる見こみ。警戒中ほど高い。対艦ミサイルは、何発も同時に来ると防ぎきれない
+function downChance(battle, missile, ship) {
+  if (!missile.prey) return battle.spotted ? 0.2 : 0.05;
+  const together = battle.missiles.filter((one) => one.prey && one.y > 0 && flat(one, missile) < 2000).length;
+  return (0.14 + 0.1 * ship.spec.guns) / Math.sqrt(together);
+}
+// 船体の上に当たるので、火は大きいが、水の入り方は同じ火薬の魚雷とあまり変わらない
+function strikeShip(battle, missile) {
+  const { prey, owner } = missile;
+  missile.dead = true;
+  hitShip(battle, prey, { spec: TORPEDOES.antiship, owner }, 0.25 + 0.5 * battle.rand());
+  prey.stats.struck += 1;
+  prey.hitBy = owner;
+  owner.stats.hits += 1;
+  battle.events.push({ type: 'struck', missile, ship: prey }, { type: 'hit', sub: prey, owner, kind: 'antiship' });
+}
 function moveMissiles(battle, dt) {
   for (const missile of battle.missiles) {
-    const { base, aim } = missile;
-    if (missile.y < 0) { missile.y += 16 * dt; missile.v = 20; if (missile.y >= 0) battle.events.push({ type: 'breach', missile }); continue; }   // 海面までは泡とともに上がる
+    const { base, prey, aim } = missile;
+    if (missile.y < 0) { missile.y += 16 * dt; missile.v = 20; if (missile.y >= 0) { battle.events.push({ type: 'breach', missile }); if (prey) battle.datum = { x: missile.x, z: missile.z, time: battle.time }; } continue; }   // 海面までは泡とともに上がる
     missile.age += dt;
+    if (prey) seekShip(battle, missile, dt);
     missile.v = Math.min(MISSILE.speed, missile.v + (missile.age < 4.5 ? 34 : 30) * dt);
     const left = flat(missile, aim);
     // 地形をなぞって低く飛び、目標の手前で少し上がってから突っこむ
     const ahead = Math.max(0, -battle.ocean.floor(missile.x + Math.sin(missile.heading) * 260, missile.z - Math.cos(missile.heading) * 260));
-    const want = left < 420 ? base.high + 8 : left < 1000 ? base.high + 130 : MISSILE.high + ahead + (missile.age < 6 ? 50 : 0);
+    const want = prey ? (left < 420 ? 8 : 14 + ahead + (missile.age < 5 ? 40 : 0)) : left < 420 ? base.high + 8 : left < 1000 ? base.high + 130 : MISSILE.high + ahead + (missile.age < 6 ? 50 : 0);
     const climb = missile.age < 1.6 ? 1.15 : clamp((want - missile.y) / (left < 420 ? Math.max(60, left) : 160), -0.7, 0.6);
     missile.pitch += clamp(climb - missile.pitch, -0.9 * dt, 0.9 * dt);
     missile.heading = wrap(missile.heading + clamp(wrap(bearingTo(missile, aim) - missile.heading), -0.6 * dt, 0.6 * dt));
@@ -243,9 +296,15 @@ function moveMissiles(battle, dt) {
     missile.y = Math.max(3, missile.y + Math.sin(missile.pitch) * go);
     // 警戒している軍艦の近くを通ると、撃ち落とされることがある
     for (const ship of battle.subs) {
-      if (!ship.ship || ship.dead || !ship.spec.guns || ship.team === missile.owner.team || missile.tried.has(ship.id) || flat(ship, missile) > 1500) continue;
+      if (!ship.ship || ship.dead || !ship.spec.guns || ship.team === missile.owner.team || missile.tried.has(ship.id) || flat(ship, missile) > (prey ? 1800 : 1500)) continue;
       missile.tried.add(ship.id);
-      if (battle.rand() < (battle.spotted ? 0.2 : 0.05)) { missile.dead = true; battle.events.push({ type: 'downed', missile, ship }); }
+      if (battle.rand() < downChance(battle, missile, ship)) { missile.dead = true; battle.events.push({ type: 'downed', missile, ship }); break; }
+    }
+    if (prey) {
+      if (missile.dead) continue;
+      if (flat(missile, aim) < Math.max(45, go)) { if (missile.found) strikeShip(battle, missile); else missile.lost = true; }
+      if (missile.lost || missile.age > 90) { missile.dead = true; battle.events.push({ type: 'missed', missile }); }
+      continue;
     }
     if (!missile.dead && flat(missile, aim) < Math.max(26, go)) {
       missile.dead = true;

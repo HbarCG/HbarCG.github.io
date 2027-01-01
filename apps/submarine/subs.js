@@ -13,7 +13,7 @@
 // reserve   … 予備浮力（排水量に対する割合）。浸水にどれだけ耐えられるか
 // hull      … 外殻の守り（小さいほど丈夫）。複殻の艦は、爆発が耐圧殻に届くまでに弱まる
 // tubes/stock… 発射管の数と、管に入っている分を含む魚雷の数
-// shkval/rockets… 超高速魚雷と、対潜ミサイルの数
+// shkval/rockets/antiship… 超高速魚雷・対潜ミサイル・対艦ミサイルの数
 // reload    … 魚雷1本を管に込める時間
 // pump      … 排水の力 m³/s
 // battery   … 20ノットで走り続けたとき電池が尽きるまでの時間（0 は原子力＝尽きない）
@@ -220,35 +220,35 @@ export const SUBS = {
   juliett: {
     name: 'ジュリエット級', full: '651型潜水艦（ジュリエット級）', nation: 'ソ連', kind: '通常動力', role: 'ミサイル', strike: 2,
     length: 85.9, beam: 9.7, disp: 4137, vmax: 17, noise: 106, ear: 20, towed: 0, echo: 15, test: 240, crush: 360, reserve: 0.3, hull: 0.6,
-    tubes: 6, stock: 18, shkval: 0, rockets: 4, reload: 110, decoys: 5, pump: 0.4, battery: 2300,
-    text: '甲板にミサイルの筒をならべた、背の高い艦。もとは空母を撃つための艦で、ここでは短魚雷を運ぶ対潜ミサイルを積む。',
+    tubes: 6, stock: 18, shkval: 0, rockets: 4, antiship: 4, reload: 110, decoys: 5, pump: 0.4, battery: 2300,
+    text: '甲板にミサイルの筒をならべた、背の高い艦。空母を撃つために造られ、対艦ミサイルを4発積む。',
     shape: { bow: 'blunt', sail: 0.46, sailLen: 0.18, sailH: 0.46, planes: 'hull', tail: 'cross', prop: 5, shafts: 2, casing: 0.4, hatch: [0.28, 0.70, 2], color: '#1f2628' },
   },
   echo2: {
     name: 'エコーII級', full: '675型原子力潜水艦（エコーII級）', nation: 'ソ連', kind: '原子力', role: 'ミサイル', strike: 2,
     length: 115.4, beam: 9.3, disp: 5760, vmax: 23, noise: 107, ear: 21, towed: 0, echo: 16, test: 300, crush: 480, reserve: 0.28, hull: 0.55,
-    tubes: 6, stock: 18, shkval: 0, rockets: 7, reload: 100, decoys: 6, pump: 0.8, battery: 0,
+    tubes: 6, stock: 18, shkval: 0, rockets: 7, antiship: 4, reload: 100, decoys: 6, pump: 0.8, battery: 0,
     text: '8本の大きな筒を背負った原潜。遠くから撃てるが、撃ったときの音は海じゅうに届く。撃ったら、すぐに場所を変える。',
     shape: { bow: 'blunt', sail: 0.37, sailLen: 0.13, sailH: 0.44, planes: 'hull', tail: 'cross', prop: 4, shafts: 2, casing: 0.36, hatch: [0.22, 0.72, 4], color: '#1d2426' },
   },
   charlie: {
     name: 'チャーリー級', full: '670型原子力潜水艦（チャーリー級）', nation: 'ソ連', kind: '原子力', role: 'ミサイル', strike: 3,
     length: 94, beam: 9.9, disp: 4900, vmax: 26, noise: 106, ear: 22, towed: 0, echo: 14, test: 300, crush: 500, reserve: 0.28, hull: 0.5,
-    tubes: 6, stock: 14, shkval: 0, rockets: 9, reload: 85, decoys: 7, pump: 0.8, battery: 0,
+    tubes: 6, stock: 14, shkval: 0, rockets: 9, antiship: 5, reload: 85, decoys: 7, pump: 0.8, battery: 0,
     text: '潜ったままミサイルを撃てるようになった、はじめての艦。艦首のふくらみに、8本の筒がななめに納まっている。',
     shape: { bow: 'round', sail: 0.42, sailLen: 0.16, sailH: 0.40, planes: 'hull', tail: 'cross', prop: 5, casing: 0.18, hatch: [0.10, 0.28, 4], color: '#1a2022' },
   },
   oscar: {
     name: 'オスカーII級', full: '949A型原子力潜水艦（オスカーII級）', nation: 'ソ連', kind: '原子力', role: 'ミサイル', strike: 4, stalk: 6,
     length: 154, beam: 18.2, disp: 19400, vmax: 32, noise: 106, ear: 24, towed: 26, echo: 19, test: 500, crush: 700, reserve: 0.3, hull: 0.42,
-    tubes: 6, stock: 24, shkval: 0, rockets: 14, reload: 70, decoys: 9, pump: 1.8, battery: 0,
+    tubes: 6, stock: 24, shkval: 0, rockets: 14, antiship: 8, reload: 70, decoys: 9, pump: 1.8, battery: 0,
     text: '空母の艦隊を丸ごと相手にするための、横にふくらんだ巨艦。両わきに12本ずつ、合わせて24本の筒を持つ。',
     shape: { bow: 'blunt', sail: 0.40, sailLen: 0.19, sailH: 0.36, planes: 'hull', tail: 'cross', prop: 7, shafts: 2, casing: 0.05, low: 0.76, blended: 0.4, hatch: [0.24, 0.62, 6, 'side'], color: '#14191b' },
   },
   ohio: {
     name: 'オハイオ級', full: '改オハイオ級巡航ミサイル原子力潜水艦', nation: 'アメリカ', kind: '原子力', role: 'ミサイル', top: 'ミサイル1位', gift: { guide: 40, echo: 2 }, strike: 8, stalk: 6,
     length: 170.7, beam: 12.8, disp: 18750, vmax: 25, noise: 102, ear: 26, towed: 29, echo: 19, test: 300, crush: 560, reserve: 0.24, hull: 0.5,
-    tubes: 4, stock: 20, shkval: 0, rockets: 22, reload: 60, decoys: 9, pump: 1.6, battery: 0,
+    tubes: 4, stock: 20, shkval: 0, rockets: 22, antiship: 6, reload: 60, decoys: 9, pump: 1.6, battery: 0,
     text: '弾道ミサイルの筒を、154発の巡航ミサイルに積みかえた艦。遠くから何発でも撃てる。近づかれると、大きな体では逃げにくい。',
     shape: { bow: 'ellipse', sail: 0.23, sailLen: 0.055, sailH: 0.50, planes: 'sail', tail: 'cross', prop: 7, casing: 0.05, hump: [0.30, 0.70, 0.12], hatch: [0.32, 0.67, 12], color: '#131719' },
   },
@@ -261,7 +261,7 @@ export const LINES = {
   fast: { name: '快速', icon: 'speed', color: '#ffb35c', boats: ['november', 'skipjack', 'victor', 'alfa', 'papa'], text: '足の系統。音は大きいが、追ってくる魚雷を走って振り切る。' },
   tough: { name: '不沈', icon: 'hull', color: '#ef9a94', boats: ['foxtrot', 'tango', 'akula', 'delta', 'typhoon'], text: '打たれ強さの系統。大きく見つかりやすいが、当たっても戦い続ける。' },
   deep: { name: '深海', icon: 'depth', color: '#b39bff', boats: ['walrus', 'permit', 'sierra', 'yasen', 'mike'], text: '深さの系統。深いほど魚雷の足はにぶり、速く走っても泡が出にくい。' },
-  missile: { name: 'ミサイル', icon: 'missile', color: '#f2e07a', boats: ['juliett', 'echo2', 'charlie', 'oscar', 'ohio'], text: '対潜ミサイルの系統。空を飛んで、遠くの敵の真上に短魚雷を落とす。撃つ音は大きい。' },
+  missile: { name: 'ミサイル', icon: 'missile', color: '#f2e07a', boats: ['juliett', 'echo2', 'charlie', 'oscar', 'ohio'], text: '空を飛ぶミサイルの系統。潜水艦には短魚雷を落とし、水上艦には対艦ミサイルで当てる。撃つ音は大きい。' },
 };
 // 系統の何番目かで決まるもの：配備にいる戦功と、艦の格（編成で、近い格の艦を集める）
 const COSTS = [500, 900, 1500, 2200, 3000];
