@@ -68,6 +68,8 @@ export const RULES = {
   pingWait: 18,
   decoyLife: 85,
   reward: { sink: 130, hit: 45, spot: 45, evade: 20, zone: 0.9, win: 150, draw: 60, lose: 40, survive: 40 },
+  story: 0.4,            // 作戦では、撃沈や命中の戦功をこの割合にする。代わりに、かかる時間に見合った戦功（story.js の pay）が任務で入る
+  first: 1.5,            // はじめて果たした作戦は、任務の戦功がこの倍になる
 };
 
 // 作戦の段階。勝つと次の段階へ進める。進むほど敵の艦長は手ごわく、艦も鍛えられ、得るものも増える

@@ -131,7 +131,7 @@ function sortie(options = {}) {
   if (mission) {
     battle.rand = Math.random;
     beginMission(battle, mission);
-    if (save.story[mission.id]) battle.pay = Math.round(mission.pay * 0.4);   // 2度目からは、任務の戦功が少なくなる
+    if (!save.story[mission.id]) battle.pay = Math.round(mission.pay * RULES.first);
   }
   [me] = battle.subs;
   ui = { type, weapon: 'fast', target: null, waypoint: null, chart: false, near: false, helmPad: null, fallClock: 0, slowClock: 0, alertUntil: 0, camera: null, over: false, stage: mission ? mission.stage : save.stage, story: mission, duel: Boolean(duel), scope: false, wantScope: false, aim: 0, tight: false, cut: null, rush: false, auto: false, stance: 'advance', slow: 0, facts: { prey: [], rocket: 0, deep: false } };
@@ -238,7 +238,7 @@ $('btn-skip').addEventListener('click', () => { if (drill) endDrill(false); });
 function gain(html, points, big = false) {
   const line = document.createElement('p');
   line.className = big ? 'big' : '';
-  line.innerHTML = `${html}${points && !drill ? `<b>+${Math.round(points * stagePay(ui.stage))}</b>` : ''}`;
+  line.innerHTML = `${html}${points && !drill ? `<b>+${Math.round(points * stagePay(ui.stage) * (ui.story ? RULES.story : 1))}</b>` : ''}`;
   $('gains').append(line);
   while ($('gains').children.length > 4) $('gains').firstChild.remove();
   setTimeout(() => line.remove(), big ? 2600 : 1900);

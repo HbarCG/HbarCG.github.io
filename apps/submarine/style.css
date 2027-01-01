@@ -432,6 +432,9 @@ u { text-decoration: none; color: var(--go); font-weight: 700; }
 .trees small { font-size: 11px; }
 .points { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px; color: var(--go); }
 .points b { font-size: 20px; }
+.refit { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 0 1 280px; padding: 0 10px; min-height: 40px; white-space: nowrap; }
+.refit span { display: inline-flex; align-items: center; gap: 3px; }
+.refit b { color: var(--go); }
 .paints, .wide-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
 .paints > * { display: grid; place-items: center; min-height: 52px; padding: 3px; border: 2px solid var(--r); border-radius: 7px; background: rgba(8, 48, 60, .8); }
 .paints span { border-style: dashed; border-color: color-mix(in srgb, var(--r) 50%, transparent); color: var(--muted); }

@@ -264,7 +264,7 @@ export const LINES = {
   missile: { name: 'ミサイル', icon: 'missile', color: '#f2e07a', boats: ['juliett', 'echo2', 'charlie', 'oscar', 'ohio'], text: '空を飛ぶミサイルの系統。潜水艦には短魚雷を落とし、水上艦には対艦ミサイルで当てる。撃つ音は大きい。' },
 };
 // 系統の何番目かで決まるもの：配備にいる戦功と、艦の格（編成で、近い格の艦を集める）
-const COSTS = [500, 900, 1500, 2200, 3000];
+const COSTS = [500, 1000, 1800, 2900, 4200];
 export const TIERS = { kilo: 1 };
 // 格の表し方（Ⅰ〜Ⅴ）。[2, 4] のような幅は「Ⅱ–Ⅳ」になる
 const ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ'];

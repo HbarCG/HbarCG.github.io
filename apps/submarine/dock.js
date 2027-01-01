@@ -197,13 +197,20 @@ function corps() {
 
 // ─────────────────────────────── 艦（強化・塗装・名前）
 
+// 改装：戦功をはらって強化点を足すボタン
+function refit(one) {
+  const done = one.refit || 0;
+  if (!save.owned.includes(looking)) return '';
+  const full = done >= G.REFIT_MAX;
+  return `<button type="button" class="refit" data-do="refit" data-help="do:refit" ${G.canRefit(save, looking) ? '' : 'disabled'}>${icon('hammer')}改装 ${pips(done, G.REFIT_MAX)}${full ? '' : `<span>${icon('merit', 'gold')}${G.refitCost(save, looking)}</span><b>+1点</b>`}</button>`;
+}
 const TREE_ICONS = { hush: 'noise', ears: 'ear', power: 'speed', arms: 'torpedo', guard: 'life' };
 function boat() {
   const one = G.boatOf(save, looking);
   const free = G.freePoints(one);
   return `${heading(`<button type="button" class="round" data-do="name" data-help="do:name" aria-label="名前をつける">${icon('pen')}</button>`)}${level(looking)}${fleet()}
-    <div class="trees">${Object.entries(G.TREES).map(([id, tree]) => { const n = one.points[id] || 0; return `<button type="button" data-tree="${id}" data-help="tree:${id}" data-say="${tree.name}|${tree.text}。1段ごとに ${Object.entries(tree.each).map(([key, value]) => G.statText(key, value)).join('、')}。${G.TREE_MAX}段めで、さらに ${Object.entries(tree.last).map(([key, value]) => G.statText(key, value)).join('、')}。${free ? '' : 'いまは強化点がない。練度が上がるともらえる。'}" ${free && n < G.TREE_MAX ? '' : 'disabled'} class="${n >= G.TREE_MAX ? 'full' : ''}" aria-label="${tree.name}">${icon(TREE_ICONS[id])}${pips(n, G.TREE_MAX)}<small>${tree.name}</small></button>`; }).join('')}</div>
-    <p class="points" data-help="points">${free ? `<b>${free}</b>点 残り` : ''}${Object.keys(one.points).length ? `<button type="button" class="round" data-do="reset" data-help="do:reset" aria-label="振り直す">${icon('undo')}</button>` : ''}</p>
+    <div class="trees">${Object.entries(G.TREES).map(([id, tree]) => { const n = one.points[id] || 0; return `<button type="button" data-tree="${id}" data-help="tree:${id}" data-say="${tree.name}|${tree.text}。1段ごとに ${Object.entries(tree.each).map(([key, value]) => G.statText(key, value)).join('、')}。${G.TREE_MAX}段めで、さらに ${Object.entries(tree.last).map(([key, value]) => G.statText(key, value)).join('、')}。${free ? '' : 'いまは強化点がない。練度が上がるか、改装するともらえる。'}" ${free && n < G.TREE_MAX ? '' : 'disabled'} class="${n >= G.TREE_MAX ? 'full' : ''}" aria-label="${tree.name}">${icon(TREE_ICONS[id])}${pips(n, G.TREE_MAX)}<small>${tree.name}</small></button>`; }).join('')}</div>
+    <p class="points" data-help="points">${free ? `<b>${free}</b>点 残り` : ''}${Object.keys(one.points).length ? `<button type="button" class="round" data-do="reset" data-help="do:reset" aria-label="振り直す">${icon('undo')}</button>` : ''}${refit(one)}</p>
     ${radar(looking)}
     <div class="paints">${G.PAINT_IDS.map((id) => (save.paints.includes(id) ? `<button type="button" data-paint="${id}" aria-pressed="${one.paint === id}" aria-label="${G.PAINTS[id].name}" data-say="塗装「${G.PAINTS[id].name}」|${G.PAINTS[id].text}見た目だけで、強さは変わらない。" ${color(G.PAINTS[id].rarity)}>${art(`boat:${looking}:${id}:0`)}</button>` : `<span data-say="まだ持っていない塗装|${G.RARITY[G.PAINTS[id].rarity].name}の塗装。${G.PAINTS[id].only ? '最後の作戦を果たすと手に入る。' : '箱から出る。'}" ${color(G.PAINTS[id].rarity)}>${icon('lock')}</span>`)).join('')}</div>`;
 }
@@ -367,6 +374,7 @@ function act(name, one) {
   if (name === 'train') { training = true; return true; }
   if (name === 'ready') { tab = 'home'; return true; }
   if (name === 'reset') one.points = {};
+  if (name === 'refit') { if (!G.canRefit(save, looking)) return false; save.merit -= G.refitCost(save, looking); one.refit = (one.refit || 0) + 1; A.cue('drop2'); }
   if (name === 'junk') { const list = save.items.filter((item) => item.rarity <= 1 && !item.plus && !inUse(item.id)); confirm(`<div class="tiles">${list.slice(0, 12).map((x) => `<span ${color(x.rarity)}>${art(`gear:${x.base}`)}</span>`).join('')}</div>`, list); return false; }
   if (name === 'buy') {
     const { cost } = SUBS[looking];

@@ -1132,19 +1132,20 @@ export function step(battle, dt) {
 export function reward(battle, sub, pay = 1) {
   const r = RULES.reward;
   const won = battle.result && battle.result.winner === sub.team;
-  const share = battle.goal ? 1 : 0.4 + 0.6 * battle.share;   // 隻数が少ない戦いは早く終わるので、勝敗の戦功もそのぶん少ない
+  const fight = battle.goal ? RULES.story : 1;
+  const share = 0.75 + 0.25 * battle.share;   // 隻数が少ない戦いは早く終わるので、勝敗の戦功もそのぶん少ない
   const lines = [
     ['任務', battle.goal && won ? 1 : 0, battle.pay || 0],
-    ['撃沈', sub.stats.sinks, sub.stats.sinks * r.sink],
+    ['撃沈', sub.stats.sinks, sub.stats.sinks * r.sink * fight],
     ['対地攻撃', sub.stats.strikes || 0, (sub.stats.strikes || 0) * 60],
-    ['命中', sub.stats.hits, sub.stats.hits * r.hit],
+    ['命中', sub.stats.hits, sub.stats.hits * r.hit * fight],
     ['回避', sub.stats.evades, sub.stats.evades * r.evade],
     ['探知の支援', sub.stats.spot, sub.stats.spot * r.spot],
     ['海域の確保', Math.round(sub.stats.zone), sub.stats.zone * r.zone],
     ['生還', sub.dead ? 0 : 1, sub.dead ? 0 : r.survive],
     ['乗員の脱出', sub.cause === '航行不能' ? 1 : 0, r.survive / 2],
-    [won ? '勝利' : battle.result && battle.result.winner < 0 ? '引き分け' : '参加', 1, (won ? r.win : battle.result && battle.result.winner < 0 ? r.draw : r.lose) * share],
-  ].filter((line) => line[1] > 0);
+    [won ? '勝利' : battle.result && battle.result.winner < 0 ? '引き分け' : '参加', 1, battle.goal ? 0 : (won ? r.win : battle.result && battle.result.winner < 0 ? r.draw : r.lose) * share],
+  ].filter((line) => line[1] > 0 && line[2] > 0);
   const total = Math.round(lines.reduce((sum, line) => sum + line[2], 0) * pay);
   return { lines, total };
 }

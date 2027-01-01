@@ -244,7 +244,11 @@ export function treeMods(points = {}) {
   return addMods(...list);
 }
 export const boatOf = (save, id) => (save.boats[id] ||= { level: 1, exp: 0, points: {}, name: '', paint: 'black', kills: 0, fights: 0, fit: {} });
-export const freePoints = (boat) => boat.level - 1 - Object.values(boat.points).reduce((sum, n) => sum + n, 0);
+// 改装：戦功をはらって、強化点を1つ足す。1隻につき5回まで。上の格の艦ほど、回を重ねるほど高い
+export const REFIT_MAX = 5;
+export const refitCost = (save, id) => 250 * TIERS[id] * ((boatOf(save, id).refit || 0) + 1);
+export const canRefit = (save, id) => save.owned.includes(id) && (boatOf(save, id).refit || 0) < REFIT_MAX && save.merit >= refitCost(save, id);
+export const freePoints = (boat) => boat.level - 1 + (boat.refit || 0) - Object.values(boat.points).reduce((sum, n) => sum + n, 0);
 export const itemOf = (save, id) => save.items.find((item) => item.id === id);
 // ─────────────────────────────── 部隊の力
 // 艦ごとの練度とは別に、部隊ぜんぶで分けあう力。系統ごとに1つあり、その系統の艦で戦ったときだけ上がる。
@@ -533,7 +537,7 @@ export function readSave(raw, rand = Math.random) {
   save.open = clamp(Math.round(save.open) || 1, 1, STAGES.length);
   save.stage = clamp(Math.round(save.stage) || 1, 1, save.open);
   save.many = clamp(Math.round(save.many) || 7, 1, 7);
-  for (const id of save.owned) boatOf(save, id);
+  for (const id of save.owned) { const one = boatOf(save, id); one.refit = clamp(Math.round(one.refit) || 0, 0, REFIT_MAX); }
   // 部隊の力がなかったころの記録には、これまで艦に乗ってきたぶんの経験をわたす
   if (!old.corps) for (const id of save.owned) { const { level, exp } = boatOf(save, id); let all = exp; for (let i = 1; i < level; i += 1) all += levelNeed(i); growCorps(save, corpsKey(id), all); }
   save.corps = Object.fromEntries(Object.keys(CORPS).map((key) => { const { level, exp } = corpsOf(save, key); return [key, { level: clamp(Math.floor(level) || 0, 0, CORPS_MAX), exp: Math.max(0, exp || 0) }]; }));
