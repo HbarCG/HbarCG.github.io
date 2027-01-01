@@ -482,12 +482,14 @@ const BARS = { far: ['発射海域の外', 'zone'], deep: ['45mより浅く', 'd
 const HOLDS = { out: ['弾切れ', 'missile'], blind: ['標的なし', 'guide'], low: [`${TORPEDOES.rocket.depth}mより浅く`, 'depth'], close: ['近すぎる', 'missile'], long: ['遠すぎる', 'missile'], load: ['装填中', 'reload'] };
 // 対艦ミサイルを撃てない理由（engine.js の antishipBar）
 const SKIMS = { ...HOLDS, deep: BARS.deep, fast: BARS.fast, under: ['水上艦だけ', 'ship'] };
+// 対潜ミサイルを選んでいて標的がないときは、探信で捜すようすすめる。見つかってはいけない作戦では、すすめない
+const wantsPing = () => ui.weapon === 'rocket' && me.rockets > 0 && !me.dead && !me.tracks.size && !(battle.mission && battle.mission.hide);
 function shoot() {
   if (me.dead || battle.result || ui.cut) return;
   if (ui.weapon === 'missile') { const bar = missileBar(battle, me); if (bar) say(BARS[bar][0], 'bad', BARS[bar][1]); else launchMissile(battle, me); return; }
   const track = me.tracks.get(ui.target);
   if (!readyTubes(me)) { say('装填中'); return; }
-  if (ui.weapon === 'rocket') { const bar = rocketBar(battle, me, track); if (bar) { say(HOLDS[bar][0], 'bad', HOLDS[bar][1]); return; } }
+  if (ui.weapon === 'rocket') { const bar = rocketBar(battle, me, track); if (bar === 'blind' && wantsPing()) { say('探信で捜す', '', 'ping'); return; } if (bar) { say(HOLDS[bar][0], 'bad', HOLDS[bar][1]); return; } }
   if (ui.weapon === 'antiship') { const bar = antishipBar(battle, me, track); if (bar) say(SKIMS[bar][0], 'bad', SKIMS[bar][1]); else launchAntiship(battle, me, track); return; }
   if (ui.weapon === 'shkval' && !me.shkval) { say('弾切れ', 'bad', 'torpedo'); return; }
   if (me.surfaced) { say('海面では撃てない'); return; }
@@ -648,6 +650,7 @@ function gauges() {
   else if (me.zones.some((zone) => zone.breach > 0.003)) state = '浸水';
   else if (me.depth > me.spec.test) state = '深すぎる';
   else if (ui.weapon === 'missile' && missileBar(battle, me)) { const [text, mark] = BARS[missileBar(battle, me)]; state = `${icon(mark)}${text}`; }
+  else if (wantsPing()) state = `${icon('ping')}探信で捜す`;
   else if (ui.weapon === 'rocket' && track && rocketBar(battle, me, track) && rocketBar(battle, me, track) !== 'load') { const [text, mark] = HOLDS[rocketBar(battle, me, track)]; state = `${icon(mark)}${text}`; }
   else if (ui.weapon === 'antiship' && track && !['', 'load'].includes(antishipBar(battle, me, track))) { const [text, mark] = SKIMS[antishipBar(battle, me, track)]; state = `${icon(mark)}${text}`; }
   else if (me.snorkel) state = '充電中';
@@ -692,6 +695,7 @@ function gauges() {
   const wait = RULES.pingWait - (battle.time - me.pingAt);
   put('btn-ping', face(icon('ping'), wait > 0 ? Math.ceil(wait / pace()) : '探信'));
   $('btn-ping').disabled = me.dead || wait > 0;
+  $('btn-ping').classList.toggle('hot', wantsPing() && !(wait > 0));
   put('btn-decoy', face(icon('decoys'), '囮', me.decoys));
   $('btn-decoy').disabled = me.dead || !me.decoys;
   put('btn-silent', face(icon('noise'), '無音'));

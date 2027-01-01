@@ -208,6 +208,7 @@ button:disabled { opacity: .4; cursor: default; }
 #panel #btn-fire.unsure { background: #6d4a22; border-color: #d8a35c; }
 #panel #btn-fire:active { background: #e0563a; }
 #btn-fire.hot { box-shadow: 0 0 16px rgba(255, 110, 70, .8); }
+#btn-ping.hot { border-color: var(--go); box-shadow: 0 0 12px rgba(242, 193, 78, .75); }
 #btn-decoy.hot { background: #a8391f; border-color: #ffc0b0; animation: beckon .6s infinite; }
 
 /* こちらに気づいている敵 */
