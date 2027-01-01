@@ -47,6 +47,7 @@ const LINES = {
   pen: 'M4 20l1-5L16 4l4 4L9 19zM13 7l4 4',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
   check: 'M4 13l5 5L20 6',
+  wrench: 'M14.500 9.500L5 19a2 2 0 0 1-2.500-2.500l9.500-9.500M12 7a5 5 0 0 1 6.500-4L15.500 6l2.500 2.500 3-3a5 5 0 0 1-6.500 6.500',
   hammer: 'M3 20l9-9M9 5l3-3 8 8-3 3zM12 8l-2 2',
   up: 'M12 21V4M5 11l7-7 7 7',
   undo: 'M4 9h11a5 5 0 0 1 0 10H8M8 4L3.500 9 8 14',
@@ -65,6 +66,7 @@ const LINES = {
   skip: 'M4 5l8 7-8 7zM12 5l8 7-8 7z',
   warn: 'M12 3l10 18H2zM12 10v5M12 18v0',
 };
+export const pathOf = (name) => LINES[name];   // 平面の図（chart.js）に同じ印を描くとき
 export const icon = (name, kind = '') => `<svg class="ic ${kind}" data-ic="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name] || LINES.info}"/></svg>`;
 
 // 指。訓練航海で、触る場所と動かし方を見せる

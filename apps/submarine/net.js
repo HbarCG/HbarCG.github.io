@@ -108,8 +108,8 @@ export function steer(me, ui) {
   game.auto = ui.auto;
   const round = (v, n) => (v === null ? null : Math.round(v * n) / n);
   const now = ui.auto
-    ? { c: 'ctl', auto: true, stance: ui.stance, target: ui.target, way: ui.waypoint && { x: Math.round(ui.waypoint.x), z: Math.round(ui.waypoint.z) } }
-    : { c: 'ctl', auto: false, order: round(me.order, 100), helm: round(me.helm, 20), course: round(me.course, 100), deep: Math.round(me.orderDepth), silent: me.silent, blow: me.blow };
+    ? { c: 'ctl', mend: me.mend, auto: true, stance: ui.stance, target: ui.target, way: ui.waypoint && { x: Math.round(ui.waypoint.x), z: Math.round(ui.waypoint.z) } }
+    : { c: 'ctl', mend: me.mend, auto: false, order: round(me.order, 100), helm: round(me.helm, 20), course: round(me.course, 100), deep: Math.round(me.orderDepth), silent: me.silent, blow: me.blow };
   const text = JSON.stringify(now);
   const time = performance.now();
   if ((text === game.sent && time - game.sentAt < 2000) || time - game.sentAt < 100) return;

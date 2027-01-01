@@ -1,7 +1,8 @@
 // 無音潜航：平面に描く表示（海図・小さな海図・方位の帯・ソナーの記録・艦の損傷図・画面上の目印）。
 import { ZONES, RULES, TORPEDOES } from './data.js';
-import { wrap, bearingTo, flat, hearing, trackError, intercept, clamp, waterLimit, watchers, fate } from './engine.js';
+import { wrap, bearingTo, flat, hearing, trackError, intercept, clamp, waterLimit, watchers, fate, broken, mendable } from './engine.js';
 import { project } from './view.js';
+import { pathOf } from './icons.js';
 import { surfaceProject, shipHigh } from './surface.js';
 
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
@@ -508,6 +509,16 @@ export function drawSlice(canvas, battle, me, bottom) {
   text(shown ? `海底${Math.round(bed)}` : `海底${Math.round(bed)}↓`, 4, shown ? y(bed) + 9 : h - 7, '#ffe9b0', 'left');
 }
 
+// 艦の図の、触れた場所（0が左端、1が右端）にいちばん近い、直せる区画の番号（なければ -1）
+export function brokenAt(me, place) {
+  let best = -1, gap = 9, x = 0;
+  me.zones.forEach((zone, i) => {
+    const off = Math.abs(place - (x + ZONES[i].share / 2));
+    if (mendable(me, zone) && off < gap) { best = i; gap = off; }
+    x += ZONES[i].share;
+  });
+  return best;
+}
 export function drawDamage(canvas, me) {
   const { c, w, h } = fit(canvas);
   c.clearRect(0, 0, w, h);
@@ -555,6 +566,26 @@ export function drawDamage(canvas, me) {
   c.strokeStyle = 'rgba(214, 240, 236, .85)';
   c.lineWidth = 1.2;
   c.stroke();
+  // 故障した部署の印。乗員が直しているところは、黄色の枠で囲む
+  const high = Math.min(y0 + tall / 2, h - 21);   // 下の帯に重ならない高さ
+  x = x0;
+  me.zones.forEach((zone, i) => {
+    const wide = long * ZONES[i].share;
+    if (broken(zone)) {
+      const size = Math.min(17, wide - 4);
+      const busy = i === me.mending;
+      c.fillStyle = 'rgba(3, 20, 27, .8)'; c.fillRect(x + 1, high - size / 2 - 2, wide - 2, size + 4);
+      c.strokeStyle = COLORS.warn; c.lineWidth = 1.6;
+      if (busy) c.strokeRect(x + 1, high - size / 2 - 2, wide - 2, size + 4);
+      c.save();
+      c.translate(x + wide / 2 - size / 2, high - size / 2);
+      c.scale(size / 24, size / 24);
+      c.strokeStyle = busy ? COLORS.warn : COLORS.foe; c.lineWidth = 2.4; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.stroke(new Path2D(pathOf(ZONES[i].mark)));
+      c.restore();
+    }
+    x += wide;
+  });
   // 浸水の合計（右端まで来たら沈む）。中の印は、ふだんの釣り合いで支えられる限界
   const y = h - 8;
   const share = clamp(me.water / waterLimit(me), 0, 1);

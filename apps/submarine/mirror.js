@@ -57,6 +57,8 @@ export function makeMirror(start) {
     const m = s.me;
     Object.assign(me, { selfNoise: m.self, surfaced: Boolean(m.sf), snorkel: Boolean(m.sn), battery: m.bat, water: m.water, net: m.net, stranded: m.stranded, air: m.air, sink: m.sink, floorAhead: m.floor, stock: m.stock, shkval: m.shkval, rockets: m.rockets, decoys: m.decoys, pingAt: m.pingAt, cause: m.cause });
     if (auto) Object.assign(me, { order: m.order, helm: m.helm, course: m.course, orderDepth: m.deep, silent: Boolean(m.silent), blow: Boolean(m.b) });
+    me.mending = m.md ?? -1;
+    me.patches = m.pt ?? 0;
     me.zones.forEach((zone, i) => { zone.flood = m.w[i]; zone.down = m.dn[i]; });
     me.tubes.forEach((tube, i) => { tube.ready = m.tubes[i] === 1; tube.left = m.tubes[i] === 1 ? 0 : m.tubes[i]; });
     for (const one of s.allies) body(subs.get(one.id), one);

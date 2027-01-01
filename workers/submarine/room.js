@@ -98,6 +98,7 @@ export class Room {
   // 舵・速力・深さ・副長への号令。おかしな値は、いまの値のままにする
   control(seat, sub, m) {
     seat.auto = m.auto === true;
+    sub.mend = Number.isInteger(m.mend) && sub.zones[m.mend] ? m.mend : null;   // 乗員に先に直させる区画
     seat.stance = ['advance', 'wait', 'leave'].includes(m.stance) ? m.stance : 'advance';
     seat.target = m.target;
     seat.way = m.way && Number.isFinite(m.way.x) && Number.isFinite(m.way.z) ? { x: clamp(m.way.x, -4600, 4600), z: clamp(m.way.z, -4600, 4600) } : null;
@@ -214,7 +215,7 @@ export class Room {
       me: {
         ...body(me), order: r3(me.order), helm: r3(me.helm), course: me.course === null ? null : r3(me.course), deep: Math.round(me.orderDepth), silent: me.silent ? 1 : 0,
         self: r1(me.selfNoise || 0), sf: me.surfaced ? 1 : 0, sn: me.snorkel ? 1 : 0, bat: r3(me.battery), water: Math.round(me.water), net: r1(me.net), stranded: r1(me.stranded || 0), air: me.air, sink: r3(me.sink), floor: Math.round(Math.min(9999, me.floorAhead || 9999)),
-        stock: me.stock, shkval: me.shkval, rockets: me.rockets, decoys: me.decoys, pingAt: r1(me.pingAt), cause: me.cause, w: me.zones.map((zone) => Math.round(zone.flood)), dn: me.zones.map((zone) => Math.max(0, Math.round(zone.down))), tubes: me.tubes.map((tube) => (tube.ready ? 1 : r3(Math.min(0.999, tube.left)))),
+        stock: me.stock, shkval: me.shkval, rockets: me.rockets, decoys: me.decoys, pingAt: r1(me.pingAt), cause: me.cause, md: me.mending, pt: me.patches, w: me.zones.map((zone) => Math.round(zone.flood)), dn: me.zones.map((zone) => Math.max(0, Math.round(zone.down))), tubes: me.tubes.map((tube) => (tube.ready ? 1 : r3(Math.min(0.999, tube.left)))),
       },
       allies: battle.subs.filter((sub) => sub.team === team && sub !== me).map(body),
       // 敵の姿は、すぐ近くか、沈んだあとだけ

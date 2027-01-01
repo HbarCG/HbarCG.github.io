@@ -9,13 +9,13 @@ export const SOUND_SPEED = 1500;   // 海中の音速 m/s
 import { SUBS } from './subs.js';
 export { SUBS, LINES, TIERS, SUB_ORDER, tierText, inTier } from './subs.js';
 
-// 船体を艦首から5つの区画に分ける。share は長さの割合、water は区画に入る水の割合
+// 船体を艦首から5つの区画に分ける。share は長さの割合、water は区画に入る水の割合。part と mark は、故障の知らせに出す名前と印
 export const ZONES = [
-  { id: 'bow', name: '発射管室', share: 0.2, water: 0.2, loss: '魚雷の装填が止まる' },
-  { id: 'control', name: '発令所', share: 0.2, water: 0.2, loss: 'ソナーと照準が鈍る' },
-  { id: 'middle', name: '電池・居住区', share: 0.2, water: 0.22, loss: '排水と応急が遅れる' },
-  { id: 'engine', name: '機関室', share: 0.22, water: 0.23, loss: '速力が落ちる' },
-  { id: 'stern', name: '推進器・舵', share: 0.18, water: 0.15, loss: '速力と舵の効きが落ちる' },
+  { id: 'bow', name: '発射管室', share: 0.2, water: 0.2, mark: 'torpedo', part: '発射管', loss: '魚雷の装填が止まる' },
+  { id: 'control', name: '発令所', share: 0.2, water: 0.2, mark: 'ear', part: 'ソナー', loss: 'ソナーと照準が鈍る' },
+  { id: 'middle', name: '電池・居住区', share: 0.2, water: 0.22, mark: 'pump', part: 'ポンプ', loss: '排水と応急が遅れる' },
+  { id: 'engine', name: '機関室', share: 0.22, water: 0.23, mark: 'speed', part: '機関', loss: '速力が落ちる' },
+  { id: 'stern', name: '推進器・舵', share: 0.18, water: 0.15, mark: 'wheel', part: '舵', loss: '速力と舵の効きが落ちる' },
 ];
 export const PERMEABILITY = 0.55;   // 排水量のうち、水が入りうる空間の割合
 
@@ -62,6 +62,7 @@ export const RULES = {
   passive: 27,           // 聞き取りに必要な余裕（大きいほど見つけにくい）
   active: 186,           // 探信音の強さ（音の損失を引いて余れば映る）
   trackRate: 0.0045,     // 照準がまとまっていく速さ
+  patches: 2,            // 1回の戦いで、大穴をふさげる数（補修材の数）。人が乗る艦だけが使う。全艦に持たせると、大型艦どうしの戦いが終わらなくなる
   autoTrim: 0.3,         // 予備浮力のうち、ふだんの釣り合いに自動で使う割合
   strandTime: 80,        // 浮いたまま潜れない艦が、戦いから外れるまでの時間
   pingWait: 18,

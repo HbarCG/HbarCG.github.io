@@ -68,6 +68,7 @@ function createSub(battle, type, team, index, mods, player, look) {
     stock: spec.stock - spec.tubes, shkval: spec.shkval, rockets: spec.rockets || 0, antiship: spec.antiship || 0, decoys: spec.decoys,
     noise: spec.noise, cavitating: false, transient: 0, transientTime: 0, legs: 0, trail: { heading: 0, time: 0 },
     tracks: new Map(), threats: new Map(), pingAt: -99, decoyAt: -99, fall: 0, groundAt: -99, touchAt: -99, careful: true, creakAt: -99, hitBy: null, hitAt: -999,
+    mend: null, mending: -1, patches: player ? RULES.patches : 0,
     dead: false, deadAt: 0, cause: '', ai: {},
     stats: { fired: 0, hits: 0, sinks: 0, spot: 0, zone: 0, evades: 0, struck: 0 },
   };
@@ -935,8 +936,49 @@ function hit(battle, sub, torpedo, along) {
 
 // ─────────────────────────────── 浸水と応急
 
+// 応急班：乗員が1つの区画に集まり、大穴をふさぎ、空気を送って水を押し出す。
+// 水が勢いよく流れこむあいだは、大穴に近づけない。浅いところへ上がるか、区画が水で満ちて流れが止まると、ふさげる。
+// 音を出せない無音潜航のあいだは、ほとんど進まない
+export const broken = (zone) => zone.breach >= 0.06 || zone.flood > zone.size * 0.12;
+const MEND_ORDER = [2, 3, 0, 4, 1];   // 指図がないときに直す順：ポンプ、機関、発射管、舵、ソナー
+// 乗員が手を出せる故障か。大穴は、補修材が残っているときだけふさげる
+export const mendable = (sub, zone) => broken(zone) && (zone.breach < 0.06 || sub.patches > 0);
+const FULL = 0.9;                     // 区画がここまで満ちると、流れが止まる
+const pour = (sub, zone) => 0.6 * zone.breach * Math.sqrt(2 * 9.8 * sub.depth);   // 1秒に流れこむ水の量
+function mendRate(sub) {
+  const hands = sub.spec.crew * (0.6 + 0.4 * health(sub, 'middle')) * (sub.silent ? 0.25 : 1);
+  const still = (0.0085 * hands) / (1 + sub.depth / 60);
+  return { still, rush: still / (1 + (sub.depth / 22) ** 2), drain: (hands / 45) / (1 + sub.depth / 200) };
+}
+// その区画がまた働くようになるまでの秒数の見こみ（水が半分をきるまで）
+export function mendTime(sub, index) {
+  const zone = sub.zones[index];
+  const { still, rush, drain } = mendRate(sub);
+  const hole = Math.max(0, zone.breach - 0.06);
+  const room = Math.max(0, zone.size * FULL - zone.flood);
+  const fill = room / Math.max(0.01, pour(sub, zone));   // 満ちるまでの秒数
+  const close = !hole ? 0 : Math.min(hole / rush, fill + Math.max(0, hole - fill * rush) / still);
+  const wet = Math.min(1, (zone.flood + pour(sub, zone) * Math.min(close, fill)) / zone.size);
+  return close + Math.max(0, wet - 0.45) / drain;
+}
+// いま直している区画の番号（なければ -1）。sub.mend は、艦長が選んだ区画
+function mend(sub, dt) {
+  if (!Number.isInteger(sub.mend) || !mendable(sub, sub.zones[sub.mend])) sub.mend = null;
+  sub.mending = sub.mend ?? MEND_ORDER.find((i) => mendable(sub, sub.zones[i])) ?? -1;
+  const zone = sub.zones[sub.mending];
+  if (!zone) return;
+  const { still, rush, drain } = mendRate(sub);
+  if (zone.breach >= 0.06) {
+    zone.breach = Math.max(0.059, zone.breach - (zone.flood > zone.size * FULL ? still : rush) * dt);
+    if (zone.breach < 0.06) sub.patches -= 1;
+  }
+  else zone.flood = Math.max(0, zone.flood - zone.size * drain * dt);
+  zone.down = Math.max(0, zone.down - dt);
+}
+
 function repair(battle, sub, dt) {
   const { spec } = sub;
+  mend(sub, dt);
   const crew = spec.crew * (0.35 + 0.65 * health(sub, 'middle'));
   let pumps = spec.pump * (0.35 + 0.65 * health(sub, 'middle')) * (sub.silent ? 0.25 : 1);
   for (const zone of sub.zones) {
@@ -944,7 +986,7 @@ function repair(battle, sub, dt) {
       // 流れ込む速さは、破れ目の広さと水圧で決まる（トリチェリの定理）
       const flow = 0.6 * zone.breach * Math.sqrt(2 * 9.8 * sub.depth);
       zone.flood = Math.min(zone.size, zone.flood + flow * dt);
-      // ふさげるのは小さな破れ目だけ。大穴は、区画が水で満ちるまで止まらない
+      // 応急班のいない区画でふさげるのは、小さな破れ目だけ。大穴は、区画が水で満ちるまで止まらない
       const patch = zone.breach < 0.06 ? 70 : 900;
       zone.breach = Math.max(0, zone.breach * Math.exp((-dt * crew) / patch) - 0.00012 * crew * dt);
     }
@@ -964,7 +1006,8 @@ function repair(battle, sub, dt) {
   }
   if (sub.water > waterLimit(sub)) { sinkSub(battle, sub, '浸水'); return; }
   // 重い浸水で浮き上がったまま潜れなくなった艦は、乗員が脱出して戦いから外れる
-  const stuck = sub.surfaced && sub.water > waterLimit(sub) * RULES.autoTrim * 1.2;
+  // 補修材で直しているあいだは、あきらめずに残る
+  const stuck = sub.surfaced && sub.water > waterLimit(sub) * RULES.autoTrim * 1.2 && !(sub.patches > 0 && sub.mending >= 0);
   sub.stranded = stuck ? (sub.stranded || 0) + dt : 0;
   if (sub.stranded > RULES.strandTime) sinkSub(battle, sub, '航行不能');
 }

@@ -73,7 +73,7 @@ const HELP = {
   '#btn-scope': ['潜望鏡', '海の上をのぞく。深いときは16mまで上がる。長く出していると見つかる。'],
   '#btn-lens': ['倍率', '潜望鏡の絵を4倍に拡大する。もう一度押すと戻る。'],
   // 戦い：計器
-  '#damage': ['艦の傷み', '赤いところが壊れた区画。青い水が増え、下の帯が白い印をこえると沈みはじめる。'],
+  '#damage': ['艦の傷み', '印の出たところが故障。触れると、乗員がそこを先に直す。浅いほど早い。大穴をふさげるのは2つまで。下の帯が白い印をこえると沈みはじめる。'],
   'read:speed': ['速力', '遅いほど静かで、よく聞こえる。黄色のときは、泡の音が遠くまで届く。'],
   'read:course': ['針路', '艦の向き。北が000°、東が090°、南が180°、西が270°。'],
   'read:depth': ['深度', 'いまの深さと、潜れる限界。赤くなったら深すぎる。'],
@@ -235,6 +235,9 @@ const WORDS = {
   深すぎる: '水圧で船体がきしんでいる。浅いところへ上がる。',
   撃ち落とされた: 'ミサイルが軍艦に落とされた。もう1発撃つ。',
   沈みつつある: '浮く力より、入った水のほうが重い。「浮上」を押す。',
+  故障: 'その部署が働かない。乗員が直している。浅いところへ上がると、早く直る。',
+  直った: 'その部署が、また働きだした。',
+  補修材: '大穴をふさぐ材料を使いきった。ふさげるのは、1回の戦いで2つまで。撃てるうちに決着をつけるか、離れる。',
   浸水: '穴から水が入っている。深いほど勢いよく入るので、浅いところへ上がる。乗員が少しずつふさぐ。',
   退艦まで: '浮いたまま潜れない。この秒数がたつと、戦いから外れる。',
   海底まで: 'このまま進むと、この秒数で海底に当たる。浅くするか、速力を落とす。',
@@ -254,8 +257,8 @@ const WORDS = {
   外れた: '船を見つけられずに、海へ落ちた。',
   '220mより浅く': '対潜ミサイルは、深さ220mより浅いところから撃つ。',
 };
-const wordsOf = (text) => { const key = Object.keys(WORDS).sort((a, b) => b.length - a.length).find((one) => text.trim().startsWith(one)); return key && [text.trim(), WORDS[key]]; };
-HELP['#state'] = () => wordsOf($('state').textContent);
+const wordsOf = (text) => { const key = /が(故障|直った)$/.test(text.trim()) ? text.trim().split('が').pop() : Object.keys(WORDS).sort((a, b) => b.length - a.length).find((one) => text.trim().startsWith(one)); return key && [text.trim(), WORDS[key]]; };
+HELP['#state'] = () => ($('state').querySelector('[data-ic=wrench]') ? HELP['#damage'] : wordsOf($('state').textContent));
 HELP['#alert'] = () => wordsOf($('alert').textContent);
 export const textOf = (key) => HELP[key];
 export const addHelp = (more) => Object.assign(HELP, more);
@@ -357,7 +360,7 @@ export function startHelp(options) {
     const spot = touched(event);
     if (spot.closest('#help, #stage, #map')) return;
     if (spot.closest('.lever, #helm')) return;
-    const button = spot.closest('button, a, input, summary');
+    const button = spot.closest('button, a, input, summary, .live');   // .live は、触れると動く絵（故障したときの艦の図）
     const found = findHelp(spot);
     if (!found) return;
     if (!button || button.disabled) { if (!last || last.key !== found.key) showHelp(found); }

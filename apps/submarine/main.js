@@ -1,6 +1,6 @@
 // 無音潜航：全体の進行・戦いの操作・保存。母港は dock.js、結果と箱は rewards.js、訓練は tutorial.js。
-import { SUBS, TIERS, TORPEDOES, MAPS, MAP_ORDER, TELEGRAPH, RULES, STAGE_TIERS, stagePay } from './data.js';
-import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, groundIn, launchMissile, missileBar, rocketBar, antishipBar, launchAntiship, watchers } from './engine.js';
+import { SUBS, TIERS, TORPEDOES, ZONES, MAPS, MAP_ORDER, TELEGRAPH, RULES, STAGE_TIERS, stagePay } from './data.js';
+import { createBattle, step, fire, ping, dropDecoy, reward, readyTubes, maxSpeed, cavitationSpeed, towedReady, bearingTo, flat, wrap, clamp, health, waterLimit, groundIn, launchMissile, missileBar, rocketBar, antishipBar, launchAntiship, watchers, broken, mendable, mendTime } from './engine.js';
 import { think, assist } from './ai.js';
 import { thinkShip } from './shipai.js';
 import { beginMission, missionOf } from './mission.js';
@@ -54,7 +54,7 @@ function showGuide(then) {
     ${card(art('torpedo:fast'), '撃つ', '輪が半分をこえたら。撃ったら動く。')}
     ${card(icon('ping', 'large'), '探信', '相手の位置がわかる。自分の位置も知られる。')}
     ${card(art('gear:decoy'), 'よける', '囮を落として、横へ、境目の反対側へ。')}
-    ${card(icon('pump', 'large'), '沈む', '帯が白い印をこえたら浮上。右端で沈没。')}
+    ${card(icon('pump', 'large'), '沈む', '帯が白い印をこえたら浮上。故障は、艦の図に触れて直す。')}
     ${card(icon('zone', 'large'), '勝つ', '全滅させるか、中央の海域を取る。')}</div>
     <details><summary>キーボード</summary><dl class="keys"><dt>W S</dt><dd>速力</dd><dt>A D</dt><dd>舵</dd><dt>R F</dt><dd>浅く・深く</dd><dt>スペース</dt><dd>発射</dd><dt>T / 1 2 3</dt><dd>標的 / 魚雷の種類</dd><dt>G C V B</dt><dd>探信・囮・無音・浮上</dd><dt>H M X P</dt><dd>副長・海図・時間の速さ・中断</dd><dt>マウス</dt><dd>ドラッグで見回す、ホイールで近づく</dd></dl></details>
     <details><summary>本物とのちがい</summary><p>艦の大きさと速力は公表値、静かさやソナーの力は推定値。音の伝わり方・浸水・浮力は実際の式を簡単にして計算している。遊びやすさのため、時間は4倍で進み、海の中は実際（数十m）より遠くまで見え、魚雷は味方には当たらない。装備と強化の効きめは、遊びのための作りもの。</p></details>
@@ -484,10 +484,12 @@ const HOLDS = { out: ['弾切れ', 'missile'], blind: ['標的なし', 'guide'],
 const SKIMS = { ...HOLDS, deep: BARS.deep, fast: BARS.fast, under: ['水上艦だけ', 'ship'] };
 // 対潜ミサイルを選んでいて標的がないときは、探信で捜すようすすめる。見つかってはいけない作戦では、すすめない
 const wantsPing = () => ui.weapon === 'rocket' && me.rockets > 0 && !me.dead && !me.tracks.size && !(battle.mission && battle.mission.hide);
+const jammed = () => health(me, 'bow') < 0.2;   // 発射管室が水びたしで、魚雷を撃てない
 function shoot() {
   if (me.dead || battle.result || ui.cut) return;
   if (ui.weapon === 'missile') { const bar = missileBar(battle, me); if (bar) say(BARS[bar][0], 'bad', BARS[bar][1]); else launchMissile(battle, me); return; }
   const track = me.tracks.get(ui.target);
+  if (jammed()) { say('発射管が故障', 'bad', 'wrench'); return; }
   if (!readyTubes(me)) { say('装填中'); return; }
   if (ui.weapon === 'rocket') { const bar = rocketBar(battle, me, track); if (bar === 'blind' && wantsPing()) { say('探信で捜す', '', 'ping'); return; } if (bar) { say(HOLDS[bar][0], 'bad', HOLDS[bar][1]); return; } }
   if (ui.weapon === 'antiship') { const bar = antishipBar(battle, me, track); if (bar) say(SKIMS[bar][0], 'bad', SKIMS[bar][1]); else launchAntiship(battle, me, track); return; }
@@ -496,6 +498,29 @@ function shoot() {
   if (ui.duel) { N.act('fire', { w: ui.weapon, t: track ? track.id : 0, b: Math.round(view.bearing * 100) / 100 }); return; }
   const torpedo = fire(battle, me, ui.weapon, track, view.bearing);
   if (!torpedo) { say('発射管が使えない', 'bad', 'warn'); return; }
+}
+// 艦の図に触れたとき：その近くの故障を、先に直させる
+function chooseMend(event) {
+  if (me.dead || !$('damage').classList.contains('live')) return;
+  const box = $('damage').getBoundingClientRect();
+  const index = C.brokenAt(me, (event.clientX - box.left) / box.width);
+  if (index < 0) return;
+  me.mend = index;
+  A.cue('tap');
+  buzz(30);
+}
+// 部署の故障と、直ったことを知らせる
+function watchBroken() {
+  const was = ui.broken || [];
+  const now = me.zones.map((zone, i) => zone.flood > zone.size * (was[i] ? 0.45 : 0.55));   // 境い目で、知らせが行ったり来たりしないようにする
+  now.forEach((bad, i) => {
+    if (bad === Boolean(was[i]) || me.dead) return;
+    say(`${ZONES[i].part}${bad ? 'が故障' : 'が直った'}`, bad ? 'bad' : 'good', ZONES[i].mark);
+    if (!bad) { A.cue('gain'); buzz(60); }
+  });
+  ui.broken = now;
+  if (me.mend !== null && !mendable(me, me.zones[me.mend])) me.mend = null;
+  $('damage').classList.toggle('live', !me.dead && me.zones.some((zone) => mendable(me, zone)));
 }
 function blow() {
   if (me.dead || me.blow) { if (me.blow && me.water < waterLimit(me) * RULES.autoTrim) { me.blow = false; me.orderDepth = clamp(Math.min(60, me.floorAhead - 30), 15, 60); } return; }
@@ -526,6 +551,7 @@ const actions = {
   leave: () => { battle.leaving = true; },
   cam: () => { if (view.subject === me || view.subject.spec.vmax) { const mine = battle.torpedoes.filter((one) => one.owner === me); if (mine.length) { ui.camera = view.subject; view.subject = mine[mine.length - 1]; view.keep = view.far; view.far = 45; } } else backToBoat(); },
 };
+$('damage').addEventListener('click', (event) => { if (mode === 'battle') chooseMend(event); });
 for (const name of Object.keys(actions)) $(`btn-${name}`).addEventListener('click', () => { if (mode !== 'battle') return; A.wake(); if (name !== 'fire') A.cue('tap'); actions[name](); });
 function backToBoat() { view.subject = ui.camera || me; view.far = view.keep || view.far; ui.camera = null; view.jump = true; }
 
@@ -641,12 +667,15 @@ function gauges() {
   put('r-noise', `<span class="${loud > 24 ? 'bad' : loud > 14 ? 'loud' : ''}">${Math.round(me.noise)}</span> <small>dB</small>`);
   if (me.spec.battery) put('r-power', `<span class="${me.battery < 0.25 ? 'bad' : ''}">${Math.round(me.battery * 100)}</span> <small>%</small>`);
 
+  watchBroken();
   const limit = waterLimit(me);
   let state = '';
   if (me.dead) state = me.cause;
   else if (crash !== null) state = crash > 0 ? `海底まで${crash}秒` : '海底に接触';
   else if (me.surfaced && me.stranded > 0) state = `退艦まで${Math.ceil((RULES.strandTime - me.stranded) / pace())}`;
   else if (me.net > 0) state = '沈みつつある';
+  else if (me.mending >= 0) state = `${icon('wrench')}${me.patches}　${ZONES[me.mending].part} ${mendTime(me, me.mending) > 0 ? `${Math.ceil(mendTime(me, me.mending) / pace())}秒` : '排水中'}`;
+  else if (!me.patches && me.zones.some((zone) => zone.breach >= 0.06)) state = '補修材なし';
   else if (me.zones.some((zone) => zone.breach > 0.003)) state = '浸水';
   else if (me.depth > me.spec.test) state = '深すぎる';
   else if (ui.weapon === 'missile' && missileBar(battle, me)) { const [text, mark] = BARS[missileBar(battle, me)]; state = `${icon(mark)}${text}`; }
@@ -684,14 +713,14 @@ function gauges() {
   // 正体がわかるまでは、影だけを見せる
   if (ui.weapon === 'missile') put('btn-target', `${art(`base:${battle.bases[0].kind}`, 'foe')}<span class="aim"><i style="width:${Math.round((battle.bases[0].hp / battle.bases[0].full) * 100)}%" class="good"></i></span>`);
   else put('btn-target', track ? `${track.q > 0.6 ? art(`side:${track.target.type}`, 'foe') : icon('sub', 'unknown')}<span class="aim"><i style="width:${Math.round(track.q * 100)}%" class="${track.q >= 0.5 ? 'good' : ''}"></i></span>${track.q > 0.35 ? `<i class="badge fate">${C.fateText(track.target)}</i>` : ''}` : `${icon('guide', 'faint')}<small>標的なし</small>`);
-  $('btn-fire').classList.toggle('hot', ui.weapon === 'missile' ? !missileBar(battle, me) : ui.weapon === 'antiship' ? Boolean(track && track.q > 0.5 && !antishipBar(battle, me, track)) : Boolean(track && track.q > 0.6 && ready && flat(me, track) < 5500 && !me.dead));
+  $('btn-fire').classList.toggle('hot', !jammed() && (ui.weapon === 'missile' ? !missileBar(battle, me) : ui.weapon === 'antiship' ? Boolean(track && track.q > 0.5 && !antishipBar(battle, me, track)) : Boolean(track && track.q > 0.6 && ready && flat(me, track) < 5500 && !me.dead)));
   $('btn-decoy').classList.toggle('hot', Boolean(!me.dead && ui.hunted && performance.now() - ui.hunted < 5000));
   put('btn-auto', face(icon('wheel'), '副長'));
   $('btn-auto').setAttribute('aria-pressed', ui.auto);
   $('btn-auto').disabled = early();
-  put('btn-fire', `発射<span class="tubes">${me.tubes.map((tube) => `<i class="${tube.ready ? 'on' : ''}" ${tube === loading && me.stock ? `style="--p:${Math.round(tube.left * 100)}%"` : ''}></i>`).join('')}</span>`);
-  $('btn-fire').classList.toggle('unsure', ui.weapon === 'missile' ? Boolean(missileBar(battle, me)) : !track || track.q < 0.5);
-  $('btn-fire').disabled = me.dead || !ready;
+  put('btn-fire', jammed() && !me.dead ? `${icon('wrench')}<small>故障</small>` : `発射<span class="tubes">${me.tubes.map((tube) => `<i class="${tube.ready ? 'on' : ''}" ${tube === loading && me.stock ? `style="--p:${Math.round(tube.left * 100)}%"` : ''}></i>`).join('')}</span>`);
+  $('btn-fire').classList.toggle('unsure', jammed() || (ui.weapon === 'missile' ? Boolean(missileBar(battle, me)) : !track || track.q < 0.5));
+  $('btn-fire').disabled = me.dead || (!ready && !jammed());
   const wait = RULES.pingWait - (battle.time - me.pingAt);
   put('btn-ping', face(icon('ping'), wait > 0 ? Math.ceil(wait / pace()) : '探信'));
   $('btn-ping').disabled = me.dead || wait > 0;

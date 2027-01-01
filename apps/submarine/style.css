@@ -144,6 +144,8 @@ button:disabled { opacity: .4; cursor: default; }
   grid-template: "damage state state state" 32px "read read read read" auto "levers mate helm helm" 48px "levers tools tools tools" 48px "levers target target fire" 45px "levers weapon weapon fire" 45px / 112px 62px minmax(0, 1fr) 96px; }
 #panel.auto { grid-template: "damage state state" 32px "read read read" auto "mate stances stances" 50px "tools tools tools" 48px "target weapon fire" 62px / minmax(62px, 1fr) minmax(0, 1fr) minmax(110px, 1.25fr); }
 #panel.auto .levers, #panel.auto #helm, #panel:not(.auto) #stances { display: none; }
+#damage.live { cursor: pointer; animation: mend 1.6s ease-in-out infinite; }
+@keyframes mend { 50% { filter: drop-shadow(0 0 5px var(--warn)); } }
 #damage { grid-area: damage; width: 100%; max-width: 170px; height: 32px; }
 #read .ic { width: 17px; height: 17px; }
 /* 海の断面図。計器の列の右上に、上へはみ出して置く */
