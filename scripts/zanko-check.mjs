@@ -1,6 +1,6 @@
 // AFTERGLOW（残光航路）の、お金まわりの釣り合いを確かめる。画面は使わず、計算だけを早送りする。
 // 使い方：node scripts/zanko-check.mjs
-import { GOODS, MARKETS, SYSTEMS, HULLS, MAKERS, LINES, GEAR, SLOTS, MODULES, SHARES, QUIRKS, gearOf, hops } from '../apps/zanko/data.js';
+import { GOODS, MARKETS, SYSTEMS, HULLS, MAKERS, LINES, GEAR, SLOTS, MODULES, SHARES, QUIRKS, PEOPLES, BOND, PILOTS, CRAFT, gearOf, hops } from '../apps/zanko/data.js';
 import * as S from '../apps/zanko/state.js';
 import * as F from '../apps/zanko/finds.js';
 
@@ -69,6 +69,41 @@ console.log('■ 往復と三角貿易（毎分のもうけ）');
   check(S.fitGear(s, mine, null, 'plate') && s.stash.includes('plate2') && !mine.fit.plate, '装甲を外せない'); check(!S.moveGear(s, mine, other, 'plate') && count() === before, '付け替えで、装備が増えるか減るかする');
 }
 
+// 1d. 星人：目録に抜けがないか、仲の計算、仲による値段のちがい
+console.log('■ 星人（毎分のもうけ。行き先を自分で選びつづけたとき）');
+{
+  const alien = Object.keys(SYSTEMS).filter((id) => SYSTEMS[id].people), own = (id) => Object.keys(GOODS).find((g) => GOODS[g].by === id);
+  for (const [id, p] of Object.entries(PEOPLES)) {
+    check(SYSTEMS[p.home]?.people === id && MAKERS[id]?.at === p.home && own(id) && CRAFT[`${id}F`] && CRAFT[`${id}H`] && HULLS[`${id}F`] && HULLS[`${id}H`], `${id} の目録に抜けがある`); check(['hail', 'cold', 'help', 'rob', 'spill', 'plea', 'thanks'].every((k) => p[k]), `${id} のせりふに抜けがある`);
+    check(S.friendsOf(id).length && S.foesOf(id).length && !S.friendsOf(id).some((o) => S.foesOf(id).includes(o)), `${id} に仲間か敵がいない`); check(S.foesOf(id).every((o) => S.foesOf(o).includes(id)) && S.friendsOf(id).every((o) => S.friendsOf(o).includes(id)), `${id} の仲が片思い`);
+    check(S.foesOf(id).every((o) => alien.some((at) => SYSTEMS[at].people === o && MARKETS[at][own(id)] >= 1.4)), `${id} の産物が、敵の星で高く売れない`);
+  }
+  for (const id of alien) { const sys = SYSTEMS[id]; check(MARKETS[id] && SHARES[id] && sys.links.every((to) => SYSTEMS[to].links.includes(id)), `${id} の目録に抜けがある`); check(Object.keys(MARKETS[id]).every((g) => GOODS[g]), `${id} に、ない荷がある`); }
+  // 星図は、となりの星へ行くたびに広がり、全部の星人の星へ着ける
+  { const s = S.newGame(); for (let k = 0; k < 20; k += 1) { S.reveal(s); s.visited = [...s.open]; } check(alien.every((id) => s.open.includes(id)) && !s.open.includes('mimi') && !s.open.includes('yuran'), '行けない星人の星がある'); }
+  // 好感：動く範囲、仲間と敵への伝わり方、贈り物の上限、前の版の記録
+  { const s = S.newGame(); s.money = 1e7; const was = { ...s.rel }; S.changeBond(s, 'selk', -10, { ripple: true }); check(s.rel.selk === was.selk - 10 && s.rel.fiol < was.fiol && s.rel.vras > was.vras, '仲間と敵に、正しく伝わらない');
+    S.changeBond(s, 'golm', 999); check(s.rel.golm === 100, '好感が100をこえる'); let n = 0; while (S.giveGift(s, 'vras')) n += 1; check(s.rel.vras === BOND.easy && n > 5 && n < 20, '贈り物で上がる幅がおかしい'); check(!S.hireBlock(s, 'szarr') && S.hireBlock(S.newGame(), 'szarr') && S.hullBlock(S.newGame(), 'vrasF') && !S.hullBlock(s, 'vrasF'), '親しさの条件がきかない');
+    check(Object.values(PILOTS).every((p) => !p.at || SYSTEMS[p.at]), '乗り手のいる港がない'); }
+  // 同じ港で買ってすぐ売っても、もうからない（どんな仲でも）
+  for (const rel of [-100, -40, 0, 50, 100]) { const s = S.newGame(); for (const id of Object.keys(PEOPLES)) s.rel[id] = rel; for (const id of alien) for (const g of Object.keys(MARKETS[id])) { const q = S.quote(s, id, g); check(q.sell <= q.buy, `${id} の ${g} が、買ってすぐ売るともうかる`); } for (const id of alien) check(F.stockOf(s, id).hulls.every((o) => o.price > HULLS[o.hull].price * 0.5), `${id} の船が、買ってすぐ売るともうかる`); }
+  const trip = (hull, money, ports, rel) => {
+    const s = S.newGame(); s.ships[0].hull = hull; s.money = money; let here = ports[0], time = 0; const been = {};
+    while (time < 1200) {
+      for (const id of Object.keys(PEOPLES)) s.rel[id] = rel; let best = null; const room = S.cargoRoom(s), chunk = Math.max(1, Math.ceil(room / 8));
+      for (const to of ports) if (to !== here) for (const g of Object.keys(MARKETS[here])) if (MARKETS[to][g] && !GOODS[g].banned) { let n = room; while (n > 0 && S.bill(s, here, g, n) > s.money - 200) n -= chunk; if (n <= 0) continue; const gain = S.bill(s, to, g, n, true) - S.bill(s, here, g, n) - 30 * hops(here, to); if (!best || gain > best.gain) best = { to, g, n, gain }; }
+      if (!best || best.gain <= 0) { best = { to: ports[(ports.indexOf(here) + 1) % ports.length] }; } else S.buyGoods(s, here, best.g, best.n);
+      s.money -= 30 * hops(here, best.to); time += 55; S.tick(s, 55); here = best.to; been[here] = 1; if (best.g) S.sellGoods(s, here, best.g, best.n);
+    }
+    return [(s.money - money) / 20, Object.keys(been).length];
+  };
+  for (const [hull, money] of [['kasasagi', 1200], ['oozuno', 20000]]) {
+    const [old] = trip(hull, money, PORTS, 0), rows = [-60, 0, 80].map((rel) => trip(hull, money, [...PORTS, ...alien], rel));
+    console.log(`  ${HULLS[hull].en.padEnd(8)} 人間の港だけ ${Math.round(old)}　星人の港も：きらわれて ${Math.round(rows[0][0])}・ふつう ${Math.round(rows[1][0])}（${rows[1][1]}港）・親しくて ${Math.round(rows[2][0])}`);
+    check(rows[1][0] < old * 1.9, `${hull}：星人の港がもうかりすぎる`); check(rows[2][0] > rows[0][0] * 1.1, `${hull}：親しくなっても、もうけが変わらない`);
+  }
+}
+
 // 2. 人にまかせる：同じ船・同じ20分
 console.log('■ 乗り手にまかせた交易');
 for (const [hull, pilot] of [['kasasagi', 'kei'], ['oozuno', 'kujuku'], ['oozuno', 'miro'], ['oozuno', 'orga']]) {
@@ -121,7 +156,7 @@ console.log('■ 店の入荷（200回ぶん）');
 {
   const sound = (id) => { const g = gearOf(id); return g && g.price > 0 && Object.values(g).every((v) => typeof v !== 'number' || Number.isFinite(v)); };
   const s = S.newGame(); s.seed = 12345; s.visited = [...PORTS, 'yuran']; s.story.ch = 5; S.openBase(s); s.base.mods.lab = 4; const unique = (id) => GEAR[id]?.unique;
-  for (const place of [...PORTS, 'yuran']) {
+  for (const place of [...PORTS, 'yuran', ...Object.keys(SYSTEMS).filter((id) => SYSTEMS[id].people)]) {
     const by = {}; let gears = 0, ships = 0, fancy = 0;
     for (let k = 0; k < 200; k += 1) {
       s.clock = k * F.RESTOCK + 5; const stock = F.stockOf(s, place);

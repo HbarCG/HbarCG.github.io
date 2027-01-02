@@ -15,6 +15,12 @@ const EMBLEMS = {
   nordhav: '<path d="M12 1v22M2.500 6.500l19 11M21.500 6.500l-19 11M9 3l3 3 3-3M9 21l3-3 3 3M3 10.500l4-1-1-4M21 13.500l-4 1 1 4M21 10.500l-4-1 1-4M3 13.500l4 1-1 4" fill="none" stroke="currentColor" stroke-width="1.700"/>',
   // 門の柱と冠
   arsenale: '<path d="M12 1l11 6v2H1V7zM3 11h4v8H3zM10 11h4v8h-4zM17 11h4v8h-4zM1 21h22v2H1z"/>',
+  // 星人：六角の岩・しずくと波・爪・芽・結晶
+  golm: '<path d="M7 1h10l5 8-5 8H7L2 9zM9 5L6.500 9 9 13h6l2.500-4L15 5zM5 19h14v3H5z" fill-rule="evenodd"/>',
+  selk: '<path d="M12 1c4 6 6 8 6 11a6 6 0 0 1-12 0c0-3 2-5 6-11z"/><path d="M1 21c3-4 5-4 7.300 0 2.400-4 5-4 7.400 0 2.300-4 4.600-4 7.300 0" fill="none" stroke="currentColor" stroke-width="1.800"/>',
+  vras: '<path d="M3 1c5 4 6 9 5 21C3 16 1 9 3 1zM21 1c-5 4-6 9-5 21 5-6 7-13 5-21zM12 4l2.500 8L12 22l-2.500-10z"/>',
+  fiol: '<path d="M11 23V12C4 12 2 7 2 2c6 0 9 3 10 8 1-5 4-8 10-8 0 5-2 10-9 10v11z"/>',
+  lume: '<path d="M12 0l5 9-5 15-5-15zM4 7l2 5-2 7-3-7zM20 7l3 5-3 7-2-7z"/>',
 };
 // 系統の印
 const KINDS = {

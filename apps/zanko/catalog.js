@@ -1,5 +1,7 @@
 // AFTERGLOW：船と装備の目録。造船所（メーカー）・系統・船・装備の数値と文章。
 // 船を足すときは、HULLS に1行足し、ships.js に同じ名前の形を書く。
+// 星人の船と装備は peoples.js にある。
+import { YARDS, PORT_SHARES, PORT_TIER, ALIEN_HULLS, ALIEN_GEAR } from './peoples.js';
 
 // ─────────────────────────────── 造船所
 
@@ -11,6 +13,7 @@ export const MAKERS = {
   jinglan: { name: 'JINGLAN', jp: '景藍', at: 'ordona', color: '#7fe6c8', roots: '中国系', names: '白い物の名（中国語）', line: 'もとは窯元。継ぎ目のない白磁の肌に、藍の雲と金の縁、朱の灯り。値段も、雲の上。' },
   nordhav: { name: 'NORDHAV', jp: 'ノルドハヴ', at: 'kurose', color: '#b9a0ff', roots: '北欧系', names: '海の生き物の名（ノルウェー語）', line: '船の墓場の奥の、静かな船大工たち。夜の海の色に、編み物の柄と極光の灯り。' },
   arsenale: { name: 'ARSENALE', jp: 'アルセナーレ', at: 'yuran', color: '#eba06a', roots: '欧州・地中海系', names: '金属の名（イタリア語）', line: 'クレイドルに残された造船所。黒鉄の面に、青銅の雷文。艦は、ここでしか造れない。' },
+  ...YARDS,
 };
 // 星系ごとの、造船所の出回りやすさ（合計はおよそ100）。店の品ぞろえ・漂流船・飛んでいる船が、これで決まる
 export const SHARES = {
@@ -21,6 +24,7 @@ export const SHARES = {
   kurose: { nordhav: 56, holloway: 16, eisenbruch: 14, jinglan: 14 },
   yuran: { arsenale: 64, jinglan: 14, hayate: 12, nordhav: 10 },
   mimi: { jinglan: 40, nordhav: 35, arsenale: 25 },
+  ...PORT_SHARES,
 };
 
 // ─────────────────────────────── 系統
@@ -80,6 +84,7 @@ export const HULLS = {
   hagane: { maker: 'arsenale', line: 'gun', en: 'ACCIAIO', name: 'アッチャイオ', note: '艦の主砲を、船に積んだ。順番としては、砲のほうが先にあった。', hull: 920, shield: 2, speed: 84, accel: 0.8, turn: 1.15, cargo: 24, guns: 7, rack: 2, turrets: 1, price: 240000, size: 1.9, yard: 2 },
   kurogane: { maker: 'arsenale', line: 'escort', en: 'FERRO', name: 'フェッロ', note: '艦と呼んでいい大きさの、あなたの船。灯りの数だけ、乗る人がいる。', hull: 1350, shield: 2.4, speed: 64, accel: 0.55, turn: 0.8, cargo: 64, guns: 5, rack: 2.6, turrets: 5, price: 270000, size: 2.7, yard: 3 },
   akagane: { maker: 'arsenale', line: 'carrier', en: 'BRONZO', name: 'ブロンゾ', note: '甲板が開くと、夕焼けの色がこぼれる。六機の無人機の、帰る場所。', hull: 1050, shield: 2.1, speed: 70, accel: 0.6, turn: 0.85, cargo: 60, guns: 4, rack: 2, turrets: 3, bays: 6, price: 290000, size: 2.8, yard: 4 },
+  ...ALIEN_HULLS,
 };
 // 改造：段ごとに、もとの性能へ足す割合
 export const TUNING = {
@@ -170,6 +175,8 @@ export const GEAR = {
   spare4: { slot: 'device', tier: 4, by: 'jinglan', name: 'JADE RESERVE', spare: true, price: 30000, note: '船体があぶないとき、一度だけ防壁が満ちる' },
   wasp5: { slot: 'device', tier: 5, by: 'arsenale', name: 'SCIAME', bays: 3, price: 68000, note: '無人機が3機、一緒に戦う' },
 
+  ...ALIEN_GEAR,
+
   // ── 一点もの。店には並ばない。宇宙で見つけるか、情報屋の話をたどる
   liberty: { slot: 'gun', tier: 4, by: 'holloway', unique: true, name: 'LIBERTY BELL', dmg: 96, rate: 2.1, speed: 900, color: '#9fc4ff', vsHull: 1.25, price: 62000, note: '一発ごとに、鐘の音がする。重くて速い弾' },
   donner: { slot: 'gun', tier: 4, by: 'eisenbruch', unique: true, name: 'DONNERHALL', dmg: 15, rate: 2.3, pellets: 9, range: 760, speed: 900, color: '#ffd54c', price: 64000, note: '遠くまで届く散弾' },
@@ -183,7 +190,7 @@ export const GEAR = {
 // 新しい船についてくる装備。誘導弾と装甲と補助は、あとから買う
 export const STARTER_FIT = { gun: 'pulse1', launcher: null, shield: 'shield1', engine: 'engine1', plate: null, device: null };
 // 港ごとの、買える装備の段。クレイドルは研究所の段で決まる
-export const SHOP_TIER = { halba: 2, kantera: 2, mizuho: 2, ordona: 4, kurose: 3 };
+export const SHOP_TIER = { halba: 2, kantera: 2, mizuho: 2, ordona: 4, kurose: 3, ...PORT_TIER };
 
 // ─────────────────────────────── 当たりの品
 

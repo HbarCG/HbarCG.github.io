@@ -174,8 +174,9 @@ export class Kit {
     return this.put(loft([ring(root, rc, thick), ring(tip, tc, end)], false), color, rest);
   }
   // 筒。front・back は前後の半径で、z方向に伸びる
-  tube(front, back, length, color, at, { sides = 14, open = false, axis = 'z', ...rest } = {}) {
+  tube(front, back, length, color, at, { sides = 14, open = false, axis = 'z', facet = false, ...rest } = {}) {
     const g = new THREE.CylinderGeometry(front, back, length, sides, 1, open).toNonIndexed();
+    if (facet) g.computeVertexNormals();               // 岩や結晶のように、角を立てる
     if (axis === 'z') g.rotateX(-Math.PI / 2);
     if (axis === 'x') g.rotateZ(Math.PI / 2);
     return this.put(g, color, { at, ...rest });

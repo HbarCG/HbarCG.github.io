@@ -48,9 +48,12 @@ function radar(world, marks, x, y, r) {
     const bx = v.x * k, by = v.z * k * flat, lift = -v.y * k * 0.72; c.strokeStyle = c.fillStyle = color; c.globalAlpha = 0.5; c.lineWidth = 1; line(bx, by, bx, by + lift); c.globalAlpha = far > range ? 0.55 : 1; c.beginPath(); c.arc(bx, by + lift, size, 0, 7); c.fill(); c.globalAlpha = 1;
   };
   for (const m of marks) if (!m.craft) blip(m.pos.pos || m.pos, m.color || AMBER, 2.2, true);
-  for (const o of world.crafts) { if (o === p || o.dead || o.hidden) continue; const foe = world.foe('you', o.side) && !o.safe; blip(o.pos, o === world.target ? AMBER : foe ? RED : o.side === 'civil' ? PALE : GREEN, o.capital && !o.fixed ? 4 : o.wasp ? 1.5 : 2.4, false); }
+  for (const o of world.crafts) { if (o === p || o.dead || o.hidden) continue; const foe = world.foe('you', o.side) && !o.safe; blip(o.pos, o === world.target ? AMBER : foe ? RED : stranger(world, o) ? PALE : GREEN, o.capital && !o.fixed ? 4 : o.wasp ? 1.5 : 2.4, false); }
   c.restore();
 }
+
+// 敵でも味方でもない船（民間の船と、まだ親しくない星人）
+const stranger = (world, c) => c.side === 'civil' || (c.people && !world.pals.has(c.people));
 
 // marks は [{ pos, label, color, radius }]。いまの目的地や依頼の標的
 export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
@@ -89,7 +92,7 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
     if (craft === p || craft.dead || craft.hidden) continue;
     const d = craft.pos.distanceTo(p.pos); if (d > 3200 && !named.has(craft)) continue;
     const foe = world.foe('you', craft.side) && !craft.safe, aimed = craft === world.target, goal = named.has(craft);
-    const s = place(craft.pos), color = foe ? RED : craft.side === 'civil' ? PALE : GREEN;
+    const s = place(craft.pos), color = foe ? RED : stranger(world, craft) ? PALE : GREEN;
     if (!inside(s, 10)) { if (foe && !craft.asleep && d < 1900 && !goal) edge(s, aimed ? AMBER : RED, '', aimed ? 9 : 6); continue; }
     const r = craft.capital && !craft.fixed ? 18 : Math.max(10, Math.min(64, pxOf(craft.radius * 1.2, d)));
     if (foe) {
@@ -103,6 +106,9 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
           c.globalAlpha = 0.35; line(s.x, s.y, l.x, l.y); c.globalAlpha = 1;
         }
       } else { hex(s.x, s.y, r, goal ? AMBER : color, 1.3); if (d < 1300) { bar(s.x - 14, s.y - r - 8, 28, (craft.sh + craft.hp) / (craft.maxSh + craft.maxHp), color, 2); } if (goal) text(craft.name, s.x, s.y - r - 13, { color: AMBER, size: 11 }); }
+    } else if (aimed && craft.people) {
+      // まだ敵ではない星人の船
+      hex(s.x, s.y, r + 7, color, 2); text(craft.name, s.x, s.y - r - 16, { size: 12.5, color }); text(meters(d), s.x, s.y + r + 24, { size: 11, alpha: 0.9 });
     } else if (craft.wasp) { c.fillStyle = color; c.fillRect(s.x - 1.5, s.y - r - 5, 3, 3); } else { c.strokeStyle = color; c.lineWidth = 1.4; path([[s.x - 5, s.y - r - 9], [s.x, s.y - r - 4], [s.x + 5, s.y - r - 9]], false); c.stroke(); if (d < 900 || craft.mate || goal) text(craft.name, s.x, s.y - r - 15, { color, size: 10.5, alpha: 0.9 }); if (craft.mate) bar(s.x - 12, s.y - r - 12, 24, craft.hpRate, color, 2); }
   }
 

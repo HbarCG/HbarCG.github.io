@@ -1,4 +1,5 @@
 // AFTERGLOW：世界と数値。強さや値段の調整は、まずここを見る。
+import { STARS, SPECIALS, PORTS, IMPORTS, ALIEN_CRAFT, ALIEN_PILOTS } from './peoples.js';
 
 // ─────────────────────────────── 星系
 
@@ -69,6 +70,10 @@ export const SYSTEMS = {
   },
 };
 
+// 星人の星系は peoples.js にある。ここで、人間の星系とつなぐ
+Object.assign(SYSTEMS, STARS);
+for (const [id, { links }] of Object.entries(STARS)) for (const to of links) if (!SYSTEMS[to].links.includes(id)) SYSTEMS[to].links.push(id);
+
 // 2つの星系のあいだを、門で何回とぶか
 export function hops(from, to) {
   if (from === to) return 0;
@@ -98,6 +103,7 @@ export const GOODS = {
   parts: { name: '機械部品', base: 92, depth: 160 },
   medicine: { name: '医薬品', base: 130, depth: 120 },
   wine: { name: '果実酒', base: 165, depth: 110 },
+  ...SPECIALS,
   arms: { name: '武器', base: 230, depth: 90, banned: true },
   relic: { name: '帝都の遺物', base: 340, depth: 60, banned: true },
 };
@@ -114,11 +120,14 @@ export const MARKETS = {
   kurose: { water: 1.3, food: 1.3, metal: 0.9, wares: 1.3, parts: 0.62, medicine: 1.65, wine: 1.2, arms: 0.6, relic: 0.62 },
   yuran: { water: 1.35, ore: 1.3, food: 1.35, metal: 1.3, wares: 1.35, parts: 1.25, medicine: 1.3, wine: 1.3 },
 };
+for (const [id, goods] of Object.entries(IMPORTS)) Object.assign(MARKETS[id], goods);
+Object.assign(MARKETS, PORTS);
 // loop は回り航路の上乗せ（3港めの割合・1港ごとの増え方・上限）。quiet は海賊が目をつけはじめる積荷の値うち、heat はその伸び方
 export const TRADE = { sellShare: 0.94, swing: 0.5, settle: 260, fuel: 30, loop: 0.05, loopUp: 0.01, loopMax: 0.1, quiet: 900, heat: 1.7 };
 
 // 船と装備は catalog.js にある。ここからも読めるようにしておく
 export * from './catalog.js';
+export { PEOPLES, BOND, DEEDS, PERKS } from './peoples.js';
 
 // ─────────────────────────────── 敵と味方の船
 
@@ -137,6 +146,7 @@ export const CRAFT = {
   proxy: { name: '恒星代理', model: 'proxy', hull: 7800, shield: 0, grow: 0, speed: 9, turn: 0.03, dmg: 14, dmgUp: 0, rate: 1, size: 40, color: '#ffe2a0', capital: true },
   ark: { name: '箱舟', model: 'ark', hull: 9000, shield: 2000, grow: 0, speed: 30, turn: 0.05, dmg: 0, dmgUp: 0, rate: 0, size: 40, color: '#ffffff', capital: true },
   tower: { name: '妨害塔', model: 'tower', hull: 340, shield: 120, grow: 0.15, speed: 0, turn: 0, dmg: 4, dmgUp: 0.6, rate: 0.9, size: 4, color: '#8ce0ff', capital: true },
+  ...ALIEN_CRAFT,
 };
 
 // ─────────────────────────────── 賞金首
@@ -178,6 +188,7 @@ export const PILOTS = {
   kujuku: { name: '九十九号', from: '払い下げの操縦機械', at: 'halba', fight: 3, trade: 2, fly: 3, fee: 2600, learn: 0.5, face: 'machine', line: '本機ハ、九十九回修理サレマシタ。百回目ヲ、楽シミニシテイマス。', kill: '処理、完了。', hit: '百回目カ？', join: '契約ヲ、受理。' },
   iriya: { name: 'イリヤ・カーン', from: '自由航路同盟の船長', at: null, fight: 5, trade: 3, fly: 5, fee: 0, learn: 1, face: 'goggles', line: '貸しは返す。返したら、あとは好きで飛ぶ。', kill: '次！', hit: 'まだ飛べる！', join: '勘違いするな。同盟を抜けたわけじゃない。' },
   lise: { name: 'リーゼ・ヴァン', from: '元・衛士長', at: null, fight: 5, trade: 1, fly: 5, fee: 0, learn: 1, face: 'lise', line: '守るものを、自分で決めるのは初めてだ。', kill: '撃墜を確認。', hit: '問題ない。', join: '階級はいらない。名前で呼べ。' },
+  ...ALIEN_PILOTS,
 };
 
 export const ROLES = {

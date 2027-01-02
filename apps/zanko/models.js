@@ -1,7 +1,8 @@
 // AFTERGLOW：船と港の置き物、人工惑星、岩。船の形そのものは ships.js、組み立てる道具は kit.js。
 import * as THREE from './three.module.min.js';
 import { Kit, MATERIAL, GLOW, SURF, V, TAU, hullMaterial, skinOf, merge, seeded } from './kit.js';
-import { SHIPS } from './ships.js';
+import { SHIPS as HUMAN_SHIPS } from './ships.js';
+import { ALIEN_SHIPS, ALIEN_PORTS } from './forms.js';
 import { HULLS } from './catalog.js';
 export { seeded };
 
@@ -30,7 +31,9 @@ export function craftModel(name) {
 
 // ─────────────────────────────── 港
 
+const SHIPS = { ...HUMAN_SHIPS, ...ALIEN_SHIPS };
 const PLACES = {
+  ...ALIEN_PORTS,
   harbor(k) {
     k.tube(34, 46, 300, '#77706a', [0, 0, 0], { axis: 'y', sides: 12 });
     for (const [y, r] of [[70, 150], [-40, 190]]) {

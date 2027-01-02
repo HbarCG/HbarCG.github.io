@@ -1,8 +1,8 @@
 // AFTERGLOW：宇宙の中で起きることすべて（飛行・戦い・味方と敵の動き・岩・荷・自動航行・カメラ）。
 // お金や物語のことは知らず、起きたことを hooks で知らせるだけ。
 import * as THREE from './three.module.min.js';
-import { SYSTEMS, CRAFT, PILOTS, TRAIT, HULLS } from './data.js';
-import { shipStats, pilotSkill } from './state.js';
+import { SYSTEMS, CRAFT, PILOTS, TRAIT, HULLS, PEOPLES } from './data.js';
+import { shipStats, pilotSkill, foesOf, friendsOf, isHostile, isFriend } from './state.js';
 import { pickMaker } from './finds.js';
 import { craftModel, placeModel, Cradle, CRADLE_R, rockGeometry, ROCK_MATERIAL } from './models.js';
 import { Sky, Tunnel, AMANE, SOFT, sprite } from './sky.js';
@@ -26,7 +26,7 @@ const SHAPES = {
   proxy: [[0, 0, -300, 14], [0, 0, -240, 18], [0, 0, -170, 24], [0, 0, -100, 30], [0, 0, -20, 38], [0, 10, 60, 46], [0, 40, 140, 66], [0, 40, 220, 66]],
   ark: [[0, 0, -420, 84], ...[-330, -250, -170, -90, -10, 70, 150, 230, 310, 400].map((z) => [0, 0, z, 74])],
 };
-const PLACE_R = { harbor: 250, mine: 250, garden: 240, spire: 200, wrecks: 250, listening: 250, cradle: CRADLE_R + 35 };
+const PLACE_R = { harbor: 250, mine: 250, garden: 240, spire: 200, wrecks: 250, listening: 250, cradle: CRADLE_R + 35, golm1: 250, golm2: 240, selk1: 240, selk2: 230, vras1: 240, vras2: 240, fiol1: 240, fiol2: 230, lume1: 230, lume2: 240 };
 
 let serial = 1;
 
@@ -114,7 +114,7 @@ export class World {
     this.stationGroup.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow = o.receiveShadow = true; });
     this.places.add(this.stationGroup, this.gateGroup);
     this.makeBelt();
-    this.wars = new Set(['pirate|you', 'pirate|gov', 'pirate|league', 'pirate|civil', 'pirate|ally', 'feral|you', 'feral|ally']);
+    this.peaceTime();
     this.encounterT = rand(18, 34); this.trafficT = 2; this.baseCool = 0; this.calm = false;
     this.camera.clearViewOffset();
   }
@@ -129,7 +129,7 @@ export class World {
       const r = 7 + Math.random() ** 3 * 62;
       const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * this.belt.r;
       const pos = new V3(Math.cos(a) * d, rand(-1, 1) * 170, Math.sin(a) * d).add(this.belt.pos);
-      const rich = Math.random() < 0.22;
+      const rich = Math.random() < (this.system.perk === 'rich' ? 0.6 : 0.22);
       const mesh = sets[i % kinds], index = Math.floor(i / kinds);
       const rock = { pos, r, hp: r * 5, max: r * 5, mesh, index, rich, q: new THREE.Quaternion().setFromEuler(e1.set(rand(0, 6), rand(0, 6), rand(0, 6))) };
       mesh.setMatrixAt(index, m4.compose(pos, rock.q, t1.setScalar(r)));
@@ -177,14 +177,14 @@ export class World {
   slotOf(i) { const s = i % 2 ? -1 : 1, n = Math.floor(i / 2) + 1; return t3.set(s * (26 * n + 8), 5 * n, 24 * n).applyQuaternion(this.player.q).clone(); }
 
   // 敵・味方・民間の船を出す
-  spawn(kind, { at, level = this.system.level, side = 'pirate', name, ai = 'fighter', look, home, scale, skin, hull = 1 } = {}) {
+  spawn(kind, { at, level = this.system.level, side = CRAFT[kind].people || 'pirate', name, ai = 'fighter', look, home, scale, skin, hull = 1 } = {}) {
     const d = CRAFT[kind];
     const c = new Craft(this, skin || d.model, side, name || d.name);
     const up = 1 + (level - 1) * d.grow;
-    Object.assign(c, { kind, level, maxHp: d.hull * up * hull, maxSh: d.shield * up * hull, regen: d.shield * up * 0.07, speed: d.speed * (1 + level * 0.008), turn: d.turn, accel: d.capital ? 0.3 : 1.1, guns: 2, size: d.size, capital: !!d.capital, skill: 0.42 + level * 0.05, ai: d.capital ? 'capital' : ai, turretCount: d.capital ? c.parts.turrets.length : 0, level0: level });
+    Object.assign(c, { kind, level, maxHp: d.hull * up * hull, maxSh: d.shield * up * hull, regen: d.shield * up * 0.07, speed: d.speed * (1 + level * 0.008), turn: d.turn, accel: d.capital ? 0.3 : 1.1, guns: 2, size: d.size, capital: !!d.capital, skill: 0.42 + level * 0.05, ai: d.capital ? 'capital' : ai, turretCount: d.capital ? c.parts.turrets.length : 0, level0: level, people: d.people, meek: d.meek || kind === 'hauler' });
     c.hp = c.maxHp; c.sh = c.maxSh;
     c.gun = { dmg: d.dmg + d.dmgUp * (level - 1), rate: d.rate, speed: d.capital ? 520 : 560, color: d.color };
-    c.grow(scale || (d.capital || skin || kind === 'hauler' ? 1 : kind === 'wasp' ? 1.15 : 1.35));
+    c.grow(scale || (d.capital || skin || d.people || kind === 'hauler' ? 1 : kind === 'wasp' ? 1.15 : 1.35));
     if (!d.capital) c.trail(0.8);
     c.pos.copy(vec(at)); c.home = home ? vec(home) : c.pos.clone(); c.look(look ? vec(look) : t1.subVectors(this.player ? this.player.pos : this.station.pos, c.pos).normalize().clone());
     this.crafts.push(c);
@@ -205,6 +205,15 @@ export class World {
 
   // ─────────────────────────────── 敵か味方か
 
+  // だれとだれが争っているかを、ふだんの形にもどす。星人どうしの争いと、こちらを憎む星人も入れる
+  peaceTime() {
+    this.wars = new Set(['pirate|you', 'pirate|gov', 'pirate|league', 'pirate|civil', 'pirate|ally', 'feral|you', 'feral|ally']);
+    this.angry = new Set(); this.pals = new Set();          // ここで怒らせた星人 / 親しい星人
+    for (const id of Object.keys(PEOPLES)) { this.war('pirate', id); for (const o of foesOf(id)) this.war(id, o); }
+    this.sideUp();
+  }
+  // 好感が変わったとき、敵味方をあわせる
+  sideUp() { if (this.s) for (const id of Object.keys(PEOPLES)) { const hate = this.angry.has(id) || isHostile(this.s, id); this.war(id, 'you', hate); this.war(id, 'ally', hate); if (isFriend(this.s, id)) this.pals.add(id); else this.pals.delete(id); } }
   foe(a, b) { return a !== b && (this.wars.has(`${a}|${b}`) || this.wars.has(`${b}|${a}`)); }
   war(a, b, on = true) { for (const key of [`${a}|${b}`, `${b}|${a}`]) { if (on) this.wars.add(key); else this.wars.delete(key); } }
   foesNear(from, side, range) { let best = null, near = range; for (const c of this.crafts) { if (c.dead || c.hidden || c.safe || c.proof || !this.foe(side, c.side)) continue; const d = c.pos.distanceTo(from) - c.radius; if (d < near) { near = d; best = c; } } return best; }
@@ -304,6 +313,7 @@ export class World {
   // 系統と装備の、自動で働く能力
   stepTraits(p, dt) {
     const { dig, line } = p.stats;
+    if (this.system.perk === 'mend' && p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.01 * dt);
     if (dig && !this.cruise) {
       // 採掘光線：近くの岩を、自動で掘る
       const reach = 330 + p.size * 60; let best = null, least = reach;
@@ -349,7 +359,7 @@ export class World {
     const top = c.speed * c.throttle * (c.boosting ? 2.15 : 1) * (c.limp ? 0.5 : 1) * (c.slowT > 0 ? 0.45 : 1); if (c.slowT > 0) { c.slowT -= dt; if (Math.random() < dt * 9) this.sparks.one(c.pos.x + rand(-3, 3), c.pos.y + rand(-3, 3), c.pos.z + rand(-3, 3), c.vel.x, c.vel.y, c.vel.z, '#d08bff', 1.6, 0.4); }
     if (!(c.isPlayer && this.cruise?.going)) { t1.copy(c.fwd).multiplyScalar(top); c.vel.lerp(t1, 1 - Math.exp(-2.4 * (c.accel || 1) * dt)); }
     c.pos.addScaledVector(c.vel, dt);
-    if (this.time - c.hurtAt > 3.6 && c.sh < c.maxSh) c.sh = Math.min(c.maxSh, c.sh + c.regen * dt);
+    if (this.time - c.hurtAt > 3.6 && c.sh < c.maxSh && this.system.perk !== 'storm') c.sh = Math.min(c.maxSh, c.sh + c.regen * dt);
     const power = clamp(c.throttle * 0.6 + (c.boosting ? 0.9 : 0) + (c.isPlayer && this.cruise?.going ? 1.4 : 0), 0.1, 2);
     for (const f of c.flames) { const flick = 0.9 + Math.random() * 0.2; f.mesh.scale.z = f.r * (1.2 + power * (c.capital ? 3 : 5.4)) * flick; f.halo.scale.setScalar(f.r * (3 + power * 3) * flick); }
     for (const t of c.trails) t.line.update(t4.copy(t.at).applyQuaternion(c.q).add(c.pos), this.camera.position, dt, c.isPlayer ? Math.min(0.35, power * 0.2) : Math.min(0.5, power * 0.4));
@@ -466,7 +476,9 @@ export class World {
     // 予備の防壁：あぶないとき、一度だけ
     if (c.spare && c.hp > 0 && c.hp < c.maxHp * 0.3) { c.spare = false; c.sh = c.maxSh; this.shells.add(c, c.pos, c.radius * 1.7, { full: true, color: '#ffe3a0' }); this.hooks.say?.('予備の防壁が開いた'); }
     if (c.floor && c.hp <= c.maxHp * c.floor) { c.hp = c.maxHp * c.floor; if (!c.yielded) { c.yielded = true; this.hooks.yield?.(c); } return; }
-    if (c.hp <= 0) this.destroy(c, by);
+    if (c.hp <= 0) { this.destroy(c, by); return; }
+    // 星人の貨物船は、船体が半分をきると、荷を捨てて逃げる
+    if (c.meek && c.people && !c.spilled && c.hp < c.maxHp * 0.5 && (by?.isPlayer || by?.mate)) { c.spilled = true; this.hooks.spill?.(c); }
   }
   // 棘の防壁が割れるとき、まわりの敵をしびれさせる
   shockwave(c) { this.flashes.add(c.pos, '#d08bff', 10, 620, 0.5, { ring: true, power: 0.7 }); for (const o of this.crafts) if (!o.dead && !o.capital && this.foe(c.side, o.side) && o.pos.distanceTo(c.pos) < 320) { o.slowT = 5; this.hurt(o, c.maxSh * 0.25, { at: o.pos.clone(), by: c }); } }
@@ -647,6 +659,8 @@ export class World {
     c.throttle = clamp(d / 160, 0.5, 1.2); c.boosting = d > 260; this.turnTo(c, to.clone().addScaledVector(p.vel, 0.6), dt);
   }
   travel(c, dt) {
+    // 星人の護り手は、敵を見つけると向かっていく。港のそばでは撃たない
+    if (c.people && !c.meek && (c.seekT -= dt) <= 0) { c.seekT = 1; const foe = this.foesNear(c.pos, c.side, 1300); if (foe && foe.pos.distanceTo(this.station.pos) > 900) { c.ai = 'fighter'; c.home = c.pos.clone(); return; } }
     const d = c.pos.distanceTo(c.course);
     c.throttle = 1; c.boosting = this.time - c.hurtAt < 4; this.turnTo(c, this.around(c, t1.subVectors(c.course, c.pos).clone()), dt);
     if (d < (c.arrive || 380)) { if (c.stay) { c.ai = 'still'; c.arrived = true; } else c.remove(); }
@@ -657,7 +671,7 @@ export class World {
 
   // goal は { pos, r, name }。行き先の手前 r + 余白 で止まる
   // 襲われているか：近くに敵がいるか、撃たれたばかり。そのあいだは自動で飛べない
-  attacked() { return this.hostiles(1600).length > 0 || (this.time - (this.struckAt ?? -99) < 5 && this.hostiles(3200).length > 0); }
+  attacked() { return this.hostiles(1600).some((c) => !c.meek) || (this.time - (this.struckAt ?? -99) < 5 && this.hostiles(3200).length > 0); }
   startCruise(goal, done = null) {
     if (!this.player || this.player.dead) return;
     if (this.attacked()) { this.hooks.say?.('攻撃されている。自動航行は使えない'); return; }
@@ -670,7 +684,7 @@ export class World {
     const off = this.turnTo(p, this.around(p, to.clone()), dt);
     p.throttle = 1; p.boosting = false; p.fuel = Math.min(1, p.fuel + dt / 7);
     if (!c.going) { c.charge -= dt; if (c.charge <= 0 && off < 0.25) { c.going = true; this.hooks.sound?.('cruise'); } else if (far < stop) c.charge = 0; }
-    if (c.going) { const quick = p.stats.line === 'fast' ? TRAIT.fast.cruise : 1, goal = clamp((far - stop) * 1.5, p.speed, 1250 * quick); c.speed += clamp(goal - c.speed, -5200 * dt, 620 * quick * dt); p.vel.copy(p.fwd).multiplyScalar(c.speed); }
+    if (c.going) { const quick = (p.stats.line === 'fast' ? TRAIT.fast.cruise : 1) * (this.system.perk === 'swift' ? 1.7 : 1), goal = clamp((far - stop) * 1.5, p.speed, 1250 * quick); c.speed += clamp(goal - c.speed, -5200 * dt, 620 * quick * dt); p.vel.copy(p.fwd).multiplyScalar(c.speed); }
     if (this.attacked()) { this.stopCruise('攻撃された。自動航行を解除'); return; }
     if (input.cancel) { this.stopCruise('巡航を解除した'); return; }
     if (far < stop + 30) { const { done } = c; this.stopCruise(); done?.(); }
@@ -686,11 +700,13 @@ export class World {
     if (this.trafficT <= 0) {
       this.trafficT = rand(16, 34);
       if (this.id !== 'mimi' && this.crafts.filter((c) => c.ai === 'travel').length < 4) {
-        const out = Math.random() < 0.5, a = out ? this.station : this.gate, b = out ? this.gate : this.station;
+        const { people } = this.system, out = Math.random() < 0.5, a = out ? this.station : this.gate, b = out ? this.gate : this.station;
         const kind = Math.random() < 0.6 ? 'hauler' : Math.random() < law ? 'guard' : 'league';
         const start = a.pos.clone().lerp(b.pos, rand(0.1, 0.5)).add(scatter(260)).add(t1.set(0, 130, 0));
         const skin = kind === 'guard' ? null : traffic(this.id);
-        const c = this.spawn(kind, { at: start, skin, side: kind === 'guard' ? 'gov' : kind === 'hauler' ? 'civil' : 'league', ai: 'travel', level, look: t1.subVectors(b.pos, start).clone() });
+        const look = t1.subVectors(b.pos, start).clone(), guest = people ? pick([people, people, people, people, ...friendsOf(people)]) : Math.random() < 0.16 ? pick(this.visitors()) : null;
+        // 星人の星では、その星人と仲間の船が行きかう。人間の星にも、ときどき来る
+        const c = guest ? this.spawn(guest + (Math.random() < 0.6 ? 'H' : 'F'), { at: start, ai: 'travel', level, look }) : this.spawn(kind, { at: start, skin, side: kind === 'guard' ? 'gov' : kind === 'hauler' ? 'civil' : 'league', ai: 'travel', level, look });
         c.course = b.pos.clone().add(scatter(200));
       }
     }
@@ -703,11 +719,13 @@ export class World {
     if (!this.ambush && (near || Math.random() > pirates + 0.25 + 0.4 * this.heat)) return;
     this.hooks.encounter?.();
   }
-  // 海賊の小さな群れを、自分のまわりに出す
-  pack(n, { level = this.system.level, at, range = 1500, kinds = ['scrap', 'scrap', 'saw'] } = {}) {
+  // この星系の門とつながる星の、星人たち（襲ってくる星人は、人間の星までは来ない）
+  visitors() { const list = this.system.links.map((id) => SYSTEMS[id].people).filter((id) => id && !isHostile(this.s, id)); return list.length ? list : [null]; }
+  // 海賊（kinds を渡せば、ほかの船）の小さな群れを、自分のまわりに出す
+  pack(n, { level = this.system.level, at, range = 1500, kinds = null } = {}) {
     const center = at ? vec(at) : this.player.pos.clone().add(t1.copy(this.player.fwd).multiplyScalar(range * 0.7)).add(scatter(range * 0.6));
     const id = serial;
-    return Array.from({ length: n }, () => { const c = this.spawn(pick(level > 3 ? [...kinds, 'saw', 'brute'] : kinds), { at: center.clone().add(scatter(rand(40, 150))), level }); c.pack = id; return c; });
+    return Array.from({ length: n }, () => { const c = this.spawn(pick(kinds || ['scrap', 'scrap', 'saw', ...(level > 3 ? ['saw', 'brute'] : [])]), { at: center.clone().add(scatter(rand(40, 150))), level }); c.pack = id; return c; });
   }
 
   // クレイドルの砲台

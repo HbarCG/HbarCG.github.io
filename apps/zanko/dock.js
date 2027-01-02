@@ -1,5 +1,5 @@
 // AFTERGLOW：港の画面（市場・依頼・造船所・船団・酒場・クレイドル）と、星図。
-import { SYSTEMS, GOODS, MARKETS, HULLS, MAKERS, LINES, TUNING, SLOTS, GEAR, GRADES, QUIRKS, SHARES, gearOf, PILOTS, ROLES, MODULES, BASE, RANKS, ARK_PEOPLE, TRADE, rankOf, hops } from './data.js';
+import { SYSTEMS, GOODS, MARKETS, HULLS, MAKERS, LINES, TUNING, SLOTS, GEAR, GRADES, QUIRKS, SHARES, gearOf, PILOTS, ROLES, MODULES, BASE, RANKS, ARK_PEOPLE, TRADE, PEOPLES, BOND, PERKS, rankOf, hops } from './data.js';
 import * as S from './state.js';
 import * as F from './finds.js';
 import { picture } from './gallery.js';
@@ -106,7 +106,7 @@ const VIEWS = {
   bar(s, here) {
     const list = Object.entries(PILOTS).filter(([id, p]) => p.at === here && !s.pilots[id]), crew = Object.keys(s.pilots);
     const skill = (name, n) => `<span>${name}${pips(n)}</span>`;
-    return `${list.length ? `${head('FOR HIRE')}<ul class="list">${list.map(([id, p]) => `<li class="mate">${face(p.face)}<div><b>${p.name}</b>${more(`<small>${p.from}</small><p>「${p.line}」</p>`)}<p class="skills">${skill('戦い', p.fight)}${skill('商い', p.trade)}${skill('操船', p.fly)}</p></div><button type="button" data-do="hire:${id}" ${s.money < p.fee ? 'disabled' : ''}>雇う ${coin(p.fee)}</button></li>`).join('')}</ul>` : ''}
+    return `${peopleCards(s, here)}${list.length ? `${head('FOR HIRE')}<ul class="list">${list.map(([id, p]) => `<li class="mate">${face(p.face)}<div><b>${p.name}</b>${more(`<small>${p.from}</small><p>「${p.line}」</p>`)}<p class="skills">${skill('戦い', p.fight)}${skill('商い', p.trade)}${skill('操船', p.fly)}</p></div><button type="button" data-do="hire:${id}" ${s.money < p.fee || S.hireBlock(s, id) ? 'disabled' : ''}>${S.hireBlock(s, id) ? 'FRIEND から' : `雇う ${coin(p.fee)}`}</button></li>`).join('')}</ul>` : ''}
       ${broker(s, here)}
       ${crew.length ? `${head('CREW')}<ul class="list crew">${crew.map((id) => { const p = PILOTS[id], k = S.pilotSkill(s, id), ship = S.shipOf(s, id); return `<li class="mate">${face(p.face)}<div><b>${p.name}</b><small>LV.${k.level}${ship ? `　${HULLS[ship.hull].en}` : ''}</small></div></li>`; }).join('')}</ul>` : ''}
       ${rumor(s, here)}`;
@@ -167,7 +167,7 @@ function showroom(s, here) {
 function catalog(s) {
   const m = MAKERS[maker], list = Object.keys(HULLS).filter((id) => HULLS[id].maker === maker).sort((a, b) => HULLS[a].price - HULLS[b].price), mine = S.activeShip(s), have = (id) => s.ships.some((o) => o.hull === id);
   if (!picked || HULLS[picked].maker !== maker) picked = list[0];
-  const tabs = `<div class="makers">${Object.entries(MAKERS).filter(([id]) => id !== 'arsenale' || s.base).map(([id, o]) => `<button type="button" data-do="maker:${id}" style="--tone:${o.color}"${id === maker ? ' aria-current="true"' : ''} aria-label="${o.name}">${emblem(id)}</button>`).join('')}</div>`;
+  const tabs = `<div class="makers">${Object.entries(MAKERS).filter(([id]) => (id !== 'arsenale' || s.base) && (!PEOPLES[id] || s.met.includes(id))).map(([id, o]) => `<button type="button" data-do="maker:${id}" style="--tone:${o.color}"${id === maker ? ' aria-current="true"' : ''} aria-label="${o.name}">${emblem(id)}</button>`).join('')}</div>`;
   const where = F.placesOf(maker).filter((id) => s.open.includes(id)).map((id) => `<span class="${SHARES[id][maker] >= 50 ? 'much' : ''}">${SYSTEMS[id].en}<b>${SHARES[id][maker]}%</b></span>`).join('');
   const row = (id) => {
     const h = HULLS[id]; if (id !== picked) return `<li><button type="button" class="hull" data-do="look:${id}">${picture(id)}<span><b>${h.en}</b>${badge(h.line)}</span>${have(id) ? '<small>所有</small>' : ''}${coin(h.price)}</button></li>`;
@@ -183,6 +183,17 @@ function broker(s, here) {
   const o = F.intel(s, here), leads = s.leads || [];
   if (!leads.length && !o) return '';
   return `${head('INFORMANT')}${leads.length ? `<ul class="list">${leads.map((l) => `<li class="line"><div><b>${SYSTEMS[l.place].en}</b><small>${F.leadHint(l)}</small></div></li>`).join('')}</ul>` : ''}${o ? `<p class="line"><span class="rumor">いい船か、装備のありか</span><button type="button" data-do="intel" ${s.money < o.price ? 'disabled' : ''}>聞く ${coin(o.price)}</button></p>` : ''}`;
+}
+
+// 星人との仲。まんなかが「なんでもない」で、右へ行くほど親しい
+const bondName = (n) => (n <= BOND.attack ? 'HOSTILE' : n <= BOND.cold ? 'COLD' : n >= BOND.ally ? 'ALLY' : n >= BOND.friend ? 'FRIEND' : 'NEUTRAL');
+function bondBar(s, id) { const n = S.bondOf(s, id); return `<span class="bond ${bondName(n).toLowerCase()}" role="img" aria-label="好感 ${Math.round(n)}"><i style="left:${Math.min(50, 50 + n / 2)}%;width:${Math.abs(n) / 2}%"></i></span><em class="${bondName(n).toLowerCase()}">${bondName(n)}</em>`; }
+const crests = (list, mark) => (list.length ? `<span class="crests ${mark}" title="${mark === 'pal' ? '仲間' : '敵'}">${list.map((id) => `<span style="color:${PEOPLES[id].color}">${emblem(id)}</span>`).join('')}</span>` : '');
+function peopleCards(s, here) {
+  const host = SYSTEMS[here].people, known = Object.keys(PEOPLES).filter((id) => s.met.includes(id)); if (!known.length) return '';
+  const card = (id) => { const p = PEOPLES[id], cost = S.giftPrice(s, id), own = id === host, full = S.bondOf(s, id) >= BOND.easy;
+    return `<li class="people${own ? ' host' : ''}" style="--tone:${p.color}">${own ? face(p.face) : emblem(id)}<div><p class="top"><b>${p.en}</b>${crests(S.friendsOf(id), 'pal')}${crests(S.foesOf(id), 'foe')}</p><p class="bond-line">${bondBar(s, id)}</p>${own || wordy ? more(`<p>${p.name}。${p.line}</p>`) : ''}</div>${own && !full ? `<button type="button" data-do="gift:${id}" ${s.money < cost ? 'disabled' : ''}>贈り物 ${coin(cost)}</button>` : ''}</li>`; };
+  return `${head('PEOPLES')}${more(`<p class="hint">＋は仲間、×は敵。親しくなると、産物と船が安くなり、襲われたときに助けに来る。船を襲うと悪くなり、その敵には喜ばれる。贈り物と商いで上がるのは ${BOND.easy} まで。その先は、助けるか、依頼で。</p>`)}<ul class="list peoples">${[...known].sort((a, b) => (b === host) - (a === host)).map(card).join('')}</ul>`;
 }
 
 // 回り航路：これまで回った港と、ここで売ったときの上乗せ
@@ -240,6 +251,7 @@ const ACTIONS = {
   move: (id) => { const from = S.shipBy(game.s, +id); if (S.moveGear(game.s, S.shipBy(game.s, shipId), from, slot)) cue('loot'); else game.toast('積荷があふれるので、替えられない', 'bad'); },
   strip: (id) => { if (S.canStrip(id) && S.fitGear(game.s, S.shipBy(game.s, shipId), null, id)) cue('loot'); else game.toast('積荷があふれるので、外せない', 'bad'); },
   sellgear: (id) => { if (S.sellGear(game.s, id)) cue('coin'); },
+  gift: (id) => { if (S.giveGift(game.s, id)) { cue('ring'); game.toast(`${PEOPLES[id].en}　+`, 'good'); } },
   hire: (id) => { if (S.hire(game.s, id)) { cue('ring'); game.toast(`${PILOTS[id].name}「${PILOTS[id].join}」`, 'good'); } },
   store: (g) => { const put = S.storeIn(game.s, g, game.s.cargo[g] || 0); S.takeCargo(game.s, g, put); cue('loot'); if (!put) game.toast('資材庫がいっぱい', 'bad'); },
   unstore: (g) => { const n = S.addCargo(game.s, g, Math.floor(game.s.base.store[g])); game.s.base.store[g] -= n; if (n) cue('loot'); else game.toast('船倉がいっぱい', 'bad'); },
@@ -261,8 +273,8 @@ export function mapHtml(g, docked) {
   for (const [id, sys] of seen) for (const next of sys.links) if (id < next && s.open.includes(next)) lines.push(`<line x1="${sys.map[0]}" y1="${sys.map[1]}" x2="${SYSTEMS[next].map[0]}" y2="${SYSTEMS[next].map[1]}"/>`);
   const info = SYSTEMS[at], far = hops(here, at), cost = far * TRADE.fuel, jobs = s.jobs.filter((j) => j.system === at);
   const prices = Object.entries(s.seen[at] || {}).filter(([k]) => MARKETS[at][k] < 0.8 || MARKETS[at][k] > 1.3);
-  return `<div class="map-wrap"><svg viewBox="0 0 100 100" role="img" aria-label="辺境の星図"><g class="lanes">${lines.join('')}</g>${s.flags.dark ? '' : '<g class="amane"><path d="M8 10h12M14 4v12"/><text x="14" y="22">AUREA</text></g>'}${seen.map(([id, sys]) => `<g class="star${id === here ? ' here' : ''}${id === at ? ' picked' : ''}" data-star="${id}" tabindex="0" role="button" aria-label="${sys.name}"><circle class="touch" cx="${sys.map[0]}" cy="${sys.map[1]}" r="9"/><circle cx="${sys.map[0]}" cy="${sys.map[1]}" r="${id === here ? 2.6 : 2}"/>${goal?.system === id ? `<path class="flag" d="M${sys.map[0]} ${sys.map[1] - 9}l3 3l-3 3l-3-3z"/>` : ''}${s.jobs.some((j) => j.system === id) ? `<circle class="job" cx="${sys.map[0] + 5}" cy="${sys.map[1] - 3}" r="1.3"/>` : ''}<text x="${sys.map[0]}" y="${sys.map[1] + (id === here ? 12 : 8)}">${sys.en}</text></g>`).join('')}</svg>
-    <div class="map-info"><h3>${info.en}</h3>${more(`<p>${info.line}</p>`)}<p class="note">危険${pips(Math.min(6, info.level), 6)}${info.law > 0.5 ? '　臨検あり' : ''}</p>${goal?.system === at ? `<p class="tag">${goal.text}</p>` : ''}${jobs.map((j) => `<p class="tag job">${j.name}</p>`).join('')}${(s.leads || []).filter((l) => l.place === at).map((l) => `<p class="tag lead">${F.leadHint(l)}</p>`).join('')}${shareBar(at)}${prices.length && wordy ? `<p class="note">${prices.map(([k, n]) => `${GOODS[k].name}${n}`).join('　')}</p>` : ''}
+  return `<div class="map-wrap"><svg viewBox="-17 4 142 116" role="img" aria-label="辺境の星図"><g class="lanes">${lines.join('')}</g>${s.flags.dark ? '' : '<g class="amane"><path d="M8 10h12M14 4v12"/><text x="14" y="22">AUREA</text></g>'}${seen.map(([id, sys]) => `<g class="star${id === here ? ' here' : ''}${id === at ? ' picked' : ''}${s.visited.includes(id) ? '' : ' new'}"${sys.people ? ` style="--tone:${PEOPLES[sys.people].color}"` : ''} data-star="${id}" tabindex="0" role="button" aria-label="${sys.name}"><circle class="touch" cx="${sys.map[0]}" cy="${sys.map[1]}" r="9"/><circle cx="${sys.map[0]}" cy="${sys.map[1]}" r="${id === here ? 2.6 : 2}"/>${goal?.system === id ? `<path class="flag" d="M${sys.map[0]} ${sys.map[1] - 9}l3 3l-3 3l-3-3z"/>` : ''}${s.jobs.some((j) => j.system === id) ? `<circle class="job" cx="${sys.map[0] + 5}" cy="${sys.map[1] - 3}" r="1.3"/>` : ''}<text x="${sys.map[0]}" y="${sys.map[1] + (id === here ? 12 : 8)}">${sys.en}</text></g>`).join('')}</svg>
+    <div class="map-info"><h3>${info.en}</h3>${info.people ? `<p class="bond-line" style="--tone:${PEOPLES[info.people].color}">${emblem(info.people)}${s.met.includes(info.people) ? bondBar(s, info.people) : '<em>？</em>'}</p>` : ''}${more(`<p>${info.line}</p>`)}${info.perk ? `<p class="perk"><b>${PERKS[info.perk].en}</b>${PERKS[info.perk].text}</p>` : ''}<p class="note">危険${pips(Math.min(6, info.level), 6)}${info.law > 0.5 ? '　臨検あり' : ''}</p>${goal?.system === at ? `<p class="tag">${goal.text}</p>` : ''}${jobs.map((j) => `<p class="tag job">${j.name}</p>`).join('')}${(s.leads || []).filter((l) => l.place === at).map((l) => `<p class="tag lead">${F.leadHint(l)}</p>`).join('')}${shareBar(at)}${prices.length && wordy ? `<p class="note">${prices.map(([k, n]) => `${GOODS[k].name}${n}`).join('　')}</p>` : ''}
     ${at === here ? '' : `<button type="button" class="main" data-jump="${at}">跳躍 ${s.money < cost ? '（つけ）' : coin(cost)}</button>`}</div></div>`;
 }
 export const pickStar = (id) => { chosen = id; };

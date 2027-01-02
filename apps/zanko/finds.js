@@ -3,7 +3,7 @@
 // くじは「記録の種 seed・場所・時間の区切り」から作るので、同じ時間なら何度開いても同じ結果になる。
 // 覚えておくのは、もう買ったもの・見つけたものだけ（s.sold、s.found）。
 import { SYSTEMS, MAKERS, SHARES, HULLS, GEAR, MODS, QUIRKS, gearOf } from './data.js';
-import { shopTier, shopMaker, hullBlock, makeShip, addCargo } from './state.js';
+import { shopTier, shopMaker, shopRate, hullBlock, makeShip, addCargo } from './state.js';
 
 export const RESTOCK = 600;      // 店の品が入れかわるまでの秒数
 export const DRIFT = 540;        // 宇宙の信号が入れかわるまでの秒数
@@ -44,13 +44,13 @@ function pickGear(maker, low, high, r) {
 const slotOf = (s, span, shift = 0) => Math.floor((s.clock + shift) / span);
 // 港の品ぞろえ。標準品はいつもあり、そのほかは入れかわる。left は、次の入荷までの秒数
 export function stockOf(s, place) {
-  const w = slotOf(s, RESTOCK), r = dice(s.seed, place, w, 'stock'), tier = shopTier(s, place), home = shopMaker(place), sold = s.sold?.[place]?.w === w ? s.sold[place].list : [];
+  const w = slotOf(s, RESTOCK), r = dice(s.seed, place, w, 'stock'), tier = shopTier(s, place), home = shopMaker(place), sold = s.sold?.[place]?.w === w ? s.sold[place].list : [], rate = shopRate(s, place);
   const gear = [];
   for (let i = 0; i < 9; i += 1) {
     const high = Math.min(5, Math.max(2, tier) + (r() < 0.12 ? 1 : 0)), id = rollGear(pickGear(pickMaker(place, r), Math.max(1, high - 1), high, r), r);
-    if (!gear.some((o) => o.id === id)) gear.push({ id, lot: `g${i}`, price: Math.round((gearOf(id).price * (0.88 + r() * 0.3)) / 50) * 50 });
+    if (!gear.some((o) => o.id === id)) gear.push({ id, lot: `g${i}`, price: Math.round((gearOf(id).price * rate * (0.88 + r() * 0.3)) / 50) * 50 });
   }
-  const hulls = [], add = (hull, lot, quirk, used) => hulls.push({ hull, lot, quirk, used, price: Math.round((HULLS[hull].price * (used ? 0.66 + r() * 0.14 : quirk ? 1.22 : 1)) / 100) * 100 });
+  const hulls = [], add = (hull, lot, quirk, used) => hulls.push({ hull, lot, quirk, used, price: Math.max(HULLS[hull].price * 0.5 + 600, Math.round((HULLS[hull].price * rate * (used ? 0.66 + r() * 0.14 : quirk ? 1.22 : 1)) / 100) * 100) });
   for (const hull of Object.keys(HULLS)) if (HULLS[hull].maker === home) { const on = r() < 0.55, special = r() < 0.16, quirk = pick(Object.keys(QUIRKS), r); if (place === 'yuran' || HULLS[hull].price <= 40000 || on) add(hull, `h${hull}`, special ? quirk : null, false); }
   for (let i = 0; i < 3; i += 1) {
     // 1隻めは、手の届く値段の船にする
@@ -104,7 +104,7 @@ function somewhere(place, r) {
 export function signalsOf(s, place) {
   if (s.story.ch < 1) return [];   // はじめての飛行では、まだ出さない
   const w = slotOf(s, DRIFT, 200), r = dice(s.seed, place, w, 'signal'), done = s.found?.[place]?.w === w ? s.found[place].list : [], list = [];
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < (SYSTEMS[place].perk === 'graves' ? 6 : 3); i += 1) {
     const x = r(), kind = x < 0.52 ? 'wreck' : x < 0.78 ? 'cache' : 'trader', pos = somewhere(place, r), guard = kind === 'cache' ? 2 + Math.floor(r() * 2) : kind === 'wreck' && r() < 0.3 ? 2 : 0;
     list.push({ id: `${w}:${i}`, kind, pos, guard, ...(kind === 'trader' ? { maker: pickMaker(pick(Object.keys(SHARES), r), r) } : { load: treasure(s, place, kind, r) }) });
   }
