@@ -42,10 +42,10 @@ function ask(key, recipe, root = 0, urgent = false) {
 const toneOf = (inst, n, urgent) => { const t = INSTRUMENTS[inst], root = t.roots.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)); return ask(`${inst}:${root}`, t, root, urgent); };
 const drumOf = (name) => ask(`drum:${name}`, DRUMS[name]);
 const cueOf = (name, i, urgent) => ask(`cue:${name}:${i}`, CUES[name], 0, urgent);
-function prepare(song, mood) { const list = needs(song, mood); return [...list.drums.map(drumOf), ...list.tones.flatMap((k) => INSTRUMENTS[k].roots.map((n) => toneOf(k, n)))]; }
+function prepare(song, mood, dim) { const list = needs(song, mood, dim); return [...list.drums.map(drumOf), ...list.tones.flatMap((k) => INSTRUMENTS[k].roots.map((n) => toneOf(k, n)))]; }
 
 // 星団を移ったら、もう使わない楽器を捨てる（メモリを食わないように）
-function tidy(song) { const use = new Set(['calm', 'dock', 'fight', 'tale'].flatMap((m) => needs(song, m).tones)); for (const [key, o] of bank) { const k = key.split(':')[0]; if (INSTRUMENTS[k] && !use.has(k) && o.buffer) bank.delete(key); } }
+function tidy(song) { const use = new Set(['calm', 'dock', 'fight', 'tale'].flatMap((m) => needs(song, m, true).tones)); for (const [key, o] of bank) { const k = key.split(':')[0]; if (INSTRUMENTS[k] && !use.has(k) && o.buffer) bank.delete(key); } }
 
 // ─────────────────────────────── つなぎかた：音楽と効果音の2本の道と、共通の残響
 
@@ -68,22 +68,24 @@ class Mix {
 // 曲ひとつぶんの舞台。場面が変わると、舞台ごと消えていく
 class Stage {
   constructor(m, beat) {
-    const { c } = m; this.m = m; this.c = c; this.seats = {}; this.out = c.createGain(); this.out.connect(m.duck); this.hall = c.createGain(); this.hall.connect(m.duckHall);
+    const { c } = m; this.m = m; this.c = c; this.seats = {}; this.out = c.createGain(); this.out.connect(m.duck); this.lfo = c.createOscillator(); this.lfo.frequency.value = 5.1; this.lfo.start(); this.hall = c.createGain(); this.hall.connect(m.duckHall);
     this.echo = c.createDelay(2); this.echo.delayTime.value = Math.min(1.9, beat * 0.75); const back = c.createGain(), dark = c.createBiquadFilter(); back.gain.value = 0.36; dark.type = 'lowpass'; dark.frequency.value = 2400; this.echo.connect(dark).connect(back).connect(this.echo); dark.connect(this.out); dark.connect(this.hall);
   }
   seat(role) {
     if (!this.seats[role]) { const [v, x, wet, echo] = SEATS[role], g = this.c.createGain(), p = this.c.createStereoPanner(); g.gain.value = v; p.pan.value = x; g.connect(p).connect(this.out); for (const [n, to] of [[wet, this.hall], [echo, this.echo]]) if (n) { const s = this.c.createGain(); s.gain.value = n; p.connect(s).connect(to); } this.seats[role] = g; }
     return this.seats[role];
   }
-  note(role, inst, n, t, length, vel, { attack = 0, from = null } = {}) {
+  note(role, inst, n, t, length, vel, { attack = 0, from = null, sway = false } = {}) {
     const item = toneOf(inst, n), b = item.buffer, recipe = INSTRUMENTS[inst]; if (!b) return;
     const s = this.c.createBufferSource(), g = this.c.createGain(), rate = (k) => 2 ** ((k - item.root) / 12), top = vel * recipe.vol, rel = recipe.rel, end = t + length; s.buffer = b;
     if (from !== null) { s.playbackRate.setValueAtTime(rate(from), t); s.playbackRate.setTargetAtTime(rate(n), t, 0.09); } else s.playbackRate.value = rate(n);
+    // のばす音は、少したってから、弦や息のようにふるわせる
+    if (sway && recipe.loop && length > 0.7) { const d = this.c.createGain(), deep = s.playbackRate.value * 0.0045; d.gain.setValueAtTime(0, t); d.gain.setValueAtTime(0, t + 0.3); d.gain.linearRampToValueAtTime(deep, t + Math.min(1.3, length)); this.lfo.connect(d).connect(s.playbackRate); s.onended = () => { try { this.lfo.disconnect(d); } catch { /* もう外れている */ } }; }
     if (recipe.loop) { s.loop = true; s.loopStart = SEAM * 2; s.loopEnd = b.duration; const a = Math.max(0.03, Math.min(attack || 0.05, length * 0.6)); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(top, t + a); } else g.gain.setValueAtTime(top, t);
     g.gain.setTargetAtTime(0, end, rel / 3.5); s.connect(g).connect(this.seat(role)); s.start(t, recipe.loop ? SEAM * 2 + Math.random() * (b.duration - SEAM * 2) * 0.9 : 0); s.stop(end + rel * 1.6);
   }
   hit(name, t, vel) { const b = drumOf(name).buffer; if (!b) return; const s = this.c.createBufferSource(), g = this.c.createGain(); s.buffer = b; s.playbackRate.value = 0.98 + Math.random() * 0.04; g.gain.value = vel * DRUMS[name].vol; s.connect(g).connect(this.seat('drums')); s.start(Math.max(0, t)); }
-  fade(seconds) { const t = this.c.currentTime; for (const n of [this.out, this.hall]) { n.gain.setValueAtTime(n.gain.value, t); n.gain.setTargetAtTime(0, t, seconds / 3); } setTimeout(() => { this.out.disconnect(); this.hall.disconnect(); }, seconds * 1000 + 3000); }
+  fade(seconds) { const t = this.c.currentTime; for (const n of [this.out, this.hall]) { n.gain.setValueAtTime(n.gain.value, t); n.gain.setTargetAtTime(0, t, seconds / 3); } setTimeout(() => { this.out.disconnect(); this.hall.disconnect(); this.lfo.stop(); }, seconds * 1000 + 3000); }
 }
 
 // 人が画面に触れたときに呼ぶ（ブラウザは、触れる前に音を出すことを禁じている）
@@ -122,7 +124,7 @@ function compose() {
   if (!want) return;
   if (!stage) {
     if (tidied !== place.song) { tidied = place.song; if (!scene) tidy(SONGS[place.song] || SONGS.frontier); }
-    const [kind, id, dim] = want.split(':'), piece = new Piece(null, id, kind, { dim: Boolean(dim) }); stage = new Stage(mix, piece.beat); piece.play = stage; Object.assign(stage, { name: want, piece, parts: prepare(piece.song, kind), since: now, next: 0 });
+    const [kind, id, dim] = want.split(':'), piece = new Piece(null, id, kind, { dim: Boolean(dim) }); stage = new Stage(mix, piece.beat); piece.play = stage; Object.assign(stage, { name: want, piece, parts: prepare(piece.song, kind, Boolean(dim)), since: now, next: 0 });
   }
   const { piece } = stage; piece.level = heat;
   if (!stage.next) { if (now < started || (stage.parts.some((o) => !o.buffer && !o.broken) && now - stage.since < 9)) return; stage.next = now + 0.06; if (piece.mood !== 'fight' && !stage.spare) { stage.spare = true; prepare(SONGS[place.song] || SONGS.frontier, 'fight'); } }   // 次の戦いにそなえて、裏で焼いておく
@@ -196,7 +198,7 @@ class Air {
 export const lab = {
   bank, CUES, INSTRUMENTS, DRUMS, get state() { return { name: stage?.name, n: stage?.piece.n, level: stage?.piece.level, waiting: queue.length + baking, voices, context: context?.state }; },
   async song(id, kind, seconds, { strength = 1, dim = false, only = null } = {}) {
-    const c = new OfflineAudioContext(2, seconds * 32000, 32000), m = new Mix(c), piece = new Piece(null, id, kind, { dim }), list = prepare(piece.song, kind); while (list.some((o) => !o.buffer && !o.broken)) await new Promise((r) => setTimeout(r, 30));
+    const c = new OfflineAudioContext(2, seconds * 32000, 32000), m = new Mix(c), piece = new Piece(null, id, kind, { dim }), list = prepare(piece.song, kind, dim); while (list.some((o) => !o.buffer && !o.broken)) await new Promise((r) => setTimeout(r, 30));
     const s = new Stage(m, piece.beat); piece.play = only ? { note: (role, ...rest) => { if (role === only) s.note(role, ...rest); }, hit: (...rest) => { if (only === 'drums') s.hit(...rest); } } : s; piece.level = strength; for (let t = 0.05; t < seconds;) t += piece.bar(t); return c.startRendering();
   },
   async effect(name) { const list = [...Array(CUES[name].many || 1).keys()].map((i) => cueOf(name, i)); while (list.some((o) => !o.buffer && !o.broken)) await new Promise((r) => setTimeout(r, 10)); return list.map((o) => o.buffer); },

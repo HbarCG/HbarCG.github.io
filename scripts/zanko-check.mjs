@@ -275,6 +275,7 @@ console.log('■ ライセンスと設計図');
 for (const id of Object.keys(CLUSTERS)) {
   const song = SONGS[id]; if (!song) { check(false, `星団 ${id} の曲がない`); continue; }
   check(song.groups.reduce((a, b) => a + b) === song.beats * 4, `曲 ${id}：拍の区切りが合わない`);
+  check(song.parts.length === 4, `曲 ${id}：旋律が4つでない`);
   song.parts.forEach((p, n) => { check(p.chords.length === 8 && p.tune.length === 8, `曲 ${id}-${n}：8小節でない`); p.tune.forEach((bar, i) => check(Math.abs(bar.reduce((a, o) => a + o.l, 0) - song.beats) < 1e-9, `曲 ${id}-${n}：${i + 1}小節めの拍が合わない`)); });
   for (const mood of ['calm', 'dock', 'fight', 'tale', 'reunion', 'ending']) { const list = needs(song, mood); check(list.tones.every((k) => INSTRUMENTS[k]) && list.drums.every((k) => DRUMS[k]), `曲 ${id}（${mood}）：ない楽器を使っている`); }
 }
