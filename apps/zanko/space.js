@@ -93,7 +93,7 @@ export class World {
     for (const c of this.crates) this.scene.remove(c.mesh);
     this.setFinds([]);
     this.crafts = []; this.missiles = []; this.crates = []; this.bolts.clear();
-    this.player = null; this.target = null; this.cruise = null; this.sites = [];
+    this.player = null; this.target = null; this.cruise = null; this.sites = []; this.heat = 0; this.ambush = false; this.struckAt = -99;
   }
 
   enter(id, s) {
@@ -445,7 +445,7 @@ export class World {
   hurt(c, dmg, { at, by, vsShield = 1, vsHull = 1, pierce = 0, slow = 0, leech = 0, from = null } = {}) {
     if (c.dead) return;
     if (c.proof) { this.flashes.add(at || c.pos, '#fff2c8', 3, 12, 0.2); if (by?.isPlayer) this.hooks.proof?.(c); return; }
-    c.hurtAt = this.time; c.by = by || c.by;
+    c.hurtAt = this.time; c.by = by || c.by; if (c.isPlayer && by) this.struckAt = this.time;
     if (by?.isPlayer) this.hooks.sound?.('tick');
     if (c.isPlayer || c.mate) dmg *= c.ease || 1;
     // 重砲の船は、正面から受ける弾に強い
@@ -656,10 +656,11 @@ export class World {
   // ─────────────────────────────── 自動航行（巡航）
 
   // goal は { pos, r, name }。行き先の手前 r + 余白 で止まる
+  // 襲われているか：近くに敵がいるか、撃たれたばかり。そのあいだは自動で飛べない
+  attacked() { return this.hostiles(1600).length > 0 || (this.time - (this.struckAt ?? -99) < 5 && this.hostiles(3200).length > 0); }
   startCruise(goal, done = null) {
     if (!this.player || this.player.dead) return;
-    const near = this.hostiles(1400);
-    if (near.length) { this.hooks.say?.('敵が近くて、巡航に入れない'); return; }
+    if (this.attacked()) { this.hooks.say?.('攻撃されている。自動航行は使えない'); return; }
     this.cruise = { goal, done, charge: 1.1, going: false, speed: this.player.speed };
     this.hooks.sound?.('charge');
   }
@@ -670,7 +671,7 @@ export class World {
     p.throttle = 1; p.boosting = false; p.fuel = Math.min(1, p.fuel + dt / 7);
     if (!c.going) { c.charge -= dt; if (c.charge <= 0 && off < 0.25) { c.going = true; this.hooks.sound?.('cruise'); } else if (far < stop) c.charge = 0; }
     if (c.going) { const quick = p.stats.line === 'fast' ? TRAIT.fast.cruise : 1, goal = clamp((far - stop) * 1.5, p.speed, 1250 * quick); c.speed += clamp(goal - c.speed, -5200 * dt, 620 * quick * dt); p.vel.copy(p.fwd).multiplyScalar(c.speed); }
-    if (this.hostiles(1300).length) { this.stopCruise('敵がいる。巡航を解除した'); return; }
+    if (this.attacked()) { this.stopCruise('攻撃された。自動航行を解除'); return; }
     if (input.cancel) { this.stopCruise('巡航を解除した'); return; }
     if (far < stop + 30) { const { done } = c; this.stopCruise(); done?.(); }
   }
@@ -695,8 +696,11 @@ export class World {
     }
     this.encounterT -= dt;
     if (this.encounterT > 0 || this.hostiles(3000).length) return;
-    this.encounterT = (rand(50, 105) / (0.45 + pirates)) * (p.stats.line === 'stealth' ? TRAIT.stealth.meet : 1);
-    if (p.pos.distanceTo(this.station.pos) < 900 || Math.random() > pirates + 0.25) return;
+    const near = p.pos.distanceTo(this.station.pos) < 900;
+    if (this.ambush && near) return;                        // 待ち伏せは、港を離れてから
+    // 積荷が高いほど（heat）、早く・かならず来る
+    this.encounterT = (rand(50, 105) / (0.45 + pirates) / (1 + 1.5 * this.heat)) * (p.stats.line === 'stealth' ? TRAIT.stealth.meet : 1);
+    if (!this.ambush && (near || Math.random() > pirates + 0.25 + 0.4 * this.heat)) return;
     this.hooks.encounter?.();
   }
   // 海賊の小さな群れを、自分のまわりに出す

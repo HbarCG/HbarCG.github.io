@@ -14,7 +14,7 @@ export const SYSTEMS = {
     gate: [600, 120, 900], belt: [2900, -200, -2300],
   },
   kantera: {
-    en: 'CANTERA', name: 'カンテラ', line: '鉱石を掘る人びとの灯りだけが、岩のあいだに光る。', map: [45, 84], links: ['halba', 'kurose'],
+    en: 'CANTERA', name: 'カンテラ', line: '鉱石を掘る人びとの灯りだけが、岩のあいだに光る。', map: [45, 84], links: ['halba', 'kurose', 'ordona'],
     law: 0.3, pirates: 0.6, level: 2,
     sky: { a: '#10161c', b: '#3f5148', c: '#4c3a1f', density: 0.65, seed: 11 },
     sun: { dir: [-0.5, 0.28, -0.72], color: '#ffe9c9', power: 2.7, size: 1500 },
@@ -32,7 +32,7 @@ export const SYSTEMS = {
     gate: [500, 100, 900], belt: [-2800, 300, -1900],
   },
   ordona: {
-    en: 'ORDONA', name: 'オルドナ', line: '総督府の星。白い塔が、帝星の方角を向いて立つ。', map: [62, 42], links: ['halba', 'mizuho', 'mimi'],
+    en: 'ORDONA', name: 'オルドナ', line: '総督府の星。白い塔が、帝星の方角を向いて立つ。', map: [62, 42], links: ['halba', 'mizuho', 'kantera', 'kurose', 'mimi'],
     law: 1, pirates: 0.1, level: 3,
     sky: { a: '#0d1026', b: '#41508c', c: '#8c7a4a', density: 0.55, seed: 37 },
     sun: { dir: [-0.65, 0.5, 0.4], color: '#eef2ff', power: 3.4, size: 1900 },
@@ -41,7 +41,7 @@ export const SYSTEMS = {
     gate: [-400, 200, 900], belt: [3100, -400, -2600],
   },
   kurose: {
-    en: 'NOX', name: 'ノクス', line: '法のとどかない星雲。船の墓場が、そのまま街になった。', map: [74, 76], links: ['kantera', 'yuran', 'mimi'],
+    en: 'NOX', name: 'ノクス', line: '法のとどかない星雲。船の墓場が、そのまま街になった。', map: [74, 76], links: ['kantera', 'ordona', 'yuran', 'mimi'],
     law: 0, pirates: 1, level: 4,
     sky: { a: '#1a0712', b: '#7a2c40', c: '#2a1a4c', density: 0.82, seed: 51 },
     sun: { dir: [0.2, 0.18, -0.95], color: '#ff9d86', power: 2.5, size: 3400 },
@@ -102,16 +102,20 @@ export const GOODS = {
   relic: { name: '帝都の遺物', base: 340, depth: 60, banned: true },
 };
 
-// 値段の倍率。1より小さいと、その港の産物で安い。書いていない荷は扱わない
+// 値段の倍率。1より小さいと、その港の産物で安い。書いていない荷は扱わない。
+// 港の産物は「となりのとなり」ではなく、次の1港だけが高く買う。だから、往復より三角に回るほうがもうかる：
+//   HALBA 日用品 → VERDA 果実酒・食料 → ORDONA 医薬品 → HALBA
+//   CANTERA 鉄材・鉱石 → ORDONA 医薬品 → NOX 機械部品 → CANTERA
 export const MARKETS = {
-  halba: { water: 1, ore: 1.15, food: 1, metal: 0.95, wares: 0.68, parts: 1.05, medicine: 1.05, wine: 1.1, relic: 1.3 },
-  kantera: { water: 0.6, ore: 0.5, food: 1.65, metal: 0.62, wares: 1.4, parts: 1.45, medicine: 1.45, wine: 1.4, arms: 1.45 },
-  mizuho: { water: 1.5, food: 0.5, metal: 1.45, wares: 1.3, parts: 1.5, medicine: 0.95, wine: 0.6 },
-  ordona: { water: 1.6, ore: 1.75, food: 1.45, metal: 1.35, wares: 1.15, parts: 0.62, medicine: 0.62, wine: 1.55, relic: 1.75 },
-  kurose: { water: 1.3, food: 1.5, metal: 1.15, wares: 1.45, parts: 1.3, medicine: 1.7, wine: 1.35, arms: 0.6, relic: 0.62 },
+  halba: { water: 1, ore: 1.15, food: 0.95, metal: 0.95, wares: 0.6, parts: 1.2, medicine: 1.5, wine: 0.9, relic: 1.3 },
+  kantera: { water: 0.6, ore: 0.5, food: 1.45, metal: 0.58, wares: 1.4, parts: 1.65, medicine: 1.0, wine: 1.1, arms: 1.45 },
+  mizuho: { water: 1.5, food: 0.5, metal: 1.3, wares: 1.75, parts: 1.3, medicine: 0.85, wine: 0.6 },
+  ordona: { water: 1.3, ore: 1.75, food: 1.5, metal: 1.6, wares: 0.85, parts: 0.9, medicine: 0.62, wine: 1.55, relic: 1.75 },
+  kurose: { water: 1.3, food: 1.3, metal: 0.9, wares: 1.3, parts: 0.62, medicine: 1.65, wine: 1.2, arms: 0.6, relic: 0.62 },
   yuran: { water: 1.35, ore: 1.3, food: 1.35, metal: 1.3, wares: 1.35, parts: 1.25, medicine: 1.3, wine: 1.3 },
 };
-export const TRADE = { sellShare: 0.94, swing: 0.5, settle: 260, fuel: 30 };
+// loop は回り航路の上乗せ（3港めの割合・1港ごとの増え方・上限）。quiet は海賊が目をつけはじめる積荷の値うち、heat はその伸び方
+export const TRADE = { sellShare: 0.94, swing: 0.5, settle: 260, fuel: 30, loop: 0.05, loopUp: 0.01, loopMax: 0.1, quiet: 900, heat: 1.7 };
 
 // 船と装備は catalog.js にある。ここからも読めるようにしておく
 export * from './catalog.js';

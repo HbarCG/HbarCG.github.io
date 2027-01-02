@@ -31,6 +31,44 @@ for (const hull of ['kasasagi', 'oozuno', 'kurogane']) {
   check(rate > 60 && rate < 9000, `${hull} の交易の稼ぎが極端`);
 }
 
+// 1b. 往復と三角：同じ2港を行き来するより、3港を回るほうがもうかるか（荷は、いちばん得なものから詰める）
+console.log('■ 往復と三角貿易（毎分のもうけ）');
+{
+  const legal = (from, to) => Object.keys(MARKETS[from]).filter((g) => MARKETS[to][g] && !GOODS[g].banned);
+  const run = (hull, money, route, bonus = true) => {
+    const s = S.newGame(); s.ships[0].hull = hull; s.money = money; let time = 0;
+    for (let k = 0; time < 1200; k += 1) {
+      const here = route[k % route.length], to = route[(k + 1) % route.length], chunk = Math.max(1, Math.ceil(S.cargoRoom(s) / 12));
+      while (S.cargoRoom(s) > 0) {
+        const n = Math.min(chunk, S.cargoRoom(s)), gain = (g) => S.bill(s, to, g, (s.cargo[g] || 0) + n, true) - S.bill(s, to, g, s.cargo[g] || 0, true) - S.bill(s, here, g, n);
+        const best = legal(here, to).filter((g) => S.bill(s, here, g, n) <= s.money - 60).sort((a, b) => gain(b) - gain(a))[0]; if (!best || gain(best) <= 0) break; S.buyGoods(s, here, best, n);
+      }
+      s.money -= 30 * hops(here, to); time += 55; S.tick(s, 55); if (!bonus) s.loop = [];
+      for (const [g, n] of Object.entries(s.cargo)) S.sellGoods(s, to, g, n);
+    }
+    return (s.money - money) / 20;
+  };
+  const pairs = [], rings = []; for (const a of PORTS) for (const b of PORTS) { if (a < b) pairs.push([a, b]); for (const c of PORTS) if (a < b && a < c && b !== c) rings.push([a, b, c]); }
+  const name = (route) => route.map((id) => SYSTEMS[id].en).join('→');
+  for (const [hull, money] of [['kasasagi', 1200], ['oozuno', 20000], ['kurogane', 60000]]) {
+    const rank = (list) => list.map((r) => [run(hull, money, r), r]).sort((a, b) => b[0] - a[0]), two = rank(pairs), three = rank(rings), bare = run(hull, money, three[0][1], false);
+    console.log(`  ${HULLS[hull].en.padEnd(8)} 往復 ${Math.round(two[0][0])}（${name(two[0][1])}）　三角 ${three.slice(0, 3).map(([v, r]) => `${Math.round(v)}（${name(r)}）`).join('・')}　上乗せなしなら ${Math.round(bare)}`);
+    check(three[0][0] > two[0][0] * 1.2, `${hull}：三角貿易が、往復より2割以上もうからない`); check(three[1][0] > two[0][0], `${hull}：もうかる三角が、ひとつしかない`); check(three[0][0] < two[0][0] * 2.2, `${hull}：三角貿易がもうかりすぎる`);
+  }
+}
+
+// 1c. 回り航路の上乗せ・積荷の狙われやすさ・装備の付け替え
+{
+  const s = S.newGame(); s.money = 1e6; const sell = (at) => { S.addCargo(s, 'food', 2); s.paid = { food: 2 }; return S.sellGoods(s, at, 'food', 2).bonus; };
+  check([sell('halba'), sell('mizuho')].every((b) => b === 0) && sell('ordona') > 0 && sell('halba') > 0, '3港めから、上乗せがつかない'); check(S.loopRate(s, 'ordona') === 0, '往復しても、上乗せが切れない');
+  for (const at of ['mizuho', 'ordona', 'halba', 'mizuho', 'ordona', 'halba', 'mizuho', 'ordona', 'halba']) sell(at); check(S.loopRate(s, 'mizuho') <= 0.1, '上乗せが上限をこえる');
+  s.cargo = {}; const heats = [[{}, 0], [{ food: 14 }, 0], [{ wine: 14 }], [{ medicine: 120 }], [{ medicine: 420 }]].map(([cargo]) => { s.cargo = cargo; return S.heat(s); });
+  check(heats[0] === 0 && heats[1] === 0 && heats.every((h, i) => !i || h >= heats[i - 1]) && heats[2] > 0.1 && heats[4] > 0.9, '積荷の値うちと、狙われやすさが合わない'); console.log(`  狙われやすさ　食料14個 ${heats[1].toFixed(2)}・果実酒14個 ${heats[2].toFixed(2)}・医薬品120個 ${heats[3].toFixed(2)}・医薬品420個 ${heats[4].toFixed(2)}`);
+  s.cargo = {}; const mine = S.activeShip(s), other = S.makeShip(9, 'oozuno'); s.ships.push(other); Object.assign(other.fit, { gun: 'pulse3', plate: 'plate2' }); const count = () => JSON.stringify([...s.stash, ...s.ships.flatMap((o) => Object.values(o.fit))].filter(Boolean).sort()), before = count();
+  check(S.moveGear(s, mine, other, 'gun') && mine.fit.gun === 'pulse3' && other.fit.gun === 'pulse1', '主砲を付け替えられない'); check(S.moveGear(s, mine, other, 'plate') && mine.fit.plate === 'plate2' && !other.fit.plate, '装甲を移せない');
+  check(S.fitGear(s, mine, null, 'plate') && s.stash.includes('plate2') && !mine.fit.plate, '装甲を外せない'); check(!S.moveGear(s, mine, other, 'plate') && count() === before, '付け替えで、装備が増えるか減るかする');
+}
+
 // 2. 人にまかせる：同じ船・同じ20分
 console.log('■ 乗り手にまかせた交易');
 for (const [hull, pilot] of [['kasasagi', 'kei'], ['oozuno', 'kujuku'], ['oozuno', 'miro'], ['oozuno', 'orga']]) {

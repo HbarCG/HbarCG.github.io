@@ -14,7 +14,7 @@ export function newGame() {
     market: {}, seen: {}, visited: ['halba'], open: ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'],
     pilots: {}, guild: 0, boards: {}, jobs: [], nextJob: 1,
     base: null, story: { ch: 0, stage: 0 }, flags: {}, log: [],
-    stats: { kills: 0, bounties: 0, trades: 0, profit: 0, mined: 0, fleet: 0, jumps: 0, lost: 0 },
+    stats: { kills: 0, bounties: 0, trades: 0, profit: 0, mined: 0, fleet: 0, jumps: 0, lost: 0 }, loop: [],
     opts: { invert: false, autofire: null, light: null, assist: true },
   };
 }
@@ -80,6 +80,9 @@ export function shipStats(ship) {
 // ─────────────────────────────── 荷と市場
 
 export const cargoUsed = (s) => Object.values(s.cargo).reduce((a, b) => a + b, 0);
+// 積荷の値うちと、海賊に狙われやすさ（0〜1）。値うちが10倍になるごとに、ぐっと上がる
+export const cargoValue = (s) => Object.entries(s.cargo).reduce((sum, [good, n]) => sum + GOODS[good].base * n, 0);
+export const heat = (s) => clamp(Math.log10(Math.max(1, cargoValue(s)) / TRADE.quiet) / TRADE.heat, 0, 1);
 export const cargoRoom = (s) => shipStats(activeShip(s)).cargo - cargoUsed(s);
 
 // 市場の厚み。貨物の船で売り買いすると、値が動きにくい
@@ -120,18 +123,28 @@ export function buyGoods(s, place, good, n) {
   remember(s, place);
   return cost;
 }
+// 回り航路：もうけて売った港の並び。直前の2港とちがう港へ回りつづけるかぎり延び、往復すると切れる
+const nextLoop = (s, place) => { const loop = s.loop || []; return loop.at(-1) === place ? loop : loop.slice(-2).includes(place) ? [loop.at(-1), place] : [...loop, place].slice(-12); };
+// 3港めから、売り上げに上乗せがつく
+export const loopRate = (s, place) => { const n = nextLoop(s, place).length; return n < 3 ? 0 : Math.min(TRADE.loopMax, TRADE.loop + TRADE.loopUp * (n - 3)); };
+// 売ったときの受け取りと、もうけ。上乗せは、仕入れた荷をもうけて売るときだけ
+export function saleOf(s, place, good, n) {
+  const have = s.cargo[good] || 0, plain = bill(s, place, good, n, true), spent = have ? Math.round(((s.paid?.[good] || 0) * n) / have) : 0;
+  const fair = spent > 0 && plain > spent, bonus = fair ? Math.round(plain * loopRate(s, place)) : 0;
+  return { gain: plain + bonus, bonus, spent, loop: fair };
+}
 export function sellGoods(s, place, good, n) {
   const have = s.cargo[good] || 0;
   if (n <= 0 || n > have) return false;
-  const gain = bill(s, place, good, n, true);
-  const spent = Math.round(((s.paid?.[good] || 0) * n) / have);
+  const { gain, spent, bonus, loop } = saleOf(s, place, good, n);
+  if (loop) s.loop = nextLoop(s, place);
   s.money += gain;
   takeCargo(s, good, n);
   push(s, place, good, -n / depthOf(s, place, good, activeShip(s)));
   s.stats.trades += 1;
   s.stats.profit += gain - spent;
   remember(s, place);
-  return { gain, profit: gain - spent };
+  return { gain, bonus, profit: gain - spent };
 }
 // 積荷を減らす（売る・納める・失う）。仕入れ値の記録も同じ割合で減らす
 export function takeCargo(s, good, n) {
@@ -185,6 +198,15 @@ export function fitGear(s, ship, id, slot = gearOf(id)?.slot) {
   }
   if (old) s.stash.push(old);
   return true;
+}
+// 砲・防壁・機関は、どの船にもいるので、外したままにはできない
+export const canStrip = (slot) => !['gun', 'shield', 'engine'].includes(slot);
+// ほかの船が付けている装備と、取りかえる（こちらが空なら、もらうだけ）
+export function moveGear(s, ship, from, slot) {
+  const swap = () => { [ship.fit[slot], from.fit[slot]] = [from.fit[slot] || null, ship.fit[slot] || null]; };
+  if (ship === from || !from.fit[slot] || (!ship.fit[slot] && !canStrip(slot))) return false;
+  swap(); if (cargoRoom(s) >= 0) return true;
+  swap(); return false;                                  // 乗っている船の棚が外れて、荷があふれる
 }
 export const resale = (id) => Math.round(gearOf(id).price * 0.5);
 export function sellGear(s, id) {
