@@ -219,6 +219,10 @@ export function addCargo(s, good, n) {
   if (put > 0) s.cargo[good] = (s.cargo[good] || 0) + put;
   return Math.max(0, put);
 }
+// 配達で預かった荷。船倉を使うが、自分の荷ではないので売れない
+export const parcels = (s) => s.jobs.filter((job) => s.cargo[`box${job.id}`]);
+// その荷を扱う港のうち、知っている範囲でいちばん近い所
+export const nearestMarket = (s, good, from) => s.open.filter((id) => id !== from && MARKETS[id]?.[good] && (id !== 'yuran' || s.base) && !isHostile(s, SYSTEMS[id].people)).sort((a, b) => hops(from, a) - hops(from, b))[0] || null;
 // 立ち寄った港の値段を覚える。ほかの港で売り先を考える手がかりになる
 export function remember(s, place) {
   s.seen[place] = {};

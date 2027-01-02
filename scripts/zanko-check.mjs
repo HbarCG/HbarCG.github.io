@@ -148,6 +148,8 @@ for (let k = 0; k < 200; k += 1) { const s = S.newGame(); for (const id of PORTS
 console.log('■ 止まらないこと');
 {
   let box = 0; for (let k = 0; k < 60; k += 1) { const s = S.newGame(); s.ships[0].hull = 'umiu'; for (const job of S.board(s, 'halba')) if (job.kind === 'deliver' && !S.acceptJob(s, 'halba', job.id)) { box += 1; check(S.heat(s) === 0 && S.cargoUsed(s) === job.n, '配達の荷を積むと、計算が落ちる'); } } check(box > 20, '配達の依頼を試せていない');
+  // 受ける・届ける・やめるのあと、持ち主のない荷が船倉に残らない
+  for (let k = 0; k < 60; k += 1) { const s = S.newGame(); s.ships[0].hull = 'umiu'; for (const job of S.board(s, 'halba')) if (job.kind === 'deliver') S.acceptJob(s, 'halba', job.id); const list = S.parcels(s); check(S.cargoUsed(s) === list.reduce((n, job) => n + job.n, 0), '船倉の荷に、画面に出ないものがある'); for (const job of list) if (k % 2) S.dropJob(s, job.id); else S.deliverJobs(s, job.system); check(S.cargoUsed(s) === 0, '配達が終わっても、荷が船倉に残る'); }
   const s = S.newGame(); s.visited = Object.keys(SYSTEMS); S.reveal(s); for (const pilot of Object.keys(PILOTS).slice(0, 3)) { const ship = S.makeShip(s.nextUid++, 'umiu'); Object.assign(ship, { pilot, role: 'trade' }); s.pilots[pilot] = { xp: 5 }; s.ships.push(ship); }
   const from = performance.now(); for (let t = 0; t < 450; t += 1) { s.money = 10; S.tick(s, 4); } const ms = performance.now() - from; console.log(`  お金のない交易船3隻の30分ぶん　${Math.round(ms)}ミリ秒`); check(ms < 6000, '留守のあいだの計算が重すぎる');
   const keep = globalThis.localStorage; let text = ''; globalThis.localStorage = { getItem: () => text, setItem() {}, removeItem() {} };

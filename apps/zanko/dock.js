@@ -69,18 +69,20 @@ function draw(quiet) {
 const VIEWS = {
   // ── 市場
   market(s, here) {
-    const goods = Object.keys(GOODS).filter((g) => S.quote(s, here, g) || s.cargo[g]);
-    return `${loopLine(s, here)}<table class="market"><tbody>${goods.map((g) => {
+    // 配達で預かった荷（触れると JOBS へ）と、ここでは売れない荷を、上に出す。船倉を何が使っているか分かるように
+    const goods = Object.keys(GOODS).filter((g) => S.quote(s, here, g) || s.cargo[g]).sort((a, b) => Boolean(S.quote(s, here, a)) - Boolean(S.quote(s, here, b)));
+    const boxes = S.parcels(s).map((job) => `<tr data-do="tab:jobs" class="parcel" tabindex="0"><th>${GOODS[job.good]?.name || '預かり荷'}<span class="have">×${job.n}</span></th><td><em>配達</em></td><td>→ ${SYSTEMS[job.system].en}</td></tr>`).join('');
+    return `${loopLine(s, here)}<table class="market"><tbody>${boxes}${goods.map((g) => {
       const q = S.quote(s, here, g), have = s.cargo[g] || 0, far = S.bestSale(s, g, here), rate = q ? q.buy / GOODS[g].base : 1, gain = q && far ? far.price - q.buy : 0;
       // 右はしは、ここより高く売れる港と、その差
-      const best = far && (gain > 0 || !q) ? `${SYSTEMS[far.place].en} <span class="gain">${q ? `+${gain}` : far.price}</span>` : '';
-      return `<tr data-do="row:${g}" class="${row === g ? 'open' : ''}" tabindex="0"><th>${GOODS[g].name}${have ? `<span class="have">×${have}</span>` : ''}${GOODS[g].banned ? '<em>禁制</em>' : ''}</th><td>${q ? `<b class="${rate < 0.8 ? 'cheap' : rate > 1.25 ? 'dear' : ''}">${q.buy}</b>${q.mood > 0.12 ? '<i class="up" aria-label="値上がり">▲</i>' : q.mood < -0.12 ? '<i class="down" aria-label="値下がり">▼</i>' : ''}` : '—'}</td><td>${best}</td></tr>${row === g && q ? '<tr class="trade"><td colspan="3" id="trade"></td></tr>' : ''}`;
-    }).join('')}</tbody></table>${s.stats.trades || row ? '' : '<p class="hint">荷に触れて、売り買い</p>'}${S.heat(s) > 0.1 ? `<p class="line heat">狙われやすさ${pips(Math.round(S.heat(s) * 5))}</p>` : ''}${more('<p class="hint">右は、ここより高く売れる港と、その差。一度にたくさん動かすほど、値段は不利になる。</p><p class="hint">LOOP：もうけて売る港を3つ以上回すと、売り上げに上乗せがつく。同じ2港の往復では切れる。</p><p class="hint">積荷の総額が高いほど、海賊に狙われる。</p>')}`;
+      const near = !q && !far && S.nearestMarket(s, g, here), best = far && (gain > 0 || !q) ? `${SYSTEMS[far.place].en} <span class="gain">${q ? `+${gain}` : far.price}</span>` : near ? SYSTEMS[near].en : '';
+      return `<tr data-do="row:${g}" class="${row === g ? 'open' : ''}${q ? '' : ' away'}" tabindex="0"><th>${GOODS[g].name}${have ? `<span class="have">×${have}</span>` : ''}${GOODS[g].banned ? '<em>禁制</em>' : ''}</th><td>${q ? `<b class="${rate < 0.8 ? 'cheap' : rate > 1.25 ? 'dear' : ''}">${q.buy}</b>${q.mood > 0.12 ? '<i class="up" aria-label="値上がり">▲</i>' : q.mood < -0.12 ? '<i class="down" aria-label="値下がり">▼</i>' : ''}` : '—'}</td><td>${best}</td></tr>${row === g && q ? '<tr class="trade"><td colspan="3" id="trade"></td></tr>' : ''}`;
+    }).join('')}</tbody></table>${s.stats.trades || row ? '' : '<p class="hint">荷に触れて、売り買い</p>'}${S.heat(s) > 0.1 ? `<p class="line heat">狙われやすさ${pips(Math.round(S.heat(s) * 5))}</p>` : ''}${more('<p class="hint">右は、ここより高く売れる港と、その差。値段のない荷は、この港では売れない。一度にたくさん動かすほど、値段は不利になる。</p><p class="hint">LOOP：もうけて売る港を3つ以上回すと、売り上げに上乗せがつく。同じ2港の往復では切れる。</p><p class="hint">積荷の総額が高いほど、海賊に狙われる。</p>')}`;
   },
   // ── 依頼
   jobs(s, here) {
     const rank = rankOf(s.guild), next = RANKS[rank + 1];
-    const card = (job, mine) => `<li class="line job"><div><b>${job.name}</b><small>${SYSTEMS[job.system].en}${job.kind === 'deliver' ? '' : `<span class="stars">LV.${job.level}</span>`}${job.kind === 'sweep' && mine ? ` ${job.done}/${job.want}` : ''}</small>${more(`<p>${job.text}</p>`)}</div>${coin(job.pay)}<button type="button" data-do="${mine ? 'drop' : 'take'}:${job.id}">${mine ? 'やめる' : '受ける'}</button></li>`;
+    const card = (job, mine) => `<li class="line job"><div><b>${job.name}</b><small>${SYSTEMS[job.system].en}${job.kind === 'deliver' ? '' : `<span class="stars">LV.${job.level}</span>`}${job.kind === 'sweep' && mine ? ` ${job.done}/${job.want}` : ''}${job.kind === 'deliver' ? `<span class="load" title="使う船倉">${kind('cargo')}${job.n}</span>` : ''}</small>${more(`<p>${job.text}</p>`)}</div>${coin(job.pay)}<button type="button" data-do="${mine ? 'drop' : 'take'}:${job.id}">${mine ? 'やめる' : '受ける'}</button></li>`;
     return `<p class="rank"><b>${RANKS[rank].name}</b>${next ? `<small>${next.name} まで ${next.points - s.guild}</small>` : ''}</p>${s.jobs.length ? `${head('ACTIVE')}<ul class="list">${s.jobs.map((j) => card(j, true)).join('')}</ul>${head('BOARD')}` : ''}<ul class="list">${S.board(s, here).map((j) => card(j)).join('') || '<li class="empty">依頼なし</li>'}</ul>`;
   },
   // ── 造船所
@@ -260,7 +262,7 @@ function paintTrade() {
 const ACTIONS = {
   again: () => { dispatchEvent(new Event('zanko-again')); return 'keep'; },
   tab: (id) => { tab = id; row = null; $('dock-body').scrollTop = 0; $('dock-body').dataset.tab = ''; },
-  row: (id) => { row = row === id ? null : id; const have = game.s.cargo[id] || 0; amount = have || Math.max(1, S.cargoRoom(game.s)); if (row && !S.quote(game.s, game.s.place.system, id)) row = null; },
+  row: (id) => { row = row === id ? null : id; const have = game.s.cargo[id] || 0; amount = have || Math.max(1, S.cargoRoom(game.s)); if (row && !S.quote(game.s, game.s.place.system, id)) { row = null; const at = S.bestSale(game.s, id, game.s.place.system)?.place || S.nearestMarket(game.s, id, game.s.place.system); game.toast(`${GOODS[id].name}は、この港では売れない${at ? `　→ ${SYSTEMS[at].en}` : ''}`, 'bad'); } },
   less: () => { amount -= 1; paintTrade(); return 'keep'; }, more: () => { amount += 1; paintTrade(); return 'keep'; },
   buy: () => { const { s } = game, here = s.place.system; let n = amount; while (n > 0 && (S.bill(s, here, row, n) > s.money || n > S.cargoRoom(s))) n -= 1; if (S.buyGoods(s, here, row, n)) cue('loot'); amount = s.cargo[row] || 1; },
   sell: () => { const { s } = game, r = S.sellGoods(s, s.place.system, row, Math.min(amount, s.cargo[row] || 0)); if (r) { cue(r.bonus ? 'ring' : 'coin'); game.toast(`${r.profit >= 0 ? '+' : '−'}${num(Math.abs(r.profit))}${r.bonus ? `　LOOP +${num(r.bonus)}` : ''}`, r.profit >= 0 ? 'good' : 'bad'); } },
