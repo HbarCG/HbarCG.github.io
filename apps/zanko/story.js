@@ -28,7 +28,7 @@ const open = (s) => s.flags.record === 'open';   // セブンの記録を開い�
 export const CHAPTERS = [
   // ───────────────────────────────
   { no: 1, en: 'INHERITANCE', title: '相続', stages: [
-    { type: 'space', at: 'halba', spot: 'launch', goal: 'セブンの案内で、マグパイを飛ばす', run: async (m) => {
+    { type: 'space', at: 'halba', spot: 'launch', goal: 'マグパイを飛ばす', run: async (m) => {
       const { world: w } = m;
       w.calm = true;
       await m.wait(1.2);
@@ -75,7 +75,7 @@ export const CHAPTERS = [
   ] },
   // ───────────────────────────────
   { no: 2, en: 'FIRST CARGO', title: '最初の荷', stages: [
-    { type: 'space', at: 'kantera', spot: [-120, 60, -1700], goal: 'カンテラへ、薬を届ける', hint: '「NAV」の星図でカンテラを選ぶと、門まで飛んで跳躍する', run: async (m) => {
+    { type: 'space', at: 'kantera', spot: [-120, 60, -1700], goal: 'カンテラへ、薬を届ける', hint: 'NAV → STAR MAP → CANTERA', run: async (m) => {
       const ship = m.spawn('hauler', 1, { at: m.ahead(900), side: 'league', level: 3, name: '補給船ヒバリ', ai: 'still' })[0];
       const pack = m.spawn('scrap', 3, { at: m.near(ship, 260), level: 1 });
       pack.forEach((c) => { c.goalFixed = ship; c.gun.dmg *= 0.5; });
@@ -99,7 +99,7 @@ export const CHAPTERS = [
       await m.say('iriya', '毎晩見えてる、と答えたら、笑ってた。……私はイリヤ・カーン。自由航路同盟だ。借りはそのうち返す。');
       m.retreat(friend); m.release(ship, 'station');
     } },
-    { type: 'dock', at: 'kantera', goal: '第三採掘所に入り、バルクに薬を渡す', talk: () => [
+    { type: 'dock', at: 'kantera', goal: 'MINE 03 で、バルクに薬を渡す', talk: () => [
       ['balk', '薬か。助かる。三番坑で七人、肺をやられててな。総督府の配給は、もう二年来てない。税の取り立ては、毎月来るがな。'],
       ['balk', 'ガロのことか。……あいつは月に一度、ここに来ると、かならず外縁の気密室にこもってた。酒も飲まずに、二時間。'],
       ['balk', '何をしてるのか聞いたら、「女房の声を聞いてる」と言った。あいつの女房は、四十年も前に、帝都で別れたきりのはずだ。'],
@@ -111,13 +111,13 @@ export const CHAPTERS = [
   ] },
   // ───────────────────────────────
   { no: 3, en: 'RED RUST', title: '赤錆', stages: [
-    { type: 'dock', at: 'halba', goal: 'ハルバ港で、ミツに海図を見せる', need: (s) => (s.stats.bounties < 1 ? '賞金首をひとり捕まえて、組合の札を取る（港の JOBS）' : ''), talk: () => [
+    { type: 'dock', at: 'halba', goal: 'ハルバ港で、ミツに海図を見せる', need: (s) => (s.stats.bounties < 1 ? 'JOBS で、賞金首をひとり討つ' : ''), talk: () => [
       ['mitsu', '賞金稼ぎの札かい。ガロが見たら、怒るか、笑うか……両方だろうね。'],
       ['mitsu', 'ドーガってのは、もとは運び屋だよ。人でも荷でも、行き先を聞かずに運ぶ。だから総督府にも海賊にも重宝された。'],
       ['nana', 'ガロは、行き先を知られたくなかった。だから、行き先を聞かない運び屋に頼んだ。つじつまは合います。'],
       ['mitsu', 'ノクスへ行くなら、船の手入れをしてからにおし。あそこの連中は、あいさつの前に撃ってくる。'],
     ] },
-    { type: 'space', at: 'kurose', spot: [-1100, 120, -1500], goal: 'ノクス星雲で、ドーガを見つける', hint: '防壁と主砲を、二型以上に替えておくと楽になる', run: async (m) => {
+    { type: 'space', at: 'kurose', spot: [-1100, 120, -1500], goal: 'ノクスで、ドーガを見つける', hint: '防壁と主砲を、二型以上に替えておくと楽になる', run: async (m) => {
       await m.say('nana', '海図の丸の中です。……反応、多数。歓迎の用意ができています。');
       const crew = m.spawn('scrap', 3, { at: m.ahead(900), level: 2 });
       m.mark(crew, 'ドーガの手下');
@@ -143,7 +143,7 @@ export const CHAPTERS = [
   ] },
   // ───────────────────────────────
   { no: 4, en: 'THE CRADLE', title: 'クレイドル', stages: [
-    { type: 'space', at: 'yuran', spot: [300, 100, -1700], goal: '星図にない宙域、クレイドルへ行く', run: async (m) => {
+    { type: 'space', at: 'yuran', spot: [300, 100, -1700], goal: 'クレイドルへ行く', run: async (m) => {
       await m.watch(m.world.station, 7, [-1100, 260, 1150]);
       await m.say('nana', '人工惑星です。直径はおよそ一キロ。外板は二割ほど。……工事が、途中で止まっています。');
       const dogs = m.spawn('drone', 5, { at: m.ahead(900), side: 'feral', level: 3 });
@@ -166,7 +166,7 @@ export const CHAPTERS = [
   ] },
   // ───────────────────────────────
   { no: 5, en: 'THE INVITATION', title: '総督の招き', stages: [
-    { type: 'dock', at: 'ordona', goal: '総督府オルドナから、呼び出しが来ている', need: (s, t) => (t.baseLevel < 3 ? `クレイドルの区画を、合わせて3段まで造る（いま${t.baseLevel}段）` : ''), talk: () => [
+    { type: 'dock', at: 'ordona', goal: 'オルドナの総督府へ行く', need: (s, t) => (t.baseLevel < 3 ? `クレイドルに区画を造る ${t.baseLevel}/3` : ''), talk: () => [
       ['n', '白い塔の最上階。窓は一面だけで、帝星アウレアの方角に向いていた。'],
       ['sein', 'よく来てくれた。辺境総督のヴァルド・セインだ。……そう硬くならないでいい。わたしはただの、勘定係だよ。'],
       ['sein', '星図にない宙域で、古い人工惑星に灯りがともった。四十年ぶりに。あれを動かしたのは、きみだね。'],
@@ -224,7 +224,7 @@ export const CHAPTERS = [
   ] },
   // ───────────────────────────────
   { no: 6, en: 'LISTENING POST', title: '耳', stages: [
-    { type: 'space', at: 'mimi', spot: [-100, 80, -1800], goal: 'エコーの聴音所から、ガロを助け出す', hint: '僚機がいると楽になる。BAR で乗り手を雇い、FLEET で僚機にする', run: async (m) => {
+    { type: 'space', at: 'mimi', spot: [-100, 80, -1800], goal: 'エコーで、ガロを助け出す', hint: '僚機がいると楽になる。BAR で乗り手を雇い、FLEET で僚機にする', run: async (m) => {
       await m.say('nana', '大きな耳です。帝星の方角を向いています。そのまわりに、妨害塔が三つ。');
       await m.say('nana', '聴くための場所に、聞こえなくする機械を付ける。……おかしな話です。何かが、聞こえているのです。');
       m.world.war('gov', 'you'); m.world.war('gov', 'ally');
@@ -299,13 +299,13 @@ export const CHAPTERS = [
   ] },
   // ───────────────────────────────
   { no: 8, en: 'THE DAY THE LIGHT WENT OUT', title: '光の消える日', stages: [
-    { type: 'dock', at: 'yuran', goal: 'クレイドルで、その日にそなえる', need: (s, t) => (!s.base?.mods.guns ? 'クレイドルに防衛砲台を造る' : t.wings + t.guards < 1 ? '僚機か、守備の船を1隻以上用意する（「船団」）' : t.baseLevel < 8 ? `クレイドルの区画を、合わせて8段まで造る（いま${t.baseLevel}段）` : ''), talk: (s) => [
+    { type: 'dock', at: 'yuran', goal: 'クレイドルへ行く', need: (s, t) => (!s.base?.mods.guns ? 'クレイドルに DEFENSE を造る' : t.wings + t.guards < 1 ? 'FLEET で僚機か守備を1隻つける' : t.baseLevel < 8 ? `クレイドルに区画を造る ${t.baseLevel}/8` : ''), talk: (s) => [
       ['garo', '今夜だ。計算では、今夜、手紙が終わる。'],
       ['n', 'だれが言いだしたわけでもないのに、クレイドルの外に船が集まっていた。採掘所の船。農務局の船。灯りを消して、みんな同じ方角を向いている。'],
       ...(open(s) ? [['iriya', '港はどこも大騒ぎだ。でも、今夜だけは静かだよ。みんな、窓のところにいる。']] : [['iriya', 'ガロの話、信じたわけじゃない。……でも、もし本当なら、ひとりで見たくはないだろ。']]),
       ['garo', '船を出してくれ。おれも乗る。あいつが見ていた星を、外で見たい。'],
     ] },
-    { type: 'space', at: 'yuran', spot: 'launch', goal: '出港して、帝星アウレアを見送る', run: async (m) => {
+    { type: 'space', at: 'yuran', spot: 'launch', goal: '出港して、アウレアを見送る', run: async (m) => {
       const { world: w } = m;
       w.calm = true;
       const crowd = m.past(1) ? [] : [m.spawn('hauler', 3, { at: m.near(m.player, 260), side: 'civil', ai: 'still' }), m.spawn('league', 4, { at: m.near(m.player, 200), side: 'league', ai: 'still', level: 5 })].flat();
@@ -376,7 +376,7 @@ export const CHAPTERS = [
       ['garo', '聞いたか。あいつは嘘をついてない。計算は合ってる。いまのままなら、な。'],
       ['nana', '九千人ぶんの寝床と、九千人ぶんの畑。クレイドルの居住区と農園が、それぞれ三段あれば足ります。……計算を、合わせましょう。'],
     ] },
-    { type: 'dock', at: 'yuran', goal: '九千人を迎える準備をする', need: (s) => { const { housing = 0, farm = 0 } = s.base?.mods || {}; return housing < 3 || farm < 3 ? `居住区と農園を3段にする（居住区${housing}・農園${farm}）` : ''; }, talk: (s) => [
+    { type: 'dock', at: 'yuran', goal: '九千人を迎える準備をする', need: (s) => { const { housing = 0, farm = 0 } = s.base?.mods || {}; return housing < 3 || farm < 3 ? `HABITAT ${housing}/3・FARM ${farm}/3` : ''; }, talk: (s) => [
       ['n', '最後の区画に灯りが入った。だれもいない寝台が、窓の形の光をならべている。'],
       ['nana', '検算しました。九千四十人。余りは、四十人です。'],
       ['garo', '余りの一人は、おれでいい。……行こう。あいつに、答えを見せに行こう。'],

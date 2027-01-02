@@ -154,7 +154,7 @@ export function addLead(s, r) {
 }
 // その造船所の品が出回りやすい星系を、多い順に
 export const placesOf = (maker) => Object.keys(SHARES).filter((id) => SHARES[id][maker]).sort((a, b) => SHARES[b][maker] - SHARES[a][maker]);
-export const leadHint = (lead) => { const { load } = lead, m = MAKERS[load.maker].name; return load.hull ? `まだ動く ${m} の船` : GEAR[load.gear]?.unique ? `${m} の、一点もの` : `${m} の、調整ずみの装備`; };
+export const leadHint = (lead) => { const { load } = lead, m = MAKERS[load.maker].name; return load.hull ? `${m} の船` : GEAR[load.gear]?.unique ? `${m} の一点もの` : `${m} の装備`; };
 // 酒場の情報屋。時間の区切りごとに、ひとつだけ話を売る
 export function intel(s, place) {
   const w = slotOf(s, RESTOCK); if (s.told?.[place] === w || (s.leads || []).length >= MAX_LEADS) return null;

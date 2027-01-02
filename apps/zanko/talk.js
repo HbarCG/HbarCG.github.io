@@ -33,7 +33,7 @@ export function scene(lines, flags, pay) {
       if (line.choose) { ask(line.choose); return; }
       const [who, text] = line, person = PEOPLE[who]; full = text; cue('press');
       box.className = person ? '' : 'plain';
-      box.innerHTML = `<button type="button" class="skip" data-skip>とばす</button><div class="talk-body">${person ? face(person.face, wiped()) : ''}<div>${person ? `<p class="who"><b>${person.name}</b><small>${person.role}</small></p>` : ''}<p id="talk-text"></p></div></div><span class="more" aria-hidden="true"></span>`;
+      box.innerHTML = `<button type="button" class="skip" data-skip>とばす</button><div class="talk-body">${person ? face(person.face, wiped()) : ''}<div>${person ? `<p class="who"><b>${person.name}</b></p>` : ''}<p id="talk-text"></p></div></div><span class="more" aria-hidden="true"></span>`;
       box.setAttribute('aria-label', `${person ? `${person.name}。` : ''}${text}`);
       let i = 0; typing = setInterval(() => { i += 2; body().textContent = text.slice(0, i); if (i >= text.length) finish(); }, 30);
     };
@@ -72,7 +72,7 @@ export function pages(list, { last = '' } = {}) {
     box.onclick = next; addEventListener('keydown', key); next();
   });
 }
-export function chapterCard(no, title, jp) { const box = $('chapter'); box.innerHTML = `<small>CHAPTER ${no}</small><b>${title}</b><i>${jp}</i>`; box.hidden = false; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); cue('chapter'); setTimeout(() => { box.hidden = true; }, 4600); }
+export function chapterCard(no, title) { const box = $('chapter'); box.innerHTML = `<small>CHAPTER ${no}</small><b>${title}</b>`; box.hidden = false; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); cue('chapter'); setTimeout(() => { box.hidden = true; }, 4600); }
 
 let toastTimer = null; const waiting = [];
 export function toast(text, kind = '') {

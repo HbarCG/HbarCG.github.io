@@ -77,7 +77,7 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
   for (const m of marks) {
     const at = m.pos.pos || m.pos, d = at.distanceTo(p.pos), s = place(at), color = m.color || AMBER;
     if (m.craft) named.add(m.craft);
-    if (!inside(s)) { edge(s, color, `${m.label} ${meters(d)}`, 8); continue; }
+    if (!inside(s)) { if (!m.quiet) edge(s, color, m.label, 8); continue; }
     if (m.craft) continue;
     // 行き先：ひし形から線を引き、その先に名前と距離
     c.strokeStyle = color; c.lineWidth = 1.5; path([[s.x, s.y - 7], [s.x + 7, s.y], [s.x, s.y + 7], [s.x - 7, s.y]]); c.stroke(); c.fillStyle = color; c.fillRect(s.x - 1.2, s.y - 1.2, 2.4, 2.4);
@@ -116,8 +116,8 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
   gauge(cx, cy, R, 142 * deg, 218 * deg, shield, shield > 0.25 ? CYAN : RED); gauge(cx, cy, R, 38 * deg, -38 * deg, p.hpRate, hull); gauge(cx, cy, R, 106 * deg, 74 * deg, p.fuel, p.spent ? RED : AMBER, { cells: 16, long: 5 });
   c.strokeStyle = CYAN; c.globalAlpha = 0.35; c.lineWidth = 1; for (const [a, b] of [[140, 220], [-40, 40]]) { c.beginPath(); c.arc(cx, cy, R + 12, a * deg, b * deg); c.stroke(); } c.globalAlpha = 1;
   const gx = R * 0.8 + 12, gy = cy + R * 0.66 + 14;
-  text(`${Math.round(p.sh)}`, cx - gx, gy, { color: CYAN, size: 15 }); text('SHLD', cx - gx, gy + 12, { color: CYAN, size: 9, alpha: 0.75 }); text(`${Math.ceil(p.hp)}`, cx + gx, gy, { color: hull, size: 15 }); text('HULL', cx + gx, gy + 12, { size: 9, alpha: 0.75 });
-  text(`${Math.round(p.vel.length())}`, cx, cy + R + 27, { size: 16 }); if (p.stats.launcher?.dmg && !touch) text(`MSL ${p.missiles}`, cx, cy + R + 42, { size: 11, color: p.missiles ? AMBER : PALE });
+  text(`${Math.round(p.sh)}`, cx - gx, gy, { color: CYAN, size: 15 }); text(`${Math.ceil(p.hp)}`, cx + gx, gy, { color: hull, size: 15 });
+  if (p.stats.launcher?.dmg && !touch) text(`MSL ${p.missiles}`, cx, cy + R + 26, { size: 11, color: p.missiles ? AMBER : PALE });
 
   // 攻撃を受けた向き
   for (const h of hits) { h.age += dt; const s = place(h.from); let dx = s.x - cx, dy = s.y - cy; if (s.behind) { dx = -dx; dy = -dy; } const a = Math.atan2(dy, dx); c.globalAlpha = Math.max(0, 1 - h.age / 0.9); c.strokeStyle = h.shield ? CYAN : RED; c.lineWidth = 6; c.beginPath(); c.arc(cx, cy, R + 21, a - 0.2, a + 0.2); c.stroke(); c.globalAlpha = 1; }
