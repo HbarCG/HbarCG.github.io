@@ -38,67 +38,68 @@ export const DEEDS = { provoke: -8, rob: -7, sink: -10, guard: -6, foe: 4, pirat
 
 // ─────────────────────────────── 星系（書き方は data.js の SYSTEMS と同じ）
 
-// perk は、その星系だけの性質。rich 良い岩が多い / graves 信号が多い / storm 防壁が戻らない / mend 船体が直る / swift 巡航が速い
+// perk は、その星系だけの性質。rich 良い岩が多い / graves 信号が多い / storm 防壁が戻らない / mend 船体が直る / swift 巡航が速い / haven 海賊なし / fog 積荷で狙われない / bazaar 店が大きい / bounty 懸賞金2倍 / relay 跳躍がただ / gale 加速が減らない
 export const PERKS = {
   rich: { en: 'RICH ORE', text: '鉄をふくむ岩が多い' }, graves: { en: 'WRECKS', text: '信号が倍ある' }, storm: { en: 'ION STORM', text: '防壁が回復しない' }, mend: { en: 'SPORE MIST', text: '船体がゆっくり直る' }, swift: { en: 'CLEAR LANE', text: '巡航が速い' },
+  haven: { en: 'SAFE HAVEN', text: '海賊が来ない' }, fog: { en: 'DARK FOG', text: '積荷を見られない' }, bazaar: { en: 'GRAND BAZAAR', text: '品ぞろえが多い' }, bounty: { en: 'BLOOD MONEY', text: '海賊の懸賞金が2倍' }, relay: { en: 'RELAY GATE', text: '跳躍がただ' }, gale: { en: 'SOLAR WIND', text: 'BOOST が減らない' },
 };
 export const STARS = {
   golma: {
-    en: 'GOLMA', name: 'ゴルマ', people: 'golm', line: '割れた惑星のかけらの上に、岩の人びとが街を彫った。', map: [30, 106], links: ['kantera', 'marea', 'kharn'],
+    en: 'GOLMA', name: 'ゴルマ', people: 'golm', line: '割れた惑星のかけらの上に、岩の人びとが街を彫った。', links: ['kantera', 'marea', 'kharn'],
     law: 0, pirates: 0.3, level: 3, sky: { a: '#1c120a', b: '#8a5a26', c: '#3a2c22', density: 0.7, seed: 101 }, sun: { dir: [0.6, 0.24, -0.6], color: '#ffc98a', power: 3, size: 2900 },
     planet: { kind: 'rock', dir: [-0.6, -0.3, -0.75], size: 6400, colors: ['#8a6844', '#4a3424', '#d8a468'], rim: '#ffc47a', ring: '#a88460' },
     station: { en: 'GOLMA DEEP', name: 'ゴルマ大坑都', model: 'golm1', pos: [0, 100, -4200] }, gate: [500, 0, 900], belt: [2600, 0, -2400], rocks: 1.3,
   },
   kharn: {
-    en: 'KHARN', name: 'カーン', people: 'golm', line: '星が一つ、まるごと砕けた跡。岩の人びとの墓地で、いちばん豊かな鉱床。', map: [62, 108], links: ['golma', 'kurose', 'gorah'], perk: 'rich',
+    en: 'KHARN', name: 'カーン', people: 'golm', line: '星が一つ、まるごと砕けた跡。岩の人びとの墓地で、いちばん豊かな鉱床。', links: ['golma', 'kurose', 'gorah'], perk: 'rich',
     law: 0, pirates: 0.6, level: 4, sky: { a: '#0c0e10', b: '#4a4a44', c: '#6a3a1c', density: 0.6, seed: 107 }, sun: { dir: [-0.7, 0.2, -0.5], color: '#ffb070', power: 2.6, size: 1300 },
     planet: { kind: 'rock', dir: [0.5, 0.1, -0.85], size: 3600, colors: ['#3c3834', '#1c1a1a', '#ff8a3c'], rim: '#ff9a50' },
     station: { en: 'KHARN QUARRY', name: 'カーン石切場', model: 'golm2', pos: [-200, 0, -3900] }, gate: [-400, 100, 900], belt: [1500, 0, -2500], rocks: 1.3,
   },
   selka: {
-    en: 'SELKA', name: 'セルカ', people: 'selk', line: '陸のない星。歌う人びとの灯りが、海の底からのぼってくる。', map: [-4, 78], links: ['halba', 'marea'],
+    en: 'SELKA', name: 'セルカ', people: 'selk', line: '陸のない星。歌う人びとの灯りが、海の底からのぼってくる。', links: ['halba', 'marea'],
     law: 0, pirates: 0.3, level: 2, sky: { a: '#04182a', b: '#1a7a9a', c: '#2c3c7a', density: 0.62, seed: 113 }, sun: { dir: [0.5, 0.5, 0.55], color: '#e8fbff', power: 3.2, size: 1500 },
     planet: { kind: 'ocean', dir: [0.5, -0.45, -0.78], size: 7000, colors: ['#0c4f8a', '#1c7fa4', '#9ff0e8'], rim: '#7ff4ff' },
     station: { en: 'SELKA TIDE', name: '潮の都セルカ', model: 'selk1', pos: [0, 0, -4100] }, gate: [-500, 100, 900], belt: [-2900, -100, -2100], rocks: 0.7,
   },
   marea: {
-    en: 'MAREA', name: 'マレア', people: 'selk', line: 'ヴラスクに焼かれた海。沈んだ艦隊が、いまも輪になって回っている。', map: [-4, 104], links: ['selka', 'golma'], perk: 'graves',
+    en: 'MAREA', name: 'マレア', people: 'selk', line: 'ヴラスクに焼かれた海。沈んだ艦隊が、いまも輪になって回っている。', links: ['selka', 'golma'], perk: 'graves',
     law: 0, pirates: 0.7, level: 3, sky: { a: '#0a0e1c', b: '#345a7c', c: '#7a3c3c', density: 0.75, seed: 127 }, sun: { dir: [-0.4, 0.3, -0.8], color: '#ffd8c8', power: 2.7, size: 2400 },
     planet: { kind: 'ice', dir: [-0.75, -0.2, -0.55], size: 4800, colors: ['#6a8ca4', '#3c4c5c', '#c8dce4'], rim: '#9fd4ff', ring: '#7c8c9c' },
     station: { en: 'MAREA WARD', name: 'マレア療養所', model: 'selk2', pos: [200, 100, -3900] }, gate: [400, -50, 900], belt: [2700, 200, -2000],
   },
   fiole: {
-    en: 'FIOLE', name: 'フィオレ', people: 'fiol', line: '宇宙に枝をのばす、一本の大きな木。港は、その花のひとつにすぎない。', map: [-2, 44], links: ['mizuho', 'sylva'],
+    en: 'FIOLE', name: 'フィオレ', people: 'fiol', line: '宇宙に枝をのばす、一本の大きな木。港は、その花のひとつにすぎない。', links: ['mizuho', 'sylva'],
     law: 0, pirates: 0.25, level: 2, sky: { a: '#0c1a10', b: '#4a8a3a', c: '#8a5a7a', density: 0.64, seed: 131 }, sun: { dir: [0.7, 0.4, 0.3], color: '#fff6c8', power: 3.3, size: 2200 },
     planet: { kind: 'ocean', dir: [-0.5, -0.45, -0.75], size: 6600, colors: ['#2c6a4a', '#7ab04a', '#f0d8e8'], rim: '#c8ff9a' },
     station: { en: 'FIOLE BLOOM', name: 'フィオレの花', model: 'fiol1', pos: [0, 0, -4200] }, gate: [500, 150, 900], belt: [3000, 100, -2200], rocks: 0.8,
   },
   sylva: {
-    en: 'SYLVA', name: 'シルヴァ', people: 'fiol', line: '胞子の霧につつまれた若い森。傷ついた船が、ここで眠る。', map: [-4, 16], links: ['fiole'], perk: 'mend',
+    en: 'SYLVA', name: 'シルヴァ', people: 'fiol', line: '胞子の霧につつまれた若い森。傷ついた船が、ここで眠る。', links: ['fiole'], perk: 'mend',
     law: 0, pirates: 0.5, level: 3, sky: { a: '#121a14', b: '#7a8a3c', c: '#3c6a5a', density: 0.88, seed: 137 }, sun: { dir: [-0.3, 0.35, 0.8], color: '#f4ffcc', power: 2.8, size: 1800 },
     planet: { kind: 'gas', dir: [0.7, -0.15, -0.6], size: 4200, colors: ['#8aa44c', '#4c6a34', '#e0eca0'], rim: '#dcff8a' },
     station: { en: 'SYLVA NURSERY', name: 'シルヴァの苗床', model: 'fiol2', pos: [-200, 0, -3800] }, gate: [-300, 0, 900], belt: [-2600, 0, -2300],
   },
   lumen: {
-    en: 'LUMEN', name: 'ルーメン', people: 'lume', line: '結晶の塔が、遠い恒星の光を一日じゅう折り曲げている。', map: [102, 46], links: ['ordona', 'prisma'],
+    en: 'LUMEN', name: 'ルーメン', people: 'lume', line: '結晶の塔が、遠い恒星の光を一日じゅう折り曲げている。', links: ['ordona', 'prisma'],
     law: 0, pirates: 0.3, level: 4, sky: { a: '#120c22', b: '#7a5ab4', c: '#3a7a9a', density: 0.5, seed: 149 }, sun: { dir: [-0.6, 0.45, -0.5], color: '#f4e8ff', power: 3.5, size: 1600 },
     planet: { kind: 'ice', dir: [0.65, -0.35, -0.65], size: 5600, colors: ['#b49cdc', '#6a5a9a', '#f4ecff'], rim: '#e4c8ff', ring: '#c8b4e8' },
     station: { en: 'LUMEN PRISM', name: '光の塔ルーメン', model: 'lume1', pos: [0, 0, -4200] }, gate: [-400, 100, 900], belt: [-3000, 200, -2200], rocks: 0.8,
   },
   prisma: {
-    en: 'PRISMA', name: 'プリズマ', people: 'lume', line: '光の道がまっすぐに通る空。結晶の人びとは、ここで死者を星に返す。', map: [112, 14], links: ['lumen'], perk: 'swift',
+    en: 'PRISMA', name: 'プリズマ', people: 'lume', line: '光の道がまっすぐに通る空。結晶の人びとは、ここで死者を星に返す。', links: ['lumen'], perk: 'swift',
     law: 0, pirates: 0.45, level: 5, sky: { a: '#0a0a1c', b: '#9a4c9a', c: '#3c8aa0', density: 0.42, seed: 151 }, sun: { dir: [0.35, 0.6, -0.7], color: '#ffe8fb', power: 3.4, size: 2600 },
     planet: { kind: 'gas', dir: [-0.7, -0.3, -0.6], size: 5200, colors: ['#c88ad0', '#6a4c9c', '#b8f0f4'], rim: '#ffc8f4', ring: '#d8a8e4' },
     station: { en: 'PRISMA CHOIR', name: 'プリズマ聖堂', model: 'lume2', pos: [100, 50, -4000] }, gate: [300, 100, 900], belt: [2700, -200, -2500],
   },
   vrask: {
-    en: 'VRASK', name: 'ヴラスク', people: 'vras', line: '赤い空の下の、甲殻の要塞。門をくぐるだけで、値ぶみをされる。', map: [106, 72], links: ['kurose', 'gorah'],
+    en: 'VRASK', name: 'ヴラスク', people: 'vras', line: '赤い空の下の、甲殻の要塞。門をくぐるだけで、値ぶみをされる。', links: ['kurose', 'gorah'],
     law: 0, pirates: 0.1, level: 4, sky: { a: '#1c0606', b: '#9a2c1c', c: '#4c1c3a', density: 0.78, seed: 163 }, sun: { dir: [0.5, 0.2, 0.7], color: '#ffb8a0', power: 3, size: 3200 },
     planet: { kind: 'city', dir: [-0.55, -0.4, -0.75], size: 6000, colors: ['#5a2420', '#2c1214', '#ff6a3c'], rim: '#ff7a5a' },
     station: { en: 'VRASK HIVE', name: 'ヴラスク砦', model: 'vras1', pos: [0, 0, -4200] }, gate: [400, 0, 900], belt: [-2800, 100, -2400],
   },
   gorah: {
-    en: 'GORAH', name: 'ゴラ', people: 'vras', line: '若い戦士が名を得るための、嵐の空。帰ってきたものだけが数えられる。', map: [100, 100], links: ['vrask', 'kharn'], perk: 'storm',
+    en: 'GORAH', name: 'ゴラ', people: 'vras', line: '若い戦士が名を得るための、嵐の空。帰ってきたものだけが数えられる。', links: ['vrask', 'kharn'], perk: 'storm',
     law: 0, pirates: 0.5, level: 6, sky: { a: '#100a14', b: '#5c3c7c', c: '#8a2c1c', density: 0.92, seed: 167 }, sun: { dir: [-0.6, 0.15, -0.7], color: '#ff9a7a', power: 2.6, size: 2000 },
     planet: { kind: 'gas', dir: [0.7, -0.2, -0.6], size: 5400, colors: ['#8a3c2c', '#3c1c2c', '#ffb07a'], rim: '#ff8a6a' },
     station: { en: 'GORAH PIT', name: 'ゴラ闘技場', model: 'vras2', pos: [150, 0, -3900] }, gate: [-400, 50, 900], belt: [2500, 0, -2600], rocks: 1.3,

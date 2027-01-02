@@ -1,5 +1,6 @@
 // AFTERGLOW：記録と計算（商い・船の性能・船団・クレイドル）。画面のことは知らない。
 import { SYSTEMS, GOODS, MARKETS, TRADE, HULLS, MAKERS, TRAIT, TUNING, QUIRKS, gearOf, STARTER_FIT, SHOP_TIER, PILOTS, MODULES, BASE, ROLES, TARGETS, RANKS, bountyPay, rankOf, tuneCost, hops, PEOPLES, BOND, DEEDS } from './data.js';
+import { EXP, earn, pastLicense, levelOf, hullLevel, gearLevel, lacks } from './growth.js';
 
 const KEY = 'zanko-save';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -14,9 +15,10 @@ export function newGame() {
     market: {}, seen: {}, visited: ['halba'], open: ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'],
     pilots: {}, guild: 0, boards: {}, jobs: [], nextJob: 1,
     rel: Object.fromEntries(Object.entries(PEOPLES).map(([id, p]) => [id, p.base])), met: [],   // 星人ごとの好感と、会ったことのある星人
+    license: 0, plans: {}, works: {},      // ライセンスの経験、設計図のかけら、納めた材料
     base: null, story: { ch: 0, stage: 0 }, flags: {}, log: [],
     stats: { kills: 0, bounties: 0, trades: 0, profit: 0, mined: 0, fleet: 0, jumps: 0, lost: 0 }, loop: [],
-    opts: { invert: false, autofire: null, light: null, assist: true },
+    opts: { invert: false, autofire: null, light: null, easy: false },
   };
 }
 export function makeShip(uid, hull) {
@@ -33,6 +35,7 @@ export function readSave() {
     // 前の版の記録：船の名前を、いまの名前に直す
     if ((data.v || 1) < 2) { for (const ship of data.ships) if (HULLS[ship.hull]) ship.name = { lise: 'リーゼの白い機体', iriya: 'イリヤのツムジ' }[ship.name.startsWith('イリヤの') ? 'iriya' : ship.name.startsWith('リーゼの') ? 'lise' : ''] || HULLS[ship.hull].name; data.v = 2; }
     data.open = [...new Set([...fresh.open, ...(data.open || [])])];
+    if (data.license === undefined) data.license = pastLicense(data);
     return { ...fresh, ...data, rel: { ...fresh.rel, ...data.rel }, stats: { ...fresh.stats, ...data.stats }, opts: { ...fresh.opts, ...data.opts } };
   } catch {
     // 読めない記録は、消さずに別の名前で残してから、新しく始める
@@ -47,10 +50,12 @@ export function note(s, text, kind = '') {
   s.log.length = Math.min(s.log.length, 40);
 }
 
+// 跳躍の燃料代。RELAY GATE のある星からは、ただ
+export const jumpCost = (from, to) => (SYSTEMS[from].perk === 'relay' ? 0 : hops(from, to) * TRADE.fuel);
 // 行ったことのある星の、となりの星が、星図に載る（物語でひらく星は、ここでは載せない）
 export function reveal(s) {
   const found = [];
-  for (const id of s.visited) for (const to of SYSTEMS[id].links) if (SYSTEMS[to].people && !s.open.includes(to)) { s.open.push(to); found.push(to); }
+  for (const id of s.visited) for (const to of SYSTEMS[id].links) if (!SYSTEMS[to].hidden && !s.open.includes(to)) { s.open.push(to); found.push(to); }
   return found;
 }
 
@@ -117,6 +122,8 @@ export const cargoUsed = (s) => Object.values(s.cargo).reduce((a, b) => a + b, 0
 // 積荷の値うちと、海賊に狙われやすさ（0〜1）。値うちが10倍になるごとに、ぐっと上がる
 export const cargoValue = (s) => Object.entries(s.cargo).reduce((sum, [good, n]) => sum + GOODS[good].base * n, 0);
 export const heat = (s) => clamp(Math.log10(Math.max(1, cargoValue(s)) / TRADE.quiet) / TRADE.heat, 0, 1);
+// 道で会う敵の強さの上限。装備の段（主砲と防壁）に合わせるので、遠くの星へ早く行っても、手も足も出ない相手は来ない
+export const foeCap = (s) => { const { gun, shield } = activeShip(s).fit, tier = ((gearOf(gun)?.tier || 1) + (gearOf(shield)?.tier || 1)) / 2; return tier >= 4 ? 99 : Math.round(tier * 1.5 + 0.4); };
 export const cargoRoom = (s) => shipStats(activeShip(s)).cargo - cargoUsed(s);
 
 // 市場の厚み。貨物の船で売り買いすると、値が動きにくい
@@ -177,7 +184,7 @@ export function sellGoods(s, place, good, n) {
   takeCargo(s, good, n);
   push(s, place, good, -n / depthOf(s, place, good, activeShip(s)));
   s.stats.trades += 1;
-  s.stats.profit += gain - spent;
+  s.stats.profit += gain - spent; earn(s, Math.max(0, gain - spent) * EXP.profit);
   remember(s, place);
   return { gain, bonus, profit: gain - spent };
 }
@@ -215,14 +222,17 @@ export function bestSale(s, good, except) {
 export const shopTier = (s, place) => (place === 'yuran' ? 1 + (s.base?.mods.lab || 0) : SHOP_TIER[place] || 1);
 // 港を本拠にする造船所。クレイドルの艦には、造船台の段がいる
 export const shopMaker = (place) => Object.keys(MAKERS).find((id) => MAKERS[id].at === place);
-export const hullBlock = (s, hull) => (MAKERS[HULLS[hull].maker].people && !isFriend(s, MAKERS[HULLS[hull].maker].people) ? `${MAKERS[HULLS[hull].maker].name} と親しくなってから` : HULLS[hull].yard && (s.base?.mods.yard || 0) < HULLS[hull].yard ? `SHIPYARD ${HULLS[hull].yard}段から` : '');
+export const hullBlock = (s, hull) => (MAKERS[HULLS[hull].maker].people && !isFriend(s, MAKERS[HULLS[hull].maker].people) ? `${MAKERS[HULLS[hull].maker].name} と親しくなってから` : HULLS[hull].yard && (s.base?.mods.yard || 0) < HULLS[hull].yard ? `SHIPYARD ${HULLS[hull].yard}段から` : levelOf(s) < hullLevel(hull) ? `LICENSE ${hullLevel(hull)}` : '');
+// 装備と改造も、ライセンスの段までしか買えない（見つけたもの・持っているものは、段に関わらず付けられる）
+export const gearBlock = (s, id) => (levelOf(s) < gearLevel(id) ? `LICENSE ${gearLevel(id)}` : '');
+export const tuneBlock = (s, lv) => (levelOf(s) <= lv ? `LICENSE ${lv + 1}` : '');
 // 付けかえ。外した装備は倉庫へ。倉庫にあるものは、ただで付けられる
 export function fitGear(s, ship, id, slot = gearOf(id)?.slot) {
   const old = ship.fit[slot];
   if (old === id) return false;
   const owned = id ? s.stash.indexOf(id) : 0;
   if (id && owned < 0) {
-    if (s.money < gearOf(id).price) return false;
+    if (s.money < gearOf(id).price || gearBlock(s, id)) return false;
     s.money -= gearOf(id).price;
   } else if (id) s.stash.splice(owned, 1);
   ship.fit[slot] = id || null;
@@ -254,7 +264,7 @@ export function sellGear(s, id) {
 export const tunePrice = (s, ship, track) => Math.round(tuneCost(ship.hull, ship.tune[track]) * (1 - 0.06 * (s.base?.mods.works || 0)));
 export function tuneShip(s, ship, track) {
   const cost = tunePrice(s, ship, track);
-  if (ship.tune[track] >= 5 || s.money < cost) return false;
+  if (ship.tune[track] >= 5 || s.money < cost || tuneBlock(s, ship.tune[track])) return false;
   s.money -= cost;
   ship.tune[track] += 1;
   return true;
@@ -549,7 +559,8 @@ export function board(s, place) {
   const list = [];
   const people = SYSTEMS[place].people, places = s.open.filter((id) => id !== 'mimi' && (id !== 'yuran' || s.base) && !isHostile(s, SYSTEMS[id].people));
   // 弱い相手の依頼で、危険すぎる宙域へ行かせない
-  const haunt = (level) => pick(places.filter((id) => SYSTEMS[id].pirates > 0.2 && SYSTEMS[id].level <= level + 1));
+  // 遠すぎる星にも行かせない
+  const close = (id) => hops(place, id) <= 3, haunt = (level) => { const list = places.filter((id) => SYSTEMS[id].pirates > 0.2), fit = list.filter((id) => SYSTEMS[id].level <= level + 1), near = fit.filter(close); return pick(near.length ? near : fit.length ? fit : ['halba']); };
   const busy = new Set(s.jobs.map((job) => job.name));
   const wanted = TARGETS.filter((target) => target.level <= top && !busy.has(target.name) && !(s.caught || []).includes(target.name)).sort(() => Math.random() - 0.5).slice(0, 2);
   for (const target of wanted) {
@@ -568,7 +579,7 @@ export function board(s, place) {
   // 星人の港の依頼：その敵の船を落とす
   const foe = people && pick(foesOf(people).filter((id) => s.open.includes(PEOPLES[id].home)));
   if (foe) { const at = PEOPLES[foe].home, n = 2 + Math.floor(Math.random() * 2); list.push({ id: s.nextJob++, kind: 'sweep', side: foe, name: `${PEOPLES[foe].en}の護り手を${n}隻`, text: `${PEOPLES[people].name}からの依頼。${PEOPLES[foe].name}との仲は、悪くなる。`, system: at, want: n, done: 0, level: SYSTEMS[at].level, pay: Math.round(n * (700 + SYSTEMS[at].level * 260) / 50) * 50 }); }
-  const to = pick(places.filter((id) => id !== place && id !== 'kurose'));
+  const ports = places.filter((id) => id !== place && id !== 'kurose'), to = pick(ports.some(close) ? ports.filter(close) : ports);
   const size = 6 + Math.floor(Math.random() * 14);
   const good = pick(['medicine', 'parts', 'wares', 'food']);
   if (to) list.push({ id: s.nextJob++, kind: 'deliver', name: `${SYSTEMS[to].station.name}へ${GOODS[good].name}${size}個`, text: pick(['前金なし。遅れても、しかられはしない。', '差出人の名前は書かないでほしい、とのこと。', '待っている人がいる、とだけ書いてある。']), good, system: to, n: size, level: 1, pay: Math.round((400 + size * 26 + hops(place, to) * 420) / 50) * 50 });
@@ -596,7 +607,7 @@ export function dropJob(s, id) {
   delete s.cargo[`box${id}`];
 }
 export function finishJob(s, job) {
-  s.money += job.pay;
+  s.money += job.pay; earn(s, job.kind === 'bounty' ? EXP.bounty(job.level) : EXP.job(job.level || 1));
   s.guild += job.kind === 'deliver' ? 1 : Math.ceil(job.level / 2);
   if (job.kind === 'bounty') { s.stats.bounties += 1; if (job.unique) s.caught = [...(s.caught || []), job.name]; }
   // 依頼をくれた星人と、届け先の星人に喜ばれる
@@ -609,6 +620,13 @@ export function deliverJobs(s, place) {
   if (HULLS[activeShip(s).hull].line === 'fast') done.forEach((job) => { job.pay = Math.round(job.pay * TRAIT.fast.pay); });
   done.forEach((job) => finishJob(s, job));
   return done;
+}
+
+// 設計図に、いま積んでいる材料を納める。納めた数を返す
+export function supplyPlan(s, id) {
+  let sum = 0; s.works = s.works || {}; const box = s.works[id] = s.works[id] || {};
+  for (const [good, n] of lacks(s, id)) { const put = Math.min(n, s.cargo[good] || 0); if (put) { takeCargo(s, good, put); box[good] = (box[good] || 0) + put; sum += put; } }
+  return sum;
 }
 
 // ─────────────────────────────── 時間

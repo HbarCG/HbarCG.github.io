@@ -21,6 +21,10 @@ const EMBLEMS = {
   vras: '<path d="M3 1c5 4 6 9 5 21C3 16 1 9 3 1zM21 1c-5 4-6 9-5 21 5-6 7-13 5-21zM12 4l2.500 8L12 22l-2.500-10z"/>',
   fiol: '<path d="M11 23V12C4 12 2 7 2 2c6 0 9 3 10 8 1-5 4-8 10-8 0 5-2 10-9 10v11z"/>',
   lume: '<path d="M12 0l5 9-5 15-5-15zM4 7l2 5-2 7-3-7zM20 7l3 5-3 7-2-7z"/>',
+  // 星団：門（辺境）・風車（開拓）・渦（漂流帯）
+  frontier: '<path d="M12 1l10 6v10l-10 6L2 17V7zM12 5L6 8.600v6.800l6 3.600 6-3.600V8.600z" fill-rule="evenodd"/>',
+  home: '<path d="M11 11L4 4l6-3zM13 11l7-7 3 6zM13 13l7 7-6 3zM11 13l-7 7-3-6z"/><circle cx="12" cy="12" r="2"/>',
+  drift: '<path d="M12 12c0-3 5-3 5 1 0 5-8 6-10 1C5 7 12 3 18 6" fill="none" stroke="currentColor" stroke-width="2.200"/><circle cx="20" cy="7" r="1.800"/><circle cx="4" cy="20" r="1.400"/>',
 };
 // 系統の印
 const KINDS = {
@@ -31,7 +35,7 @@ const KINDS = {
 const SIGNS = {
   market: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', jobs: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="6"/>', yard: '<path d="M12 3l3 9v6l3 3H6l3-3v-6zM9 13l-5 4M15 13l5 4"/>',
   fleet: '<path d="M12 3l3 7-3-1.500L9 10zM6 12l3 7-3-1.500L3 19zM18 12l3 7-3-1.500-3 1.500z"/>', bar: '<path d="M5 4h14l-7 8zM12 12v8M8 20h8"/>', base: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c4 4 4 12 0 16M12 4c-4 4-4 12 0 16"/>',
-  route: '<circle cx="5" cy="18" r="2.500"/><circle cx="19" cy="6" r="2.500"/><path d="M7 17c8-1 2-9 10-10"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  lock: '<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>', route: '<circle cx="5" cy="18" r="2.500"/><circle cx="19" cy="6" r="2.500"/><path d="M7 17c8-1 2-9 10-10"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
 };
 export const emblem = (maker) => svg(EMBLEMS[maker], 'emblem');
 export const kind = (line) => svg(KINDS[line], 'kind');

@@ -1,24 +1,24 @@
 // AFTERGLOW：五つの星人の船と港の形。目録は peoples.js、組み立てる道具は kit.js。船首は -Z、上は +Y。
 import { SURF, TAU, seeded } from './kit.js';
 
-const ring = (n, fn, from = 0) => { for (let i = 0; i < n; i += 1) { const a = from + (i / n) * TAU; fn(Math.cos(a), Math.sin(a), a, i); } };
+export const ring = (n, fn, from = 0) => { for (let i = 0; i < n; i += 1) { const a = from + (i / n) * TAU; fn(Math.cos(a), Math.sin(a), a, i); } };
 
 // ─────────────────────────────── 部品
 
 // ゴルム：六角の岩の柱。z が柱のまんなか
-const ROCK = ['#6e5a48', '#57483c', '#8a7058', '#4a3e36'], MAGMA = '#ff8a2c';
-const column = (k, x, y, z, r, long, tone, axis = 'z') => k.tube(r * 0.94, r, long, tone, [x, y, z], { sides: 6, axis, facet: true, surf: SURF.iron });
+export const ROCK = ['#6e5a48', '#57483c', '#8a7058', '#4a3e36'], MAGMA = '#ff8a2c';
+export const column = (k, x, y, z, r, long, tone, axis = 'z') => k.tube(r * 0.94, r, long, tone, [x, y, z], { sides: 6, axis, facet: true, surf: SURF.iron });
 // セルカ：水の入った玉
-const TEAL = '#1f6f86', FOAM = '#d8f4f0', GLOWSEA = '#6ff4ff';
-const bubble = (k, at, r, squash = [1, 1, 1]) => { k.ball(r, '#2f9cb8', at, { detail: 3, squash, surf: [0.06, 0.35, 0] }); k.ball(r * 0.3, GLOWSEA, [at[0], at[1] + r * squash[1] * 0.78, at[2]], { glow: 1.6, squash: [1, 0.4, 1] }); };
+export const TEAL = '#1f6f86', FOAM = '#d8f4f0', GLOWSEA = '#6ff4ff';
+export const bubble = (k, at, r, squash = [1, 1, 1]) => { k.ball(r, '#2f9cb8', at, { detail: 3, squash, surf: [0.06, 0.35, 0] }); k.ball(r * 0.3, GLOWSEA, [at[0], at[1] + r * squash[1] * 0.78, at[2]], { glow: 1.6, squash: [1, 0.4, 1] }); };
 // ヴラスク：そり返った刃。root から tip へ、先ほど細い
-const SHELL = '#4a1418', HORN = '#1c1416', BLOOD = '#a8261e', BONEY = '#d8c4a4';
-const claw = (k, a, b, c, width, tone = HORN) => { k.wing(a, b, width, width * 0.7, tone, { thick: width * 0.2, end: width * 0.14 }); k.wing(b, c, width * 0.7, width * 0.06, tone, { thick: width * 0.14, end: 0.04 }); };
+export const SHELL = '#4a1418', HORN = '#1c1416', BLOOD = '#a8261e', BONEY = '#d8c4a4';
+export const claw = (k, a, b, c, width, tone = HORN) => { k.wing(a, b, width, width * 0.7, tone, { thick: width * 0.2, end: width * 0.14 }); k.wing(b, c, width * 0.7, width * 0.06, tone, { thick: width * 0.14, end: 0.04 }); };
 // フィオル：花びら。まんなかの軸のまわりに開く
-const LEAF = '#4f8a3a', STEM = '#5c5a30', PETAL = '#e49ac0', SEED = '#c8b26a';
+export const LEAF = '#4f8a3a', STEM = '#5c5a30', PETAL = '#e49ac0', SEED = '#c8b26a';
 // ルーメン：両方のとがった結晶
-const GLASS = ['#cdb2f6', '#a98ae6', '#f0e4ff', '#9cc0f4'], DAWN = '#ffd8ff', CUT = [0.1, 0.3, 0];
-const crystal = (k, at, r, front, back, tone, rest = {}) => { k.tube(0.01, r, front, tone, [at[0], at[1], at[2] - front / 2], { sides: 6, facet: true, surf: CUT, ...rest }); k.tube(r, 0.01, back, tone, [at[0], at[1], at[2] + back / 2], { sides: 6, facet: true, surf: CUT, ...rest }); k.ring(r * 0.99, r * 0.05, DAWN, at, { sides: 6, tube: 4, glow: 1.7 }); };
+export const GLASS = ['#cdb2f6', '#a98ae6', '#f0e4ff', '#9cc0f4'], DAWN = '#ffd8ff', CUT = [0.1, 0.3, 0];
+export const crystal = (k, at, r, front, back, tone, rest = {}) => { k.tube(0.01, r, front, tone, [at[0], at[1], at[2] - front / 2], { sides: 6, facet: true, surf: CUT, ...rest }); k.tube(r, 0.01, back, tone, [at[0], at[1], at[2] + back / 2], { sides: 6, facet: true, surf: CUT, ...rest }); k.ring(r * 0.99, r * 0.05, DAWN, at, { sides: 6, tube: 4, glow: 1.7 }); };
 
 // ─────────────────────────────── 船
 
@@ -80,7 +80,7 @@ export const ALIEN_SHIPS = {
 
 // ─────────────────────────────── 港（半径はおよそ 200〜250）
 
-const pillars = (k, n, spread, r, high, seed) => { const d = seeded(seed); for (let i = 0; i < n; i += 1) { const a = i * 2.4, at = spread * Math.sqrt(i / n), h = high * (1 - at / spread * 0.6) * (0.6 + d() * 0.6); column(k, Math.cos(a) * at, (d() - 0.5) * 40, Math.sin(a) * at, r, h, ROCK[i % 4], 'y'); if (i % 3 === 0) k.ring(r * 1.02, 1.8, MAGMA, [Math.cos(a) * at, h * 0.3, Math.sin(a) * at], { sides: 6, rot: [Math.PI / 2, 0, 0], glow: 1.5 }); } };
+export const pillars = (k, n, spread, r, high, seed) => { const d = seeded(seed); for (let i = 0; i < n; i += 1) { const a = i * 2.4, at = spread * Math.sqrt(i / n), h = high * (1 - at / spread * 0.6) * (0.6 + d() * 0.6); column(k, Math.cos(a) * at, (d() - 0.5) * 40, Math.sin(a) * at, r, h, ROCK[i % 4], 'y'); if (i % 3 === 0) k.ring(r * 1.02, 1.8, MAGMA, [Math.cos(a) * at, h * 0.3, Math.sin(a) * at], { sides: 6, rot: [Math.PI / 2, 0, 0], glow: 1.5 }); } };
 export const ALIEN_PORTS = {
   golm1(k) { pillars(k, 46, 205, 27, 360, 421); k.ring(228, 9, ROCK[3], [0, -10, 0], { rot: [Math.PI / 2, 0, 0], sides: 6, tube: 6 }); ring(6, (c, s) => k.ball(7, MAGMA, [c * 228, -10, s * 228], { glow: 1.6 })); k.greeble(70, [0, 20, 0, 190, 120, 190], 18, ROCK, 423); },
   golm2(k) { const r = seeded(425); for (let i = 0; i < 15; i += 1) { const a = i * 0.9, d = 60 + i * 11, s = 34 + r() * 46; k.box(s * 1.3, s, s * 1.5, ROCK[i % 4], [Math.cos(a) * d, (i - 7) * 20, Math.sin(a) * d], { rot: [r(), a, r() * 0.5], nose: [0.7, 0.8], surf: SURF.iron }); k.ball(4, MAGMA, [Math.cos(a) * (d + s), (i - 7) * 20, Math.sin(a) * (d + s)], { glow: 1.6 }); } column(k, 0, 0, 0, 46, 340, ROCK[1], 'y'); for (const y of [-90, 0, 90]) k.ring(49, 3, MAGMA, [0, y, 0], { sides: 6, rot: [Math.PI / 2, 0, 0], glow: 1.5 }); k.greeble(60, [0, 0, 0, 120, 160, 120], 14, ROCK, 427); },

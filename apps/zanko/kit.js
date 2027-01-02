@@ -181,7 +181,7 @@ export class Kit {
     if (axis === 'x') g.rotateZ(Math.PI / 2);
     return this.put(g, color, { at, ...rest });
   }
-  ball(r, color, at, { detail = 2, squash = [1, 1, 1], ...rest } = {}) { return this.put(new THREE.IcosahedronGeometry(r, detail).scale(...squash), color, { at, ...rest }); }
+  ball(r, color, at, { detail = 2, squash = [1, 1, 1], facet = false, ...rest } = {}) { const g = new THREE.IcosahedronGeometry(r, detail).scale(...squash); if (facet) g.computeVertexNormals(); return this.put(g, color, { at, ...rest }); }
   ring(r, thick, color, at, { sides = 24, arc = TAU, tube = 8, ...rest } = {}) { return this.put(new THREE.TorusGeometry(r, thick, tube, sides, arc), color, { at, ...rest }); }
   // 回転体。line は [半径, z] を前から順に
   lathe(line, color, at, { sides = 20, ...rest } = {}) { return this.put(new THREE.LatheGeometry(line.map(([r, z]) => new THREE.Vector2(r, z)), sides).rotateX(Math.PI / 2), color, { at, ...rest }); }

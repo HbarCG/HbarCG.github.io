@@ -2,6 +2,7 @@
 // 船を足すときは、HULLS に1行足し、ships.js に同じ名前の形を書く。
 // 星人の船と装備は peoples.js にある。
 import { YARDS, PORT_SHARES, PORT_TIER, ALIEN_HULLS, ALIEN_GEAR } from './peoples.js';
+import { WORLD_SHARES, WORLD_TIER } from './worlds.js';
 
 // ─────────────────────────────── 造船所
 
@@ -24,7 +25,7 @@ export const SHARES = {
   kurose: { nordhav: 56, holloway: 16, eisenbruch: 14, jinglan: 14 },
   yuran: { arsenale: 64, jinglan: 14, hayate: 12, nordhav: 10 },
   mimi: { jinglan: 40, nordhav: 35, arsenale: 25 },
-  ...PORT_SHARES,
+  ...PORT_SHARES, ...WORLD_SHARES,
 };
 
 // ─────────────────────────────── 系統
@@ -84,6 +85,11 @@ export const HULLS = {
   hagane: { maker: 'arsenale', line: 'gun', en: 'ACCIAIO', name: 'アッチャイオ', note: '艦の主砲を、船に積んだ。順番としては、砲のほうが先にあった。', hull: 920, shield: 2, speed: 84, accel: 0.8, turn: 1.15, cargo: 24, guns: 7, rack: 2, turrets: 1, price: 240000, size: 1.9, yard: 2 },
   kurogane: { maker: 'arsenale', line: 'escort', en: 'FERRO', name: 'フェッロ', note: '艦と呼んでいい大きさの、あなたの船。灯りの数だけ、乗る人がいる。', hull: 1350, shield: 2.4, speed: 64, accel: 0.55, turn: 0.8, cargo: 64, guns: 5, rack: 2.6, turrets: 5, price: 270000, size: 2.7, yard: 3 },
   akagane: { maker: 'arsenale', line: 'carrier', en: 'BRONZO', name: 'ブロンゾ', note: '甲板が開くと、夕焼けの色がこぼれる。六機の無人機の、帰る場所。', hull: 1050, shield: 2.1, speed: 70, accel: 0.6, turn: 0.85, cargo: 60, guns: 4, rack: 2, turrets: 3, bays: 6, price: 290000, size: 2.8, yard: 4 },
+  // ── 設計図からだけ造れる船（growth.js の PLANS）。形は special.js
+  aether: { maker: 'jinglan', line: 'fight', en: 'AETHER 天羽', name: 'エーテル', note: 'ルーメンの羽根を、窯元の三代目が継いだ。飛ぶと、鈴の鳴るような音がする。', hull: 330, shield: 2.3, speed: 156, accel: 1.8, turn: 2.6, cargo: 14, guns: 6, rack: 1.6, turrets: 0, price: 210000, size: 1.1 },
+  kraken: { maker: 'nordhav', line: 'missile', en: 'KRAKEN', name: 'クラーケン', note: 'セルカの歌い手と、北の船大工が、酒の席の約束で造った。腕は、自分で考えて動く。', hull: 620, shield: 2, speed: 98, accel: 1, turn: 1.3, cargo: 60, guns: 3, rack: 5, turrets: 2, price: 220000, size: 1.8 },
+  titan: { maker: 'eisenbruch', line: 'gun', en: 'TITAN', name: 'ティターン', note: '岩の柱をくりぬいた、一門の大砲。船は、砲を運ぶためについている。', hull: 1150, shield: 1.3, speed: 74, accel: 0.75, turn: 1.05, cargo: 40, guns: 7, rack: 1.8, turrets: 1, price: 215000, size: 1.7 },
+  seraph: { maker: 'arsenale', line: 'fast', en: 'SERAPH', name: 'セラフ', note: '帝都より古い。だれが造ったのかは、設計図にも書かれていない。', hull: 560, shield: 2.4, speed: 178, accel: 1.7, turn: 2, cargo: 130, guns: 5, rack: 1.6, turrets: 1, price: 320000, size: 1.5 },
   ...ALIEN_HULLS,
 };
 // 改造：段ごとに、もとの性能へ足す割合
@@ -115,6 +121,7 @@ export const GEAR = {
   drain4: { slot: 'gun', tier: 4, by: 'nordhav', name: 'BLODIGLE', dmg: 16, rate: 6.6, speed: 900, leech: 0.16, color: '#ff7ad0', price: 33000, note: '与えた傷の一部が、防壁に戻る' },
   ember5: { slot: 'gun', tier: 5, by: 'arsenale', name: 'AFTERGLOW CANNON', dmg: 31, rate: 8, speed: 1300, color: '#fff2c4', vsShield: 1.15, vsHull: 1.15, price: 78000, note: '帝都の技術。弱点がない' },
   rail5: { slot: 'gun', tier: 5, by: 'arsenale', name: 'STELLA LANCE', dmg: 285, rate: 0.95, speed: 3200, range: 1800, pierce: 0.6, color: '#e6f8ff', price: 84000, note: '遠くまで届き、防壁を抜ける。連射がきかない' },
+  sunfall: { slot: 'gun', tier: 5, by: 'arsenale', name: 'SUNFALL', dmg: 46, rate: 5.6, pellets: 2, speed: 1500, pierce: 0.2, color: '#ffe6a0', price: 98000, note: '二筋の光。防壁を少し抜ける' },
 
   // ── 誘導弾。salvo 一度に撃つ数 / splash 爆発のおよぶ広さ / slow 鈍らせる秒数
   seeker1: { slot: 'launcher', tier: 1, by: 'holloway', name: 'SEEKER', std: true, dmg: 70, count: 6, salvo: 1, speed: 320, turn: 2.2, price: 900, note: '1発ずつ' },
@@ -190,7 +197,7 @@ export const GEAR = {
 // 新しい船についてくる装備。誘導弾と装甲と補助は、あとから買う
 export const STARTER_FIT = { gun: 'pulse1', launcher: null, shield: 'shield1', engine: 'engine1', plate: null, device: null };
 // 港ごとの、買える装備の段。クレイドルは研究所の段で決まる
-export const SHOP_TIER = { halba: 2, kantera: 2, mizuho: 2, ordona: 4, kurose: 3, ...PORT_TIER };
+export const SHOP_TIER = { halba: 2, kantera: 2, mizuho: 2, ordona: 4, kurose: 3, ...PORT_TIER, ...WORLD_TIER };
 
 // ─────────────────────────────── 当たりの品
 

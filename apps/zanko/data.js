@@ -1,12 +1,13 @@
 // AFTERGLOW：世界と数値。強さや値段の調整は、まずここを見る。
 import { STARS, SPECIALS, PORTS, IMPORTS, ALIEN_CRAFT, ALIEN_PILOTS } from './peoples.js';
+import { CLUSTERS, WORLDS, FINDS, TRADES, WANTS } from './worlds.js';
 
 // ─────────────────────────────── 星系
 
-// map は星図での位置（0〜100）。law は巡察の多さ、pirates は海賊の多さ、level は敵の強さ
+// 星図での位置は worlds.js の CLUSTERS にある。law は巡察の多さ、pirates は海賊の多さ、level は敵の強さ
 export const SYSTEMS = {
   halba: {
-    en: 'HALBA', name: 'ハルバ', line: '辺境の玄関口。錆びた港に、行き場のない船が集まる。', map: [22, 62], links: ['kantera', 'mizuho', 'ordona'],
+    en: 'HALBA', name: 'ハルバ', line: '辺境の玄関口。錆びた港に、行き場のない船が集まる。', links: ['kantera', 'mizuho', 'ordona'],
     law: 0.6, pirates: 0.35, level: 1,
     sky: { a: '#2a1420', b: '#8c4a2a', c: '#1b2436', density: 0.8, seed: 3 },
     sun: { dir: [0.75, 0.32, 0.35], color: '#ffd9a8', power: 3.1, size: 2600 },
@@ -15,7 +16,7 @@ export const SYSTEMS = {
     gate: [600, 120, 900], belt: [2900, -200, -2300],
   },
   kantera: {
-    en: 'CANTERA', name: 'カンテラ', line: '鉱石を掘る人びとの灯りだけが、岩のあいだに光る。', map: [45, 84], links: ['halba', 'kurose', 'ordona'],
+    en: 'CANTERA', name: 'カンテラ', line: '鉱石を掘る人びとの灯りだけが、岩のあいだに光る。', links: ['halba', 'kurose', 'ordona'],
     law: 0.3, pirates: 0.6, level: 2,
     sky: { a: '#10161c', b: '#3f5148', c: '#4c3a1f', density: 0.65, seed: 11 },
     sun: { dir: [-0.5, 0.28, -0.72], color: '#ffe9c9', power: 2.7, size: 1500 },
@@ -24,7 +25,7 @@ export const SYSTEMS = {
     gate: [-500, 0, 900], belt: [1200, 100, -2700], rocks: 2,
   },
   mizuho: {
-    en: 'VERDA', name: 'ヴェルダ', line: '辺境の食卓をささえる、青い農業の星。', map: [34, 36], links: ['halba', 'ordona', 'yuran'],
+    en: 'VERDA', name: 'ヴェルダ', line: '辺境の食卓をささえる、青い農業の星。', links: ['halba', 'ordona', 'yuran'],
     law: 0.5, pirates: 0.3, level: 1,
     sky: { a: '#071a26', b: '#1e6a70', c: '#3c4f2c', density: 0.6, seed: 23 },
     sun: { dir: [0.4, 0.45, 0.75], color: '#fff3dc', power: 3.3, size: 2000 },
@@ -33,7 +34,7 @@ export const SYSTEMS = {
     gate: [500, 100, 900], belt: [-2800, 300, -1900],
   },
   ordona: {
-    en: 'ORDONA', name: 'オルドナ', line: '総督府の星。白い塔が、帝星の方角を向いて立つ。', map: [62, 42], links: ['halba', 'mizuho', 'kantera', 'kurose', 'mimi'],
+    en: 'ORDONA', name: 'オルドナ', line: '総督府の星。白い塔が、帝星の方角を向いて立つ。', links: ['halba', 'mizuho', 'kantera', 'kurose', 'mimi'],
     law: 1, pirates: 0.1, level: 3,
     sky: { a: '#0d1026', b: '#41508c', c: '#8c7a4a', density: 0.55, seed: 37 },
     sun: { dir: [-0.65, 0.5, 0.4], color: '#eef2ff', power: 3.4, size: 1900 },
@@ -42,7 +43,7 @@ export const SYSTEMS = {
     gate: [-400, 200, 900], belt: [3100, -400, -2600],
   },
   kurose: {
-    en: 'NOX', name: 'ノクス', line: '法のとどかない星雲。船の墓場が、そのまま街になった。', map: [74, 76], links: ['kantera', 'ordona', 'yuran', 'mimi'],
+    en: 'NOX', name: 'ノクス', line: '法のとどかない星雲。船の墓場が、そのまま街になった。', links: ['kantera', 'ordona', 'yuran', 'mimi'],
     law: 0, pirates: 1, level: 4,
     sky: { a: '#1a0712', b: '#7a2c40', c: '#2a1a4c', density: 0.82, seed: 51 },
     sun: { dir: [0.2, 0.18, -0.95], color: '#ff9d86', power: 2.5, size: 3400 },
@@ -51,7 +52,7 @@ export const SYSTEMS = {
     gate: [400, 0, 900], belt: [-2400, 200, -2700], rocks: 1.4,
   },
   yuran: {
-    en: 'CRADLE', name: 'クレイドル', line: '星図から消された宙域。造りかけの人工惑星が眠っている。', map: [52, 14], links: ['mizuho', 'kurose'],
+    en: 'CRADLE', name: 'クレイドル', line: '星図から消された宙域。造りかけの人工惑星が眠っている。', links: ['mizuho', 'kurose'],
     law: 0, pirates: 0.35, level: 4, hidden: true,
     sky: { a: '#060b14', b: '#26425c', c: '#5c4a6c', density: 0.7, seed: 67 },
     sun: { dir: [0.82, 0.25, -0.3], color: '#dfe9ff', power: 2.9, size: 1100 },
@@ -60,7 +61,7 @@ export const SYSTEMS = {
     gate: [500, 150, 900], belt: [2600, 0, -1500],
   },
   mimi: {
-    en: 'ECHO', name: 'エコー', line: '辺境のいちばん端。帝星の方角に、大きな耳が向いている。', map: [88, 24], links: ['ordona', 'kurose'],
+    en: 'ECHO', name: 'エコー', line: '辺境のいちばん端。帝星の方角に、大きな耳が向いている。', links: ['ordona', 'kurose'],
     law: 0, pirates: 0.8, level: 6, hidden: true,
     sky: { a: '#04060c', b: '#18283c', c: '#1c1630', density: 0.35, seed: 83 },
     sun: { dir: [-0.3, 0.6, 0.72], color: '#cfdcff', power: 2.3, size: 700 },
@@ -70,12 +71,17 @@ export const SYSTEMS = {
   },
 };
 
-// 星人の星系は peoples.js にある。ここで、人間の星系とつなぐ
-Object.assign(SYSTEMS, STARS);
-for (const [id, { links }] of Object.entries(STARS)) for (const to of links) if (!SYSTEMS[to].links.includes(id)) SYSTEMS[to].links.push(id);
+// ほかの星系は peoples.js（星人の本拠）と worlds.js にある。ここで1つにまとめ、行き来の線を両方向にする
+Object.assign(SYSTEMS, STARS, WORLDS);
+for (const [cluster, { stars }] of Object.entries(CLUSTERS)) for (const [id, map] of Object.entries(stars)) Object.assign(SYSTEMS[id], { cluster, map });
+for (const [id, { links }] of Object.entries(SYSTEMS)) for (const to of links) if (!SYSTEMS[to].links.includes(id)) SYSTEMS[to].links.push(id);
 
 // 2つの星系のあいだを、門で何回とぶか
+const known = new Map();
 export function hops(from, to) {
+  const key = `${from}>${to}`; if (!known.has(key)) known.set(key, countHops(from, to)); return known.get(key);
+}
+function countHops(from, to) {
   if (from === to) return 0;
   const seen = new Map([[from, 0]]);
   const queue = [from];
@@ -103,7 +109,7 @@ export const GOODS = {
   parts: { name: '機械部品', base: 92, depth: 160 },
   medicine: { name: '医薬品', base: 130, depth: 120 },
   wine: { name: '果実酒', base: 165, depth: 110 },
-  ...SPECIALS,
+  ...SPECIALS, ...FINDS,
   arms: { name: '武器', base: 230, depth: 90, banned: true },
   relic: { name: '帝都の遺物', base: 340, depth: 60, banned: true },
 };
@@ -121,21 +127,23 @@ export const MARKETS = {
   yuran: { water: 1.35, ore: 1.3, food: 1.35, metal: 1.3, wares: 1.35, parts: 1.25, medicine: 1.3, wine: 1.3 },
 };
 for (const [id, goods] of Object.entries(IMPORTS)) Object.assign(MARKETS[id], goods);
-Object.assign(MARKETS, PORTS);
+Object.assign(MARKETS, PORTS, TRADES);
+for (const [id, goods] of Object.entries(WANTS)) Object.assign(MARKETS[id], goods);
 // loop は回り航路の上乗せ（3港めの割合・1港ごとの増え方・上限）。quiet は海賊が目をつけはじめる積荷の値うち、heat はその伸び方
 export const TRADE = { sellShare: 0.94, swing: 0.5, settle: 260, fuel: 30, loop: 0.05, loopUp: 0.01, loopMax: 0.1, quiet: 900, heat: 1.7 };
 
 // 船と装備は catalog.js にある。ここからも読めるようにしておく
 export * from './catalog.js';
 export { PEOPLES, BOND, DEEDS, PERKS } from './peoples.js';
+export { CLUSTERS } from './worlds.js';
 
 // ─────────────────────────────── 敵と味方の船
 
 // level が1上がるごとに、hull と shield は grow の割合、威力は dmgUp ずつ増える
 export const CRAFT = {
-  scrap: { name: 'くず拾い', model: 'scrap', hull: 42, shield: 18, grow: 0.5, speed: 84, turn: 1.5, dmg: 3.2, dmgUp: 1, rate: 2.6, size: 0.9, color: '#ffb35c' },
-  saw: { name: 'ノコギリ', model: 'saw', hull: 60, shield: 34, grow: 0.48, speed: 102, turn: 1.9, dmg: 3.8, dmgUp: 1.1, rate: 3, size: 1, color: '#ff8c4c' },
-  brute: { name: '改造砲艇', model: 'brute', hull: 170, shield: 80, grow: 0.5, speed: 70, turn: 1.0, dmg: 8, dmgUp: 1.9, rate: 1.9, size: 1.5, color: '#ff6a3c' },
+  scrap: { name: 'くず拾い', model: 'scrap', hull: 38, shield: 14, grow: 0.27, speed: 84, turn: 1.5, dmg: 2.7, dmgUp: 0.75, rate: 2.5, size: 0.9, color: '#ffb35c' },
+  saw: { name: 'ノコギリ', model: 'saw', hull: 54, shield: 26, grow: 0.27, speed: 98, turn: 1.75, dmg: 3.2, dmgUp: 0.8, rate: 2.8, size: 1, color: '#ff8c4c' },
+  brute: { name: '改造砲艇', model: 'brute', hull: 150, shield: 60, grow: 0.27, speed: 68, turn: 0.95, dmg: 7, dmgUp: 1.4, rate: 1.8, size: 1.5, color: '#ff6a3c' },
   drone: { name: '番犬機', model: 'drone', hull: 34, shield: 10, grow: 0.5, speed: 80, turn: 1.7, dmg: 2.6, dmgUp: 1, rate: 2.5, size: 0.8, color: '#9fd8ff' },
   guard: { name: '衛士機', model: 'guard', hull: 70, shield: 60, grow: 0.46, speed: 112, turn: 2.0, dmg: 4.2, dmgUp: 1.1, rate: 3.2, size: 1, color: '#8ce0ff' },
   ace: { name: '白い機体', model: 'shirasagi', hull: 200, shield: 210, grow: 0.42, speed: 132, turn: 2.35, dmg: 6, dmgUp: 1.3, rate: 4, size: 1, color: '#d6f4ff' },

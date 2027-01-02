@@ -3,7 +3,8 @@
 // くじは「記録の種 seed・場所・時間の区切り」から作るので、同じ時間なら何度開いても同じ結果になる。
 // 覚えておくのは、もう買ったもの・見つけたものだけ（s.sold、s.found）。
 import { SYSTEMS, MAKERS, SHARES, HULLS, GEAR, MODS, QUIRKS, gearOf } from './data.js';
-import { shopTier, shopMaker, shopRate, hullBlock, makeShip, addCargo } from './state.js';
+import { shopTier, shopMaker, shopRate, hullBlock, gearBlock, makeShip, addCargo } from './state.js';
+import { EXP, PLANS, earn, levelOf, hullLevel, gearLevel, isPlan, drawPlan, addShard, planBlock, planPrice } from './growth.js';
 
 export const RESTOCK = 600;      // 店の品が入れかわるまでの秒数
 export const DRIFT = 540;        // 宇宙の信号が入れかわるまでの秒数
@@ -33,10 +34,11 @@ export function rollGear(base, r, least = 0) {
   const list = marks.map((m) => [r(), m]).sort((a, b) => a[0] - b[0]).map((o) => o[1]);
   return n ? `${base}*${Array.from({ length: n }, (_, i) => list[i % list.length]).sort().join('.')}` : base;
 }
-// その造船所の、段の合う装備。なければ上の段まで、それでもなければ、ほかの造船所からさがす
-function pickGear(maker, low, high, r) {
-  const fits = (top, by) => Object.keys(GEAR).filter((id) => { const g = GEAR[id]; return !g.unique && g.tier >= low && g.tier <= top && (!by || g.by === by); });
-  return pick([fits(high, maker), fits(high + 1, maker), fits(high + 2, maker), fits(high)].find((list) => list.length), r);
+// その造船所の、段の合う装備。なければ上の段（cap：ライセンスで見えている段まで）、それでもなければ、ほかの造船所からさがす
+const capOf = (s) => Math.min(5, levelOf(s) + 2);
+function pickGear(maker, low, high, r, cap = 5) {
+  const fits = (top, by) => Object.keys(GEAR).filter((id) => { const g = GEAR[id]; return !g.unique && !isPlan(id) && g.tier >= low && g.tier <= top && (!by || g.by === by); });
+  return pick([fits(high, maker), fits(Math.min(cap, high + 1), maker), fits(Math.min(cap, high + 2), maker), fits(high)].find((list) => list.length), r);
 }
 
 // ─────────────────────────────── 店
@@ -44,17 +46,19 @@ function pickGear(maker, low, high, r) {
 const slotOf = (s, span, shift = 0) => Math.floor((s.clock + shift) / span);
 // 港の品ぞろえ。標準品はいつもあり、そのほかは入れかわる。left は、次の入荷までの秒数
 export function stockOf(s, place) {
-  const w = slotOf(s, RESTOCK), r = dice(s.seed, place, w, 'stock'), tier = shopTier(s, place), home = shopMaker(place), sold = s.sold?.[place]?.w === w ? s.sold[place].list : [], rate = shopRate(s, place);
+  const w = slotOf(s, RESTOCK), r = dice(s.seed, place, w, 'stock'), most = levelOf(s) + 1, tier = Math.min(shopTier(s, place), most + 1), home = shopMaker(place), sold = s.sold?.[place]?.w === w ? s.sold[place].list : [], rate = shopRate(s, place);
   const gear = [];
-  for (let i = 0; i < 9; i += 1) {
-    const high = Math.min(5, Math.max(2, tier) + (r() < 0.12 ? 1 : 0)), id = rollGear(pickGear(pickMaker(place, r), Math.max(1, high - 1), high, r), r);
-    if (!gear.some((o) => o.id === id)) gear.push({ id, lot: `g${i}`, price: Math.round((gearOf(id).price * rate * (0.88 + r() * 0.3)) / 50) * 50 });
+  const wide = SYSTEMS[place].perk === 'bazaar';
+  for (let i = 0; i < (wide ? 15 : 9); i += 1) {
+    const high = Math.min(capOf(s), Math.max(2, tier) + (r() < 0.12 ? 1 : 0)), id = rollGear(pickGear(pickMaker(place, r), Math.max(1, high - 1), high, r, capOf(s)), r);
+    // ライセンスのひとつ先までは、鍵つきで並ぶ。その先は、まだ見えない
+    if (!gear.some((o) => o.id === id) && gearLevel(id) <= most) gear.push({ id, lot: `g${i}`, price: Math.round((gearOf(id).price * rate * (0.88 + r() * 0.3)) / 50) * 50 });
   }
   const hulls = [], add = (hull, lot, quirk, used) => hulls.push({ hull, lot, quirk, used, price: Math.max(HULLS[hull].price * 0.5 + 600, Math.round((HULLS[hull].price * rate * (used ? 0.66 + r() * 0.14 : quirk ? 1.22 : 1)) / 100) * 100) });
-  for (const hull of Object.keys(HULLS)) if (HULLS[hull].maker === home) { const on = r() < 0.55, special = r() < 0.16, quirk = pick(Object.keys(QUIRKS), r); if (place === 'yuran' || HULLS[hull].price <= 40000 || on) add(hull, `h${hull}`, special ? quirk : null, false); }
-  for (let i = 0; i < 3; i += 1) {
-    // 1隻めは、手の届く値段の船にする
-    const most = i ? 60000 + SYSTEMS[place].level * 40000 : 40000, near = (by) => Object.keys(HULLS).filter((id) => (!by || HULLS[id].maker === by) && HULLS[id].maker !== home && !HULLS[id].yard && HULLS[id].price <= most), own = near(pickMaker(place, r, home)), list = own.length ? own : near(), used = r() < 0.6, quirk = r() < 0.6 ? pick(Object.keys(QUIRKS), r) : null;
+  for (const hull of Object.keys(HULLS)) if (HULLS[hull].maker === home && !isPlan(hull)) { const on = r() < 0.55, special = r() < 0.16, quirk = pick(Object.keys(QUIRKS), r); if (place === 'yuran' || HULLS[hull].price <= 40000 || on) if (hullLevel(hull) <= most) add(hull, `h${hull}`, special ? quirk : null, false); }
+  for (let i = 0; i < (wide ? 6 : 3); i += 1) {
+    // 1隻めは、いまの段で買える、手の届く値段の船にする
+    const cap = i ? 60000 + SYSTEMS[place].level * 40000 : 40000, near = (by) => Object.keys(HULLS).filter((id) => (!by || HULLS[id].maker === by) && HULLS[id].maker !== home && !HULLS[id].yard && !isPlan(id) && HULLS[id].price <= cap && hullLevel(id) <= (i ? most : levelOf(s))), own = near(pickMaker(place, r, home)), list = own.length ? own : near(), used = r() < 0.6, quirk = r() < 0.6 ? pick(Object.keys(QUIRKS), r) : null;
     if (list.length) add(pick(list, r), `x${i}`, quirk, used);
   }
   const open = (o) => !sold.includes(o.lot);
@@ -62,11 +66,11 @@ export function stockOf(s, place) {
 }
 const markSold = (s, place, lot) => { const w = slotOf(s, RESTOCK); s.sold = s.sold || {}; if (s.sold[place]?.w !== w) s.sold[place] = { w, list: [] }; s.sold[place].list.push(lot); };
 // いつも買える標準品。クレイドルでは、ARSENALE の品もいつも並ぶ
-export const standard = (s, place) => Object.keys(GEAR).filter((id) => GEAR[id].tier <= shopTier(s, place) && !GEAR[id].unique && (GEAR[id].std || (place === 'yuran' && GEAR[id].by === 'arsenale')));
+export const standard = (s, place) => Object.keys(GEAR).filter((id) => GEAR[id].tier <= shopTier(s, place) && gearLevel(id) <= levelOf(s) + 1 && !GEAR[id].unique && !isPlan(id) && (GEAR[id].std || (place === 'yuran' && GEAR[id].by === 'arsenale')));
 
 export function buyLot(s, place, lot) {
   const o = stockOf(s, place).gear.find((g) => g.lot === lot);
-  if (!o || s.money < o.price) return null;
+  if (!o || s.money < o.price || gearBlock(s, o.id)) return null;
   s.money -= o.price; s.stash.push(o.id); markSold(s, place, lot); return o.id;
 }
 export function buyHull(s, place, lot) {
@@ -83,16 +87,19 @@ export function addShip(s, hull, quirk = null, hp = 1) {
 
 // 種類：wreck 漂流船 / cache 隠し荷 / trader 流しの商人。guard は、見張りの海賊の数
 export const KINDS = { wreck: { en: 'DERELICT', name: '漂流船' }, cache: { en: 'PIRATE CACHE', name: '海賊の隠し荷' }, trader: { en: 'FREE TRADER', name: '流しの商人' } };
-const uniques = (s) => Object.keys(GEAR).filter((id) => GEAR[id].unique && !(s.relics || []).includes(id));
+// 一点ものは、ライセンスが3になってから見つかる
+const uniques = (s) => levelOf(s) < 3 ? [] : Object.keys(GEAR).filter((id) => GEAR[id].unique && !(s.relics || []).includes(id));
 
 // 中身を決める。high は装備の段の上限
 function treasure(s, place, kind, r, rich = false) {
-  const level = SYSTEMS[place].level, high = Math.min(5, 2 + Math.floor(level / 2) + (rich ? 1 : 0)), maker = pickMaker(place, r), x = r();
-  if (kind === 'cache') return { maker, gear: rollGear(pickGear(maker, Math.max(2, high - 1), high, r), r, 1), money: Math.round((200 + level * 260) * (0.7 + r())), good: pick(['parts', 'medicine', 'wine', 'relic'], r), n: 2 + Math.floor(r() * 4) };
-  if (x < 0.1 || (rich && x < 0.3)) { const list = Object.keys(HULLS).filter((id) => HULLS[id].maker === maker && !HULLS[id].yard && HULLS[id].price <= (rich ? 90000 : 22000) + level * 9000); if (list.length) return { maker, hull: pick(list, r), quirk: pick(Object.keys(QUIRKS), r) }; }
+  const level = SYSTEMS[place].level, high = Math.min(capOf(s), 2 + Math.floor(level / 2) + (rich ? 1 : 0)), maker = pickMaker(place, r), x = r();
+  // 設計図のかけら。そろっていないものが、その星団にあるときだけ
+  if (r() < (rich ? 0.5 : kind === 'cache' ? 0.45 : 0.34)) { const plan = drawPlan(s, place, r); if (plan) return { maker, plan, money: Math.round(80 * level * r()) }; }
+  if (kind === 'cache') return { maker, gear: rollGear(pickGear(maker, Math.max(2, high - 1), high, r, capOf(s)), r, 1), money: Math.round((200 + level * 260) * (0.7 + r())), good: pick(['parts', 'medicine', 'wine', 'relic'], r), n: 2 + Math.floor(r() * 4) };
+  if (x < 0.1 || (rich && x < 0.3)) { const list = Object.keys(HULLS).filter((id) => HULLS[id].maker === maker && !HULLS[id].yard && !isPlan(id) && hullLevel(id) <= levelOf(s) + 1 && HULLS[id].price <= (rich ? 90000 : 22000) + level * 9000); if (list.length) return { maker, hull: pick(list, r), quirk: pick(Object.keys(QUIRKS), r) }; }
   if (x > (rich ? 0.68 : 0.955)) { const list = uniques(s); if (list.length) { const gear = pick(list, r); return { maker: GEAR[gear].by, gear }; } }
   if (!rich && x > 0.83) return { maker, lead: true, money: Math.round(120 + level * 120 * r()) };
-  return { maker, gear: rollGear(pickGear(maker, Math.max(2, high - 1), high, r), r, rich ? 2 : 1), money: Math.round(100 * level * r()) };
+  return { maker, gear: rollGear(pickGear(maker, Math.max(2, high - 1), high, r, capOf(s)), r, rich ? 2 : 1), money: Math.round(100 * level * r()) };
 }
 // 港・門・岩場から離れた場所をさがす
 function somewhere(place, r) {
@@ -117,7 +124,8 @@ export function markFound(s, place, signal) {
 }
 // 中身を受け取る。画面に出すために、手に入ったものの並びを返す
 export function collect(s, place, signal) {
-  const { load } = signal, got = []; markFound(s, place, signal); s.stats.finds = (s.stats.finds || 0) + 1;
+  const { load } = signal, got = []; markFound(s, place, signal); s.stats.finds = (s.stats.finds || 0) + 1; earn(s, EXP.find);
+  if (load.plan) got.push({ plan: addShard(s, load.plan) });
   if (load.hull) got.push({ ship: addShip(s, load.hull, load.quirk, 0.4) });
   if (load.gear) {
     let id = load.gear; if (GEAR[id]?.unique) { if ((s.relics || []).includes(id)) id = rollGear('pulse3', dice(s.seed, signal.id), 3); else s.relics = [...(s.relics || []), id]; }
@@ -128,17 +136,19 @@ export function collect(s, place, signal) {
   if (load.lead) { const lead = addLead(s, Math.random); if (lead) got.push({ lead }); }
   return got;
 }
+// 賞金首は、設計図のかけらを持っていることが多い
+export function bossPlan(s) { const id = Math.random() < 0.5 && drawPlan(s, s.place.system, Math.random); return id ? addShard(s, id) : null; }
 // 賞金首の船から、装備がひとつ見つかることがある
-export function bossGear(s, level) { if (Math.random() > 0.45) return null; const high = Math.min(5, 2 + Math.floor(level / 2.5)), id = rollGear(pickGear(pickMaker(s.place.system), Math.max(2, high - 1), high, Math.random), Math.random, 1); s.stash.push(id); return id; }
+export function bossGear(s, level) { if (Math.random() > 0.45) return null; const high = Math.min(capOf(s), 2 + Math.floor(level / 2.5)), id = rollGear(pickGear(pickMaker(s.place.system), Math.max(2, high - 1), high, Math.random, capOf(s)), Math.random, 1); s.stash.push(id); return id; }
 
-// 流しの商人の品。よその星系の品を、少し高く売る
+// 流しの商人の品。よその星系の品を、少し高く売る。はじめの2品は、いまのライセンスで買えるもの
 export function traderStock(s, signal) {
   const r = dice(s.seed, signal.id, 'trader'), out = [], sold = s.deal?.id === signal.id ? s.deal.list : [];
-  for (let i = 0; i < 4; i += 1) { const high = Math.min(5, 3 + Math.floor(r() * 2.4)), id = rollGear(pickGear(signal.maker, high - 1, high, r), r, 1); if (!out.some((o) => o.id === id)) out.push({ id, price: Math.round((gearOf(id).price * (1.05 + r() * 0.25)) / 50) * 50 }); }
+  for (let i = 0; i < 4; i += 1) { const top = i < 2 ? Math.min(5, levelOf(s) + 1) : capOf(s), high = Math.min(top, 3 + Math.floor(r() * 2.4)), id = rollGear(pickGear(signal.maker, high - 1, high, r, top), r, 1); if (!out.some((o) => o.id === id) && gearLevel(id) <= levelOf(s) + 1) out.push({ id, price: Math.round((gearOf(id).price * (1.05 + r() * 0.25)) / 50) * 50 }); }
   return out.filter((o) => !sold.includes(o.id));
 }
 export function buyTrade(s, signal, id) {
-  const o = traderStock(s, signal).find((g) => g.id === id); if (!o || s.money < o.price) return false;
+  const o = traderStock(s, signal).find((g) => g.id === id); if (!o || s.money < o.price || gearBlock(s, id)) return false;
   s.money -= o.price; s.stash.push(id); if (s.deal?.id !== signal.id) s.deal = { id: signal.id, list: [] }; s.deal.list.push(id); return true;
 }
 
@@ -152,9 +162,17 @@ export function addLead(s, r) {
   if (GEAR[load.gear]?.unique && s.leads.some((l) => l.load.gear === load.gear)) load.gear = rollGear('pulse3', r, 2);
   s.leadNo = (s.leadNo || 0) + 1; const lead = { id: s.leadNo, place, load }; s.leads.push(lead); return lead;
 }
+// 設計図から造る。材料は使いきるので、もう1つ造るには、また集める
+export function buildPlan(s, id) {
+  if (planBlock(s, id)) return null;
+  s.money -= planPrice(id); delete s.works[id];
+  if (PLANS[id].kind === 'ship') return { ship: addShip(s, id) };
+  s.stash.push(id); return { gear: id };
+}
+
 // その造船所の品が出回りやすい星系を、多い順に
 export const placesOf = (maker) => Object.keys(SHARES).filter((id) => SHARES[id][maker]).sort((a, b) => SHARES[b][maker] - SHARES[a][maker]);
-export const leadHint = (lead) => { const { load } = lead, m = MAKERS[load.maker].name; return load.hull ? `${m} の船` : GEAR[load.gear]?.unique ? `${m} の一点もの` : `${m} の装備`; };
+export const leadHint = (lead) => { const { load } = lead, m = MAKERS[load.maker].name; return load.plan ? '設計図のかけら' : load.hull ? `${m} の船` : GEAR[load.gear]?.unique ? `${m} の一点もの` : `${m} の装備`; };
 // 酒場の情報屋。時間の区切りごとに、ひとつだけ話を売る
 export function intel(s, place) {
   const w = slotOf(s, RESTOCK); if (s.told?.[place] === w || (s.leads || []).length >= MAX_LEADS) return null;

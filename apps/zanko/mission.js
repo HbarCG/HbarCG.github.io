@@ -59,7 +59,13 @@ export class Mission {
   quiet(on) { this.ui.quiet(on); }
 
   // ── 出来事
-  spawn(kind, n, options) { return Array.from({ length: n }, () => this.world.spawn(kind, { ...options, at: options.at.clone().add(n > 1 ? around(90) : new V3()) })); }
+  spawn(kind, n, options) { return Array.from({ length: n }, () => this.ease(this.world.spawn(kind, { ...options, at: options.at.clone().add(n > 1 ? around(90) : new V3()) }))); }
+  // 任務の敵の強さ。やりなおすたびに少しずつ弱くなり、同じところで止まりつづけないようにする
+  ease(c) {
+    if (!c.gun || !this.world.foe('you', c.side)) return c;
+    const tries = Math.min(4, this.s.story.tries || 0), k = 0.82 - tries * 0.09; c.gun.dmg *= k; for (const key of ['hp', 'maxHp', 'sh', 'maxSh']) c[key] *= 0.9 - tries * 0.07;
+    return c;
+  }
   clear(list, leave = 0) { return this.until(() => list.filter((c) => !c.dead && !c.safe).length <= leave); }
   reach(at, r) { return this.until(() => this.player && (at.pos || at).distanceTo(this.player.pos) < r); }
   protect(c) { this.guarded.push(c); }

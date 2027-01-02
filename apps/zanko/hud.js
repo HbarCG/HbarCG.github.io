@@ -125,6 +125,9 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
   text(`${Math.round(p.sh)}`, cx - gx, gy, { color: CYAN, size: 15 }); text(`${Math.ceil(p.hp)}`, cx + gx, gy, { color: hull, size: 15 });
   if (p.stats.launcher?.dmg && !touch) text(`MSL ${p.missiles}`, cx, cy + R + 26, { size: 11, color: p.missiles ? AMBER : PALE });
 
+  // 強い一撃の予告：縮む赤い輪。かわした直後は、主砲が強い印
+  if (world.charge) { const k = Math.max(0, world.charge.t / 1.05), s = place(world.charge.by.pos); c.strokeStyle = RED; c.lineWidth = 3; c.globalAlpha = 0.95 - k * 0.4; c.beginPath(); c.arc(cx, cy, 24 + k * R, 0, 7); c.stroke(); c.globalAlpha = 1; if (!inside(s)) edge(s, RED, 'EVADE', 10); text('EVADE', cx, cy - R - 20, { color: RED, size: 16 }); } else if (p.over > 0) { text(p.over > 2.8 ? 'PERFECT' : 'OVERDRIVE', cx, cy - R - 20, { color: AMBER, size: 15 }); c.strokeStyle = AMBER; c.lineWidth = 3; c.beginPath(); c.arc(nose.x, nose.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.over / 4); c.stroke(); }
+
   // 攻撃を受けた向き
   for (const h of hits) { h.age += dt; const s = place(h.from); let dx = s.x - cx, dy = s.y - cy; if (s.behind) { dx = -dx; dy = -dy; } const a = Math.atan2(dy, dx); c.globalAlpha = Math.max(0, 1 - h.age / 0.9); c.strokeStyle = h.shield ? CYAN : RED; c.lineWidth = 6; c.beginPath(); c.arc(cx, cy, R + 21, a - 0.2, a + 0.2); c.stroke(); c.globalAlpha = 1; }
 

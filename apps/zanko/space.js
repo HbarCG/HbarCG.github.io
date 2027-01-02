@@ -30,6 +30,10 @@ const PLACE_R = { harbor: 250, mine: 250, garden: 240, spire: 200, wrecks: 250, 
 
 let serial = 1;
 
+// 照準：この角度（ラジアン）まで合わせると弾が吸いつく。pull は、指の操作で標的へ寄せる強さ、fat は弾の太さ。大きくすると、やさしくなる
+export const AIM = { touch: 0.06, mouse: 0.03, pull: 1.2, fat: 5 };
+// 回避で転がる秒数と、強い一撃を撃ってくる敵の種類
+const TAU = Math.PI * 2, ROLL = 0.55, CHARGERS = /^(saw|brute|guard|ace|.*F)$/;
 class Craft {
   constructor(world, model, side, name) {
     this.id = serial; serial += 1;
@@ -108,7 +112,7 @@ export class World {
       this.stationGroup = this.cradle.group;
     } else this.stationGroup = placeModel(station.model);
     this.stationGroup.position.set(...station.pos);
-    this.station = { pos: this.stationGroup.position, r: PLACE_R[station.model], name: station.en, jp: station.name, model: station.model };
+    this.station = { pos: this.stationGroup.position, r: PLACE_R[station.model] || 240, name: station.en, jp: station.name, model: station.model };
     this.gateGroup = placeModel('gate'); this.gateGroup.position.set(...gate); this.gate = { pos: this.gateGroup.position, r: 190, name: 'GATE' };
     this.glowSheet = gateSheet(); this.gateGroup.add(this.glowSheet);
     this.stationGroup.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow = o.receiveShadow = true; });
@@ -234,6 +238,7 @@ export class World {
   }
 
   draw(dt) {
+    this.drawSight();
     this.moveCamera(dt);
     this.sky.update(this.camera, this.time, dt, this.ratio * Math.max(0.8, this.h / 900));
     this.cradle?.update(this.time);
@@ -273,24 +278,26 @@ export class World {
     if (auto) { this.stepCruise(p, dt, input); return; }
     const focus = this.assistPoint(p);
     // 狙いの補助：標的の近くに船首があるときは、少し引き寄せる
-    if (this.s.opts.assist && focus && !input.still) {
+    const { easy } = this.s.opts;
+    if (focus && !input.still && (easy || focus.off < 0.2)) {
       const local = t1.copy(focus.at).sub(p.pos).applyQuaternion(q1.copy(p.q).invert()).normalize();
-      if (local.z < -0.9) { const pull = input.touch ? 1.5 : 0.7; x = clamp(x * 0.85 + local.x * pull, -1, 1); y = clamp(y * 0.85 + local.y * pull, -1, 1); }
+      if (local.z < -0.9) { const pull = easy ? (input.touch ? 1.5 : 0.7) : input.touch ? AIM.pull : 0; x = clamp(x * 0.85 + local.x * pull, -1, 1); y = clamp(y * 0.85 + local.y * pull, -1, 1); }
     }
     const bend = Math.hypot(x, y), chase = focus && focus.off < 0.45 ? clamp((focus.craft.pos.distanceTo(p.pos) - focus.craft.radius - 70) / 330, 0.3, 1) : 1;
     p.throttle = input.brake ? 0.22 : this.throttle * Math.min(chase, 1.12 - bend * 0.42);
     p.boosting = input.boost && p.fuel > 0 && !p.spent;
-    p.fuel = clamp(p.fuel + (p.boosting ? -dt / p.boostMax : dt / 7), 0, 1);
+    p.fuel = clamp(p.fuel + (p.boosting ? (this.system.perk === 'gale' ? 0 : -dt / p.boostMax) : dt / 7), 0, 1);
     if (p.fuel <= 0) p.spent = true; else if (p.fuel > 0.25 || !input.boost) p.spent = false;
     // 遅いほうが、よく曲がる
+    this.dodge(p, dt, input, x, y);
     const nimble = p.boosting ? 0.62 : 1.12 - p.throttle * 0.24;
     this.steer(p, x * nimble, y * nimble, dt, 7);
     p.cool -= dt;
     // 指の操作では、狙いが合えば自分で撃つ。敵がいないときは、正面の岩も撃つ
-    const near = focus && focus.near && focus.craft.pos.distanceTo(p.pos) - focus.craft.radius < (p.gun.range || 950), rock = !focus && (input.autofire || input.fire) ? this.rockAhead(p) : null;
+    const near = focus && focus.close && focus.craft.pos.distanceTo(p.pos) - focus.craft.radius < (p.gun.range || 950), rock = !focus && (input.autofire || input.fire) ? this.rockAhead(p) : null;
     if ((input.fire || (input.autofire && (near || rock))) && p.cool <= 0 && p.gun.dmg) {
       const volley = Math.min(2, p.guns);
-      for (let i = 0; i < volley; i += 1) this.volley(p, near ? focus.at : rock ? rock.pos : null, 0.004);
+      for (let i = 0; i < volley; i += 1) this.volley(p, focus?.near ? focus.at : rock ? rock.pos : null, 0.004);   // ぴったり合っていないときは、船首の向きへまっすぐ飛ぶ
       p.cool = (1 / p.gun.rate) * (volley / p.guns);
       this.hooks.sound?.('shot', p.gun.tier || 1);
     }
@@ -331,6 +338,44 @@ export class World {
     if (into > 0) { p.vel.addScaledVector(d, into * 1.4); if (into > 30 && this.time - (p.bumpAt || -9) > 0.7) { p.bumpAt = this.time; this.hurt(p, Math.min(into * 0.12, p.maxHp * 0.08), { at: p.pos.clone() }); this.shake = 0.8; this.hooks.sound?.('bump'); } }
   }
 
+  // ── 回避と、敵の強い一撃
+
+  // 敵が近くにいるときに BOOST を押すと、その瞬間に横へ転がってかわす。転がっているあいだは当たらない。
+  // 強い一撃を引きつけてかわすと（PERFECT）、防壁が戻り、しばらく主砲が強くなる
+  dodge(p, dt, input, x, y) {
+    const tap = input.boost && !p.boostHeld; p.boostHeld = input.boost;
+    p.rollCool = Math.max(0, (p.rollCool || 0) - dt); p.over = Math.max(0, (p.over || 0) - dt);
+    if (tap && !p.rollCool && (this.charge || this.hostiles(1300).some((c) => !c.meek))) {
+      const turn = Math.abs(x) > 0.15 ? Math.sign(x) : (p.rollSide = -(p.rollSide || 1));
+      p.rollT = ROLL; p.rollCool = 1.5; p.rollTurn = turn; p.slide = new V3(turn * 105, Math.abs(y) > 0.3 ? y * 80 : 0, 0).applyQuaternion(p.q); this.hooks.sound?.('dodge');
+      const shot = this.bolts.list.some((b) => b.heavy && b.by !== p && b.pos.distanceTo(p.pos) < 480);
+      if (shot || (this.charge && this.charge.t < 0.3)) { p.over = 4; p.sh = Math.min(p.maxSh, p.sh + p.maxSh * 0.3); this.slow = 0.45; this.hooks.perfect?.(); }
+    }
+    if (p.rollT > 0) { p.rollT -= dt; p.pos.addScaledVector(p.slide, dt * Math.min(1.4, p.rollT / ROLL * 2)); }
+  }
+  // 力をためて、強い一撃を撃つ。赤い線が出て、およそ1秒後に飛んでくる。同時に撃つのは1隻だけ
+  charging(c, goal, d, off, dt) {
+    if (c.charge) {
+      c.throttle = 0.45; c.boosting = false; c.charge.t -= dt; c.charge.seen = this.time;
+      if (goal !== this.player || goal.dead || off > 1 || d > 900) { this.calmDown(c); return false; }
+      if (c.charge.t > 0) return true;
+      const at = c.pos.clone().addScaledVector(c.fwd, c.radius), aim = this.lead(at, goal, 900), dir = aim.sub(at).normalize(), dmg = c.gun.dmg * 5.5;
+      this.bolts.add({ pos: at, prev: at.clone(), vel: dir.multiplyScalar(900), age: 0, life: 1.3, dmg, vsShield: 1, vsHull: 1, side: c.side, by: c, color: '#ff3348', thick: 0.95, long: 34, heavy: true });
+      this.flashes.add(at, '#ff5a5a', 6, 22, 0.25); this.hooks.sound?.('heavy', c.pos); this.calmDown(c); return false;
+    }
+    c.chargeT = (c.chargeT ?? rand(3, 7)) - dt;
+    if (c.chargeT > 0 || this.charge || this.time < (this.chargeAt || 0) || !goal.isPlayer || this.cruise || d > 620 || d < 130 || off > 0.22 || !CHARGERS.test(c.kind) ) return false;
+    c.charge = { t: 1.05, by: c, seen: this.time }; this.charge = c.charge; this.hooks.warn?.(c); return true;
+  }
+  calmDown(c) { if (this.charge === c.charge) this.charge = null; c.charge = null; c.chargeT = rand(6, 11); this.chargeAt = this.time + 2.2; }
+  // 狙われている印の赤い線
+  drawSight() {
+    const p = this.player; let c = this.charge?.by; if (!this.sight) { this.sight = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff3048', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })); this.scene.add(this.sight); }
+    if (c && (c.dead || this.time - this.charge.seen > 0.3)) { this.calmDown(c); c = null; }   // 逃げたり落ちたりしたら、消す
+    this.sight.visible = Boolean(c && !c.dead && p && !p.dead); if (!this.sight.visible) return;
+    const end = t1.copy(p.pos).addScaledVector(p.up || UP, -1.5), w = 0.1 + this.charge.t * 0.5; this.sight.position.copy(c.pos).lerp(end, 0.5); this.sight.lookAt(end); this.sight.scale.set(w, w, c.pos.distanceTo(end)); this.sight.material.opacity = 0.75 - this.charge.t * 0.4;
+  }
+
   // 船首のむく先。照準の印も、カメラも、この点に合わせる
   aimPoint(p) { return t3.copy(p.fwd).multiplyScalar(420).add(p.pos); }
   steer(c, x, y, dt, snap = 5) {
@@ -343,7 +388,8 @@ export class World {
     c.q.multiply(q1.setFromEuler(e1.set(pitch, yaw, -level, 'YXZ'))).normalize();
     c.fwd.copy(FORE).applyQuaternion(c.q);
     const bank = clamp(-c.spin.x * 0.95, -1, 1);
-    c.tilt.rotation.z += (bank - c.tilt.rotation.z) * (1 - Math.exp(-5 * dt)); c.tilt.rotation.x = c.spin.y * 0.12;
+    if (c.rollT > 0) c.tilt.rotation.z = -c.rollTurn * TAU * (1 - (c.rollT / ROLL)) ** 0.8; else { if (Math.abs(c.tilt.rotation.z) > 2) c.tilt.rotation.z %= TAU; if (c.tilt.rotation.z < -3) c.tilt.rotation.z += TAU; if (c.tilt.rotation.z > 3) c.tilt.rotation.z -= TAU; }
+    c.tilt.rotation.z += (bank - c.tilt.rotation.z) * (c.rollT > 0 ? 0 : 1 - Math.exp(-5 * dt)); c.tilt.rotation.x = c.spin.y * 0.12;
   }
   // 行きたい向きへ舵を切る。返すのは、向きとのずれ（ラジアン）
   turnTo(c, dir, dt) {
@@ -375,13 +421,14 @@ export class World {
     return new V3().copy(target.pos).addScaledVector(target.parent ? target.parent.vel : target.vel, t);
   }
   assistPoint(p) {
-    const cone = (this.touch ? 0.15 : 0.1) * (p.stats.aim || 1);
+    // near は「当たる」ところまで合った印、close は自動射撃が撃ちはじめる近さ。「かんたん照準」では、どちらも広い
+    const { easy } = this.s.opts, cone = (easy ? (this.touch ? 0.15 : 0.1) : this.touch ? AIM.touch : AIM.mouse) * (p.stats.aim || 1), wide = easy ? cone : 0.11;
     let best = null, least = 9;
     const check = (c) => {
       const d = c.pos.distanceTo(p.pos); if (d > 1000 + c.radius) return;
       const at = this.lead(p.pos, c, p.gun.speed); const off = t1.subVectors(at, p.pos).angleTo(p.fwd);
       const loose = cone + Math.atan(c.radius * 0.5 / d); const score = off - (c === this.target ? 0.08 : 0);
-      if (off < 0.5 && score < least) { least = score; best = { at, near: off < loose && d < 950 + c.radius, craft: c, off }; }
+      if (off < 0.5 && score < least) { least = score; best = { at, near: off < loose && d < 950 + c.radius, close: off < Math.max(loose, wide) && d < 950 + c.radius, craft: c, off }; }
     };
     for (const c of this.crafts) if (!c.dead && !c.hidden && !c.safe && !c.proof && this.foe('you', c.side)) check(c);
     this.focus = best;
@@ -428,7 +475,7 @@ export class World {
         if (c.dead || c.hidden || c === b.by || !this.foe(b.side, c.side)) continue;
         if (c.pos.distanceToSquared(b.pos) > (c.parts.radius * 1.3 + 60) ** 2 && !c.fixed) continue;
         if (c.shape) for (const [x, y, z, r] of c.shape) test(c.point([x, y, z], t4), r, c);
-        else test(c.pos, c.radius + (b.side === 'you' ? 2.2 : 0), c);
+        else test(c.pos, c.radius + (b.side === 'you' ? AIM.fat : 0), c);
       }
       if (this.station.model === 'cradle') test(this.station.pos, this.station.r - 10, 'wall');
       if (near) for (const rock of this.rocks) if (rock.hp > 0 && Math.abs(rock.pos.x - b.pos.x) < 110 && Math.abs(rock.pos.z - b.pos.z) < 110) test(rock.pos, rock.r, rock);
@@ -455,6 +502,9 @@ export class World {
   hurt(c, dmg, { at, by, vsShield = 1, vsHull = 1, pierce = 0, slow = 0, leech = 0, from = null } = {}) {
     if (c.dead) return;
     if (c.proof) { this.flashes.add(at || c.pos, '#fff2c8', 3, 12, 0.2); if (by?.isPlayer) this.hooks.proof?.(c); return; }
+    if (c.rollT > 0 && by) return;                          // 回避のあいだは当たらない
+    if (by?.over > 0) dmg *= 1.6;
+    if (c.charge && dmg > c.maxHp * 0.16) this.calmDown(c);  // ためている相手に強く当てると、止められる
     c.hurtAt = this.time; c.by = by || c.by; if (c.isPlayer && by) this.struckAt = this.time;
     if (by?.isPlayer) this.hooks.sound?.('tick');
     if (c.isPlayer || c.mate) dmg *= c.ease || 1;
@@ -617,18 +667,19 @@ export class World {
       if (c.modeT <= 0) { c.mode = 'chase'; c.modeT = rand(4, 8); }
       return;
     }
+    if (c.charge && this.charging(c, goal, d, this.turnTo(c, this.lead(c.pos, goal, 900).sub(c.pos), dt), dt)) return;
     const close = goal.capital || goal.shape ? 190 : 70 + c.size * 14;
     if (d < close || (c.modeT <= 0 && d < 420) || (this.time - c.hurtAt < 0.2 && Math.random() < dt * 1.4 * c.skill)) {
       c.mode = 'peel'; c.modeT = rand(1.3, 2.8) + (goal.shape ? 1.4 : 0); c.away = scatter(1).add(t1.copy(c.fwd).multiplyScalar(0.7)).addScaledVector(t2.subVectors(c.pos, goal.pos).normalize(), goal.shape ? 1.2 : 0.3).normalize();
       return;
     }
-    const crowd = goal.isPlayer ? [...goal.chasers].filter((o) => o.mode === 'chase').indexOf(c) >= 3 : false;
+    const crowd = goal.isPlayer ? [...goal.chasers].filter((o) => o.mode === 'chase').indexOf(c) >= 2 : false;
     const aim = this.lead(c.pos, goal, c.gun.speed);
     const want = t1.subVectors(aim, c.pos);
     if (crowd) want.add(t2.set(want.z, 60, -want.x).multiplyScalar(1.4));
     c.throttle = d > 420 ? 1 : d > 180 ? 0.82 : 0.6; c.boosting = d > 900 && c.fuel > 0;
     const off = this.turnTo(c, this.around(c, want.clone(), goal), dt);
-    c.cool -= dt;
+    c.cool -= dt; if (!c.mate && this.charging(c, goal, d, off, dt)) return;
     if (off < 0.11 && d < (c.gun.range || 720) && c.cool <= 0 && !crowd && c.gun.dmg) {
       const loose = Math.max(0.006, 0.05 - c.skill * 0.045) * (1 + Math.max(0, (goal.chased || 1) - 2) * 0.3);
       const volley = Math.min(2, c.guns || 1);
@@ -710,12 +761,14 @@ export class World {
         c.course = b.pos.clone().add(scatter(200));
       }
     }
+    // 戦っているあいだは、次の襲撃までの時間を進めない。船体が傷ついているときも、襲ってこない
+    if (this.hostiles(3000).length) { this.encounterT = Math.max(this.encounterT, 30); return; }
     this.encounterT -= dt;
-    if (this.encounterT > 0 || this.hostiles(3000).length) return;
+    if (this.encounterT > 0 || this.player.hpRate < 0.35 || this.system.perk === 'haven') return;
     const near = p.pos.distanceTo(this.station.pos) < 900;
     if (this.ambush && near) return;                        // 待ち伏せは、港を離れてから
     // 積荷が高いほど（heat）、早く・かならず来る
-    this.encounterT = (rand(50, 105) / (0.45 + pirates) / (1 + 1.5 * this.heat)) * (p.stats.line === 'stealth' ? TRAIT.stealth.meet : 1);
+    this.encounterT = (rand(70, 130) / (0.45 + pirates) / (1 + this.heat)) * (p.stats.line === 'stealth' ? TRAIT.stealth.meet : 1);
     if (!this.ambush && (near || Math.random() > pirates + 0.25 + 0.4 * this.heat)) return;
     this.hooks.encounter?.();
   }
@@ -725,7 +778,7 @@ export class World {
   pack(n, { level = this.system.level, at, range = 1500, kinds = null } = {}) {
     const center = at ? vec(at) : this.player.pos.clone().add(t1.copy(this.player.fwd).multiplyScalar(range * 0.7)).add(scatter(range * 0.6));
     const id = serial;
-    return Array.from({ length: n }, () => { const c = this.spawn(pick(kinds || ['scrap', 'scrap', 'saw', ...(level > 3 ? ['saw', 'brute'] : [])]), { at: center.clone().add(scatter(rand(40, 150))), level }); c.pack = id; return c; });
+    return Array.from({ length: n }, () => { const c = this.spawn(pick(kinds || this.system.foes || ['scrap', 'scrap', 'saw', ...(level > 3 ? ['saw', 'brute'] : [])]), { at: center.clone().add(scatter(rand(40, 150))), level }); c.pack = id; return c; });
   }
 
   // クレイドルの砲台

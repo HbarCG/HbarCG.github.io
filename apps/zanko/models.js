@@ -3,6 +3,8 @@ import * as THREE from './three.module.min.js';
 import { Kit, MATERIAL, GLOW, SURF, V, TAU, hullMaterial, skinOf, merge, seeded } from './kit.js';
 import { SHIPS as HUMAN_SHIPS } from './ships.js';
 import { ALIEN_SHIPS, ALIEN_PORTS } from './forms.js';
+import { SPECIAL_SHIPS } from './special.js';
+import { WORLD_PORTS } from './ports.js';
 import { HULLS } from './catalog.js';
 export { seeded };
 
@@ -31,9 +33,9 @@ export function craftModel(name) {
 
 // ─────────────────────────────── 港
 
-const SHIPS = { ...HUMAN_SHIPS, ...ALIEN_SHIPS };
+const SHIPS = { ...HUMAN_SHIPS, ...ALIEN_SHIPS, ...SPECIAL_SHIPS };
 const PLACES = {
-  ...ALIEN_PORTS,
+  ...ALIEN_PORTS, ...WORLD_PORTS,
   harbor(k) {
     k.tube(34, 46, 300, '#77706a', [0, 0, 0], { axis: 'y', sides: 12 });
     for (const [y, r] of [[70, 150], [-40, 190]]) {
