@@ -1,362 +1,20 @@
-// 残光航路：船・港・人工惑星の3Dの形。画像や外部の3Dデータは使わず、箱と筒を組み合わせて作る。
-// 向きは、船首が -Z、上が +Y。
+// 残光航路：船と港の置き物、人工惑星、岩。船の形そのものは ships.js、組み立てる道具は kit.js。
 import * as THREE from './three.module.min.js';
-
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const TAU = Math.PI * 2;
-// いつも同じ並びになる乱数（形が、見るたびに変わらないように）
-export function seeded(seed) {
-  let a = seed * 1013 + 7;
-  return () => { a = (a * 16807) % 2147483647; return (a & 0xfffffff) / 0xfffffff; };
-}
-
-// ─────────────────────────────── 材質
-
-// 外板の継ぎ目・汚れ・窓の灯りを、形の座標から計算して描く
-function hullMaterial(panel, windows = 0, options = {}) {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.42, ...options });
-  material.userData.lit = { value: windows };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.lit = material.userData.lit;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vFace;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vFace = normal;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-      uniform float lit; varying vec3 vAt; varying vec3 vFace;
-      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float n21(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-      float wear = 0.0; vec3 lamp = vec3(0.0);`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      vec3 way = abs(vFace);
-      vec2 uvp = (way.x > 0.58 ? vAt.zy : way.y > 0.58 ? vAt.xz : vAt.xy) * ${panel.toFixed(4)};
-      vec2 cell = uvp * vec2(1.0, 1.7); cell.x += step(1.0, mod(cell.y, 2.0)) * 0.5;
-      vec2 wide = fwidth(cell); float far = clamp(1.0 - max(wide.x, wide.y) * 1.4, 0.0, 1.0);
-      vec2 f = fract(cell); vec2 edge = smoothstep(vec2(0.0), vec2(0.035) + wide, f) * smoothstep(vec2(0.0), vec2(0.035) + wide, 1.0 - f);
-      float seam = mix(1.0, edge.x * edge.y, far * 0.55);
-      float tone = h21(floor(cell));
-      wear = n21(uvp * 2.3 + 7.0) * 0.6 + n21(uvp * 9.0) * 0.4;
-      diffuseColor.rgb *= seam * mix(1.0, 0.84 + tone * 0.26, far) * mix(0.72, 1.1, wear);
-      if (lit > 0.0) {
-        vec2 w = uvp * vec2(9.0, 7.0); vec2 wi = floor(w), wf = fract(w); vec2 ww = fwidth(w);
-        float show = clamp(1.3 - max(ww.x, ww.y), 0.0, 1.0);
-        float open = step(1.0 - lit * (0.35 + n21(wi * 0.13) * 1.1), h21(wi + 3.0)) * step(way.y, 0.8);
-        float box = smoothstep(0.18, 0.3, wf.x) * smoothstep(0.18, 0.3, 1.0 - wf.x) * smoothstep(0.3, 0.4, wf.y) * smoothstep(0.3, 0.4, 1.0 - wf.y);
-        lamp = mix(vec3(1.0, 0.72, 0.38), vec3(0.8, 0.92, 1.0), step(0.8, h21(wi + 9.0))) * open * mix(0.12, box, show) * 1.5;
-      }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (0.5 - wear) * 0.5, 0.2, 1.0);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lamp;');
-  };
-  material.customProgramCacheKey = () => `hull${panel}`;
-  return material;
-}
-const MATERIAL = {
-  small: hullMaterial(0.42),
-  large: hullMaterial(0.045, 0.1),
-  giant: hullMaterial(0.02, 0.12),
-  rock: hullMaterial(0.0001, 0, { roughness: 0.95, metalness: 0.05 }),
-};
-const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
-
-// ─────────────────────────────── 部品を組み立てる道具
-
-class Kit {
-  constructor() { this.solid = []; this.glow = []; this.engines = []; this.guns = []; this.turrets = []; }
-
-  put(geometry, color, { at = [0, 0, 0], rot = [0, 0, 0], glow = 0 } = {}) {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    g.applyMatrix4(new THREE.Matrix4().compose(V(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), V(1, 1, 1)));
-    const tint = new THREE.Color(color).multiplyScalar(glow || 1);
-    const count = g.attributes.position.count;
-    const colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i += 1) tint.toArray(colors, i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    (glow ? this.glow : this.solid).push(g);
-    return this;
-  }
-
-  // 箱。nose と tail で前後の面を縮め、shift で前の面をずらすと、くさび形や流線形になる
-  box(w, h, d, color, at, { nose = [1, 1], tail = [1, 1], shift = [0, 0], back = [0, 0], ...rest } = {}) {
-    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i += 1) {
-      const front = p.getZ(i) < 0;
-      const [sx, sy] = front ? nose : tail;
-      const [mx, my] = front ? shift : back;
-      p.setXY(i, p.getX(i) * sx + mx, p.getY(i) * sy + my);
-    }
-    g.computeVertexNormals();
-    return this.put(g, color, { at, ...rest });
-  }
-
-  // 筒。front・back は前後の半径で、z方向に伸びる
-  tube(front, back, length, color, at, { sides = 10, open = false, axis = 'z', ...rest } = {}) {
-    const g = new THREE.CylinderGeometry(front, back, length, sides, 1, open).toNonIndexed();
-    if (axis === 'z') g.rotateX(-Math.PI / 2);
-    if (axis === 'x') g.rotateZ(Math.PI / 2);
-    g.computeVertexNormals();
-    return this.put(g, color, { at, ...rest });
-  }
-  ball(r, color, at, { detail = 1, squash = [1, 1, 1], ...rest } = {}) { return this.put(new THREE.IcosahedronGeometry(r, detail).scale(...squash), color, { at, ...rest }); }
-  ring(r, thick, color, at, { sides = 24, arc = TAU, tube = 6, ...rest } = {}) { return this.put(new THREE.TorusGeometry(r, thick, tube, sides, arc), color, { at, ...rest }); }
-
-  // 噴射口。あとで炎と尾をつける場所を覚えておく
-  nozzle(r, at, color = '#ffb070') {
-    this.tube(r * 0.85, r * 1.12, r * 1.5, '#2c2b2d', at, { open: false });
-    this.tube(r * 0.72, r * 0.72, 0.06, color, [at[0], at[1], at[2] + r * 0.76], { glow: 1.6 });
-    this.engines.push({ at: [at[0], at[1], at[2] + r * 0.8], r, color });
-    return this;
-  }
-  gun(at, length = 2.4, color = '#3c3d42') {
-    this.tube(0.13, 0.2, length, color, at, { sides: 6 });
-    this.guns.push([at[0], at[1], at[2] - length / 2]);
-    return this;
-  }
-  both(fn) { fn(1); fn(-1); return this; }
-  // こまごました突起を散らして、使いこんだ感じを出す
-  greeble(n, area, size, colors, seed) {
-    const r = seeded(seed);
-    for (let i = 0; i < n; i += 1) {
-      const [cx, cy, cz, w, h, d] = area;
-      const s = size * (0.4 + r() * 0.9);
-      this.box(s * (0.5 + r()), s * 0.5, s * (0.6 + r() * 1.4), colors[Math.floor(r() * colors.length)], [cx + (r() - 0.5) * w, cy + (r() - 0.5) * h, cz + (r() - 0.5) * d]);
-    }
-    return this;
-  }
-  finish(material) {
-    return { solid: merge(this.solid), glow: this.glow.length ? merge(this.glow) : null, material, engines: this.engines, guns: this.guns, turrets: this.turrets };
-  }
-}
-function merge(list) {
-  const total = list.reduce((sum, g) => sum + g.attributes.position.count, 0);
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color']) {
-    const data = new Float32Array(total * 3);
-    let at = 0;
-    for (const g of list) { data.set(g.attributes[name].array, at); at += g.attributes[name].array.length; }
-    out.setAttribute(name, new THREE.BufferAttribute(data, 3));
-  }
-  list.forEach((g) => g.dispose());
-  out.computeBoundingSphere();
-  return out;
-}
-
-// ─────────────────────────────── 船
+import { Kit, MATERIAL, GLOW, SURF, V, TAU, hullMaterial, merge, seeded } from './kit.js';
+import { SHIPS } from './ships.js';
+import { HULLS } from './catalog.js';
+export { seeded };
 
 const BONE = '#d8d1c2', SOOT = '#26272c', STEEL = '#7d838a', RUST = '#a4502c', OCHRE = '#c8923c', NAVY = '#2c3c56', WHITE = '#eceae4';
-const GLASS = '#ffdf9c';
 
-const SHIPS = {
-  // カササギ：白と黒に塗り分けた、尾の長い貨客船。前へ突き出た短い翼に、機関を2つ提げる
-  kasasagi(k) {
-    k.box(3, 2.5, 8, SOOT, [0, 0.2, -2], { nose: [0.5, 0.5], shift: [0, -0.35] });
-    k.box(3.05, 1.3, 5.6, BONE, [0, -0.85, -1.4], { nose: [0.7, 0.6], shift: [0, 0.2] });
-    k.box(1.7, 1, 2.3, '#1b2733', [0, 1.35, -3.1], { nose: [0.6, 0.35], shift: [0, -0.45] });
-    k.box(1.3, 0.14, 1.2, GLASS, [0, 1.42, -3.95], { glow: 0.55, rot: [0.36, 0, 0] });
-    k.box(2.4, 2, 4.4, BONE, [0, 0.25, 3.8], { tail: [0.55, 0.6] });
-    k.box(0.9, 0.8, 5.6, SOOT, [0, 0.5, 7.6], { tail: [0.3, 0.45] });
-    k.box(0.26, 2.6, 2.1, BONE, [0, 1.8, 9.2], { nose: [1, 0.35], shift: [0, -0.7] });
-    k.box(0.28, 0.6, 2.1, RUST, [0, 2.9, 9.4]);
-    k.box(2.3, 1.5, 4.8, STEEL, [0, -1.9, 0.9], { nose: [0.8, 0.7] });
-    for (const z of [-0.7, 0.9, 2.5]) k.box(2.5, 1.62, 0.3, SOOT, [0, -1.9, z]);
-    k.both((s) => {
-      k.box(5.2, 0.42, 2.8, BONE, [s * 3.6, 0.1, 0.6], { rot: [0, s * 0.32, s * -0.1] });
-      k.box(1.5, 0.48, 2.9, RUST, [s * 4.9, 0.02, 0.1], { rot: [0, s * 0.32, s * -0.1] });
-      k.tube(0.85, 1.05, 5, SOOT, [s * 5.9, -0.2, 0.2]);
-      k.tube(0.5, 0.95, 1.2, BONE, [s * 5.9, -0.2, -2.8]);
-      k.tube(1.12, 1.12, 0.7, OCHRE, [s * 5.9, -0.2, -0.8]);
-      k.nozzle(0.8, [s * 5.9, -0.2, 3.1]);
-      k.gun([s * 1.9, -0.5, -4.2], 3.2);
-    });
-    k.greeble(16, [0, 1.35, 1.4, 2, 0.3, 4], 0.55, [STEEL, SOOT, BONE], 5);
-    k.tube(0.05, 0.05, 2.6, STEEL, [0.9, 2.5, 0.4], { axis: 'y', sides: 4 });
-  },
-  // ハヤテ：大きな輪の機関を、細い胴がつらぬく
-  hayate(k) {
-    k.box(1.5, 1.4, 10, '#b8472c', [0, 0, -1.6], { nose: [0.16, 0.22], tail: [0.9, 0.9], shift: [0, -0.25] });
-    k.box(1.56, 0.34, 7, BONE, [0, -0.35, -0.7], { nose: [0.5, 0.8] });
-    k.box(0.95, 0.75, 2.2, '#1b2733', [0, 0.72, -1.4], { nose: [0.5, 0.2], shift: [0, -0.3] });
-    k.box(0.7, 0.1, 1, GLASS, [0, 0.85, -2], { glow: 0.5, rot: [0.3, 0, 0] });
-    k.ring(3.1, 0.52, SOOT, [0, 0, 2.6], { tube: 8, sides: 28 });
-    k.ring(3.1, 0.3, BONE, [0, 0, 2.05], { tube: 6, sides: 28 });
-    for (let i = 0; i < 4; i += 1) { const a = (i + 0.5) * TAU / 4; k.box(2.6, 0.3, 1.6, STEEL, [Math.cos(a) * 1.7, Math.sin(a) * 1.7, 2.6], { rot: [0, 0, a] }); }
-    for (let i = 0; i < 4; i += 1) { const a = i * TAU / 4; k.nozzle(0.5, [Math.cos(a) * 3.1, Math.sin(a) * 3.1, 3.3], '#ffd09a'); }
-    k.both((s) => { k.box(2.4, 0.16, 1.1, BONE, [s * 1.3, -0.1, -4.2], { rot: [0, s * -0.5, 0] }); k.gun([s * 0.9, -0.45, -3.4], 3.4); });
-  },
-  // オオヅノ：背骨に荷箱を並べ、前に2本の角（荷役の腕）を出す
-  oozuno(k) {
-    k.box(2.4, 2.2, 20, SOOT, [0, 0, 1]);
-    k.box(6, 4, 5, OCHRE, [0, 1, -9.5], { nose: [0.65, 0.5], shift: [0, -0.6] });
-    k.box(4, 1.2, 0.5, GLASS, [0, 1.9, -11.5], { glow: 0.5, rot: [0.55, 0, 0] });
-    k.box(6.1, 0.5, 5.1, SOOT, [0, -0.6, -9.4], { nose: [0.7, 1] });
-    const r = seeded(4); const boxes = [RUST, '#5d6f63', BONE, NAVY, OCHRE, '#8c8478'];
-    for (let i = 0; i < 4; i += 1) for (const s of [1, -1]) for (const y of [1.5, -1.5]) k.box(3.2, 2.7, 3.7, boxes[Math.floor(r() * boxes.length)], [s * 2.9, y, -4.6 + i * 4]);
-    k.box(7, 5.4, 3.6, STEEL, [0, 0, 11.6], { tail: [0.8, 0.8] });
-    k.both((s) => {
-      k.box(0.9, 1.1, 8, OCHRE, [s * 3.4, -0.9, -14], { nose: [0.4, 0.5], shift: [s * -1.3, 0] });
-      k.box(1, 1.2, 1.4, SOOT, [s * 3.3, -0.9, -11.6]);
-      k.nozzle(1.25, [s * 2.2, 1.1, 13.8]); k.nozzle(1.25, [s * 2.2, -1.3, 13.8]);
-      k.gun([s * 1.8, -1.4, -12.2], 3);
-    });
-    k.tube(0.9, 1.1, 0.9, STEEL, [0, 3.1, 10.6], { axis: 'y' }); k.turrets.push([0, 4, 10.6]);
-    k.greeble(22, [0, 2.9, 11.6, 6, 0.4, 3], 0.9, [STEEL, SOOT, OCHRE], 9);
-  },
-  // ヤマアラシ：ずんぐりした胴から、針のような砲身が並ぶ
-  yamaarashi(k) {
-    k.box(6.4, 3.6, 9, '#55604f', [0, 0, 0.4], { nose: [0.5, 0.45], tail: [0.8, 0.8], shift: [0, -0.5] });
-    k.box(5, 1.3, 6.4, '#3a4238', [0, 2, 1.4], { nose: [0.6, 0.3], shift: [0, -0.4], tail: [0.8, 0.7] });
-    k.box(1.9, 0.7, 1.3, GLASS, [0, 1.35, -2.8], { glow: 0.42, rot: [0.5, 0, 0] });
-    for (let i = 0; i < 7; i += 1) { const a = (i / 6 - 0.5) * 2; k.tube(0.06, 0.16, 5, BONE, [a * 2.4, 3.4 - Math.abs(a) * 0.8, 3.8], { rot: [-0.75, a * 0.35, 0], sides: 5 }); }
-    k.both((s) => {
-      k.box(3.4, 2.2, 6.2, '#6b755f', [s * 4.3, -0.5, 1.2], { nose: [0.5, 0.5], tail: [0.85, 0.85] });
-      k.box(3.5, 0.5, 2, OCHRE, [s * 4.3, -0.5, 0.4]);
-      k.gun([s * 3.4, -0.6, -4.4], 5.2); k.gun([s * 5, -0.6, -3.6], 5.2);
-      k.nozzle(1.1, [s * 4.3, -0.5, 4.8]);
-    });
-    k.nozzle(0.9, [0, 0.1, 5.3]);
-    k.greeble(20, [0, 2.6, 2.4, 3.6, 0.3, 4], 0.7, ['#3a4238', STEEL, '#55604f'], 12);
-  },
-  // シラサギ：首の長い白い機体。垂れた薄い翼
-  shirasagi(k) {
-    k.box(1.2, 1.1, 7.6, WHITE, [0, 0.1, -5.2], { nose: [0.12, 0.2], shift: [0, -0.3] });
-    k.box(2.4, 1.7, 6, WHITE, [0, 0.1, 1.4], { nose: [0.5, 0.65], tail: [0.7, 0.7] });
-    k.box(0.8, 0.5, 2.6, '#1d2836', [0, 0.78, -2.4], { nose: [0.4, 0.2], shift: [0, -0.2] });
-    k.box(0.5, 0.1, 1.1, '#bfe6ff', [0, 0.95, -2.7], { glow: 0.7, rot: [0.14, 0, 0] });
-    k.both((s) => {
-      k.box(7, 0.2, 3, WHITE, [s * 4.1, -0.5, 2.2], { rot: [0, s * -0.42, s * -0.2] });
-      k.box(1.4, 0.24, 2.4, '#3a5f95', [s * 6.7, -1.05, 3.4], { rot: [0, s * -0.42, s * -0.2] });
-      k.box(0.16, 2.2, 2.2, WHITE, [s * 1.1, 1.3, 4], { nose: [1, 0.3], shift: [0, -0.6], rot: [0, 0, s * -0.35] });
-      k.nozzle(0.62, [s * 0.95, 0.1, 4.7], '#a8dcff');
-      k.gun([s * 2.6, -0.5, -0.6], 3.4, '#8b93a0'); k.gun([s * 4.4, -0.9, 0.4], 3, '#8b93a0');
-    });
-  },
-  // クロガネ：揺籃で組む護衛艦
-  kurogane(k) {
-    k.box(6.4, 5, 30, '#3a3d44', [0, 0, 0], { nose: [0.35, 0.4], tail: [0.9, 0.9], shift: [0, -0.8] });
-    k.box(6.8, 1.1, 24, RUST, [0, -0.9, 1], { nose: [0.5, 1] });
-    k.box(4.4, 2.6, 11, '#50545d', [0, 3.3, 4.6], { nose: [0.6, 0.5], shift: [0, -0.5] });
-    k.box(3.2, 2.1, 4.2, BONE, [0, 5.3, 6.4], { nose: [0.7, 0.5], shift: [0, -0.5] });
-    k.box(2.6, 0.5, 0.4, GLASS, [0, 5.7, 4.4], { glow: 0.7 });
-    k.tube(0.08, 0.08, 5, STEEL, [0, 8.4, 7.2], { axis: 'y', sides: 4 });
-    k.both((s) => {
-      k.box(3.2, 3.2, 13, '#4a4e57', [s * 5, -0.3, 6], { nose: [0.5, 0.4], tail: [0.9, 0.9] });
-      k.box(0.3, 2.3, 7, OCHRE, [s * 6.65, -0.3, 6.6]);
-      k.nozzle(1.5, [s * 5, -0.3, 13.2]); k.nozzle(1.3, [s * 1.8, 0.2, 15.6]);
-      k.gun([s * 2.4, -0.6, -12.4], 5); k.gun([s * 3.3, -0.9, -9], 5);
-    });
-    for (const [x, y, z] of [[0, 2.9, -6.4], [0, -3.2, -3], [3.6, 2.4, 3], [-3.6, 2.4, 3]]) { k.tube(1, 1.3, 1, STEEL, [x, y, z], { axis: 'y' }); k.turrets.push([x, y + Math.sign(y), z]); }
-    k.greeble(46, [0, 2.7, 1, 5, 0.5, 20], 0.9, ['#50545d', STEEL, '#2c2e34'], 21);
-  },
-
-  // ── 海賊
-  scrap(k) {
-    k.box(2.4, 2, 6, '#8a6a48', [0, 0, 0], { nose: [0.5, 0.6], shift: [0.3, 0] });
-    k.box(1.2, 0.8, 1.5, GLASS, [0.3, 0.9, -1.2], { glow: 0.35 });
-    k.box(4, 0.4, 2.6, '#6d4029', [-2.9, -0.2, 0.6], { rot: [0, 0.2, 0.2] });
-    k.tube(0.9, 1.1, 4, '#4c4f50', [2.5, 0, 0.8]); k.nozzle(0.8, [2.5, 0, 3.2]); k.nozzle(0.5, [-0.8, 0.2, 3.3]);
-    k.gun([-3.6, -0.5, -1.4], 3); k.gun([1, -0.9, -3], 2.4);
-    k.greeble(14, [0, 0.9, 1.2, 2.4, 0.5, 3], 0.7, ['#8a6a48', '#4c4f50', RUST], 31);
-  },
-  saw(k) {
-    k.box(1.7, 1.3, 8, '#5a2b25', [0, 0, -0.4], { nose: [0.3, 0.4], tail: [0.8, 0.8] });
-    k.box(0.8, 0.4, 1.4, '#ffb26b', [0, 0.7, -1.6], { glow: 0.5, rot: [0.2, 0, 0] });
-    k.both((s) => {
-      k.box(3.6, 0.3, 4, '#3b3335', [s * 2.4, 0.2, 1.2], { rot: [0, s * 0.2, s * 0.35] });
-      for (let i = 0; i < 4; i += 1) k.box(0.9, 0.24, 0.9, BONE, [s * (1.5 + i * 0.9), 0.1 + i * 0.33, -1 + i * 0.32], { nose: [0.1, 1], rot: [0, 0, s * 0.35] });
-      k.nozzle(0.6, [s * 1.1, 0, 3.6], '#ff8a5a'); k.gun([s * 1.1, -0.5, -2.6], 3);
-    });
-  },
-  brute(k) {
-    k.box(5, 4, 11, '#5b4a3d', [0, 0, 0], { nose: [0.7, 0.55], tail: [0.85, 0.8] });
-    k.box(5.4, 1.1, 7, '#8c2f22', [0, 0.4, 0.4], { nose: [0.8, 1] });
-    k.box(2.4, 1.4, 2.6, '#33302f', [1, 2.5, 1.4]); k.box(1.9, 0.4, 0.3, GLASS, [1, 2.7, 0], { glow: 0.5 });
-    k.tube(0.34, 0.5, 8, '#2b2b2e', [-1.5, 2.4, -3]);
-    k.both((s) => {
-      k.box(2.2, 3, 6.4, '#4b4038', [s * 3.9, -0.5, 1.4], { nose: [0.6, 0.6] });
-      k.nozzle(1.1, [s * 3.9, -0.5, 5.1], '#ff8a5a'); k.nozzle(1, [s * 1.2, 0, 6], '#ff8a5a');
-      k.gun([s * 3.6, -1.2, -3.6], 4);
-    });
-    k.greeble(26, [0, 2, 1.6, 4.4, 0.6, 7], 0.9, ['#5b4a3d', '#33302f', RUST], 41);
-  },
-  // ── 総督府
-  drone(k) {
-    k.ball(1.6, '#8d98a8', [0, 0, 0], { squash: [1, 1, 1.1] });
-    k.ball(0.55, '#8ce0ff', [0, 0.1, -1.5], { glow: 1.3 });
-    for (let i = 0; i < 3; i += 1) { const a = (i / 3) * TAU + Math.PI / 2; k.box(0.24, 2.6, 1.7, '#56606f', [Math.cos(a) * 2.1, Math.sin(a) * 2.1, 0.5], { rot: [0, 0, a - Math.PI / 2], nose: [1, 0.5] }); }
-    k.nozzle(0.55, [0, 0, 1.9], '#8ce0ff'); k.gun([0, -0.9, -1.6], 1.6);
-  },
-  guard(k) {
-    k.box(1.2, 5.6, 5, '#dfe3ea', [0, 0, 0.6], { nose: [0.5, 0.35], tail: [0.8, 0.85] });
-    k.box(1.3, 0.9, 7, NAVY, [0, 0, -0.7], { nose: [0.35, 0.4] });
-    k.box(0.9, 0.5, 1.4, '#bfe6ff', [0, 0.45, -2], { glow: 0.6, rot: [0.2, 0, 0] });
-    k.box(1.32, 0.3, 5.1, '#c9a24a', [0, 1.5, 0.6], { nose: [0.5, 1] }); k.box(1.32, 0.3, 5.1, '#c9a24a', [0, -1.5, 0.6], { nose: [0.5, 1] });
-    k.both((s) => { k.box(2.3, 0.2, 2, '#aeb8c6', [s * 1.5, 0, 1.6], { nose: [1, 1], rot: [0, s * -0.3, 0] }); k.gun([s * 1.3, 0, -2], 3.2, '#56606f'); k.nozzle(0.5, [0, s * 1.3, 3.4], '#8ce0ff'); });
-  },
-  cruiser(k) {
-    k.box(16, 12, 110, '#aab2c0', [0, 0, 0], { nose: [0.25, 0.5], tail: [0.9, 0.9] });
-    k.box(5, 44, 54, '#c6ccd6', [0, 4, 14], { nose: [0.7, 0.3], tail: [0.9, 0.7], shift: [0, -3] });
-    k.box(5.2, 3, 52, '#c9a24a', [0, 12, 15], { nose: [0.7, 1] });
-    k.box(20, 5, 60, NAVY, [0, -2, 6], { nose: [0.4, 0.8] });
-    k.box(3.4, 7, 9, '#dfe3ea', [0, 30, 20], { nose: [0.6, 0.5] }); k.box(3, 1, 0.6, '#bfe6ff', [0, 31, 15.4], { glow: 1 });
-    k.both((s) => { k.box(9, 9, 34, '#98a2b2', [s * 12, -1, 34], { nose: [0.5, 0.4] }); k.nozzle(4, [s * 12, -1, 53], '#8ce0ff'); k.nozzle(3, [s * 3.6, 2, 57], '#8ce0ff'); });
-    for (const at of [[0, 8, -34], [0, -8, -20], [9, 5, -4], [-9, 5, -4], [12, 5, 30], [-12, 5, 30]]) { k.tube(1.6, 2, 2, STEEL, at, { axis: 'y' }); k.turrets.push([at[0], at[1] + Math.sign(at[1]) * 2, at[2]]); }
-    k.greeble(70, [0, 6.4, 0, 12, 1, 80], 2.6, ['#98a2b2', '#7d879a', '#c6ccd6'], 51);
-  },
-  // 恒星代理：死んだ帝星のかわりに、小さな太陽を背負って進む大きな艦
-  proxy(k) {
-    k.box(70, 46, 620, '#3d4356', [0, 0, -40], { nose: [0.12, 0.2], tail: [1, 1] });
-    k.box(96, 14, 420, '#2c3144', [0, -10, 10], { nose: [0.3, 0.8] });
-    k.box(18, 150, 260, '#545c73', [0, 40, 110], { nose: [0.5, 0.2], tail: [0.9, 0.9], shift: [0, -40] });
-    k.box(18.6, 6, 250, '#d2a748', [0, 64, 112], { nose: [0.5, 1], shift: [0, -46] });
-    k.box(71, 3, 560, '#d2a748', [0, 8, -50], { nose: [0.16, 1] });
-    k.both((s) => {
-      for (let i = 0; i < 5; i += 1) k.box(12, 60 - i * 7, 40, '#4a5167', [s * (40 + i * 2), -14 + i, 190 - i * 76], { nose: [0.5, 0.5], rot: [0, 0, s * 0.25] });
-      k.nozzle(18, [s * 26, -6, 285], '#ffd98a');
-    });
-    k.ring(168, 9, '#d2a748', [0, 60, 300], { tube: 8, sides: 72 }); k.ring(150, 3, '#fff0c0', [0, 60, 300], { tube: 6, sides: 72, glow: 1.3 });
-    for (let i = 0; i < 12; i += 1) { const a = (i / 12) * TAU; k.box(5, 34, 9, '#545c73', [Math.cos(a) * 184, 60 + Math.sin(a) * 184, 300], { rot: [0, 0, a - Math.PI / 2], nose: [0.6, 0.6] }); if (i % 3 === 0) k.box(6, 120, 8, '#3d4356', [Math.cos(a) * 104, 60 + Math.sin(a) * 104, 302], { rot: [0, 0, a - Math.PI / 2] }); }
-    for (const z of [-260, -180, -100, -20, 60]) for (const s of [1, -1]) { const at = [s * (4 + (z + 260) * 0.06), 9 + (z + 260) * 0.045, z]; k.tube(5, 7, 6, STEEL, at, { axis: 'y' }); k.turrets.push([at[0], at[1] + 7, at[2]]); }
-    k.greeble(150, [0, 20, 40, 60, 6, 340], 9, ['#4a5167', '#3d4356', '#636c85'], 61);
-  },
-  tower(k) {
-    k.tube(7, 11, 60, '#8b95a6', [0, 0, 0], { axis: 'y', sides: 8 }); k.ring(20, 2, NAVY, [0, 16, 0], { rot: [Math.PI / 2, 0, 0] }); k.ring(26, 1.6, '#c9a24a', [0, -4, 0], { rot: [Math.PI / 2, 0, 0] });
-    k.ball(6.5, '#8ce0ff', [0, 35, 0], { glow: 1.2, detail: 2 });
-    for (let i = 0; i < 4; i += 1) { const a = i * TAU / 4; k.box(1.4, 1.4, 22, STEEL, [Math.sin(a) * 15, 8, Math.cos(a) * 15], { rot: [0, a, 0] }); }
-    k.turrets.push([0, 31, 9], [0, -24, 12], [0, -24, -12]); k.greeble(24, [0, -20, 0, 16, 14, 16], 3, [STEEL, '#56606f'], 71);
-  },
-  // ── そのほか
-  league(k) {
-    k.box(2.6, 1.6, 7, '#47705f', [0, 0, 0], { nose: [0.3, 0.4], tail: [0.8, 0.8] });
-    k.box(1.1, 0.6, 1.6, GLASS, [0, 0.8, -0.9], { glow: 0.45, rot: [0.25, 0, 0] });
-    k.both((s) => { k.box(3.6, 0.3, 2.3, BONE, [s * 2.6, 0, 1.9], { rot: [0, s * -0.5, s * 0.12] }); k.tube(0.5, 0.6, 3.6, '#2f4a40', [s * 4.2, 0.2, 2.2]); k.nozzle(0.5, [s * 4.2, 0.2, 4.3], '#c8ffb0'); k.gun([s * 1.3, -0.4, -2.8], 2.8); });
-    k.nozzle(0.6, [0, 0, 3.8], '#c8ffb0');
-  },
-  hauler(k) {
-    k.box(3, 3, 24, SOOT, [0, 0, 0]); k.box(7, 6, 6, '#8f9a94', [0, 1, -13], { nose: [0.6, 0.6] }); k.box(5, 1, 0.5, GLASS, [0, 2.4, -15.6], { glow: 0.5, rot: [0.4, 0, 0] });
-    const r = seeded(77); const boxes = ['#7c5a3c', '#5d6f63', '#8c8478', '#40506a', '#9a4a34'];
-    for (let i = 0; i < 4; i += 1) for (const s of [1, -1]) k.box(4.6, 5.2, 4.6, boxes[Math.floor(r() * boxes.length)], [s * 3.9, 0, -6.6 + i * 5]);
-    k.box(9, 6, 5, STEEL, [0, 0, 14], { tail: [0.8, 0.8] }); k.both((s) => k.nozzle(1.7, [s * 2.6, 0, 17]));
-  },
-  // 箱舟：氷の盾をかぶり、四十年を走ってきた移民船
-  ark(k) {
-    k.ball(78, '#c8dbe6', [0, 0, -420], { detail: 2, squash: [1, 1, 0.35] }); k.ring(84, 7, '#70757c', [0, 0, -402], { sides: 40 });
-    k.tube(30, 34, 760, '#5c5f63', [0, 0, 0], { sides: 14 });
-    for (let i = 0; i < 6; i += 1) { k.tube(58, 58, 74, i % 2 ? '#8e8a80' : '#a39c8d', [0, 0, -310 + i * 104], { sides: 20 }); k.ring(59, 3, '#c9a24a', [0, 0, -310 + i * 104], { sides: 40 }); }
-    for (let i = 0; i < 6; i += 1) { const a = (i / 6) * TAU; k.box(7, 7, 600, '#45484d', [Math.cos(a) * 66, Math.sin(a) * 66, 0], { rot: [0, 0, a] }); }
-    k.tube(50, 76, 90, '#45484d', [0, 0, 380], { sides: 16 });
-    for (let i = 0; i < 5; i += 1) { const a = (i / 5) * TAU; k.nozzle(20, [Math.cos(a) * 42, Math.sin(a) * 42, 440], '#cfe4ff'); }
-    k.greeble(90, [0, 0, 0, 120, 120, 560], 12, ['#8e8a80', '#70757c', '#5c5f63'], 81);
-  },
-  crate(k) { k.box(2, 2, 2.6, OCHRE, [0, 0, 0]); for (const z of [-0.9, 0.9]) k.box(2.16, 2.16, 0.24, SOOT, [0, 0, z]); k.box(0.7, 0.3, 0.7, '#ffe09a', [0, 1.05, 0], { glow: 1.4 }); },
-  buoy(k) { k.ring(26, 1, STEEL, [0, 0, 0], { sides: 40 }); for (let i = 0; i < 8; i += 1) { const a = (i / 8) * TAU; k.ball(1.5, '#ffcf70', [Math.cos(a) * 26, Math.sin(a) * 26, 0], { glow: 1.5 }); } },
-  missile(k) { k.tube(0.1, 0.24, 2.2, WHITE, [0, 0, 0], { sides: 6 }); k.box(1, 0.06, 0.5, RUST, [0, 0, 0.9]); k.box(0.06, 1, 0.5, RUST, [0, 0, 0.9]); k.engines.push({ at: [0, 0, 1.2], r: 0.26, color: '#ffe0a8' }); },
-};
-
+// 大きな艦ほど、外板の模様を細かく見せる
+const SKIN = { cruiser: 'large', tower: 'large', hauler: 'medium', proxy: 'giant', ark: 'giant' };
 const cache = new Map();
 function partsOf(name) {
   if (!cache.has(name)) {
     const k = new Kit();
     (SHIPS[name] || PLACES[name])(k);
-    cache.set(name, k.finish(['cruiser', 'tower', 'hauler'].includes(name) ? MATERIAL.large : ['proxy', 'ark'].includes(name) || PLACES[name] ? MATERIAL.giant : MATERIAL.small));
+    cache.set(name, k.finish(MATERIAL[PLACES[name] ? 'giant' : SKIN[name] || (HULLS[name]?.size > 1.6 ? 'medium' : 'small')]));
   }
   return cache.get(name);
 }
@@ -527,21 +185,40 @@ export class Cradle {
 
 // ─────────────────────────────── 岩
 
-export function rockGeometry(seed) {
+export function rockGeometry(seed, detail = 7) {
   const r = seeded(seed);
-  const g = new THREE.IcosahedronGeometry(1, 3);
+  const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position;
   const a = [r() * 9, r() * 9, r() * 9], stretch = [0.8 + r() * 0.5, 0.65 + r() * 0.4, 0.8 + r() * 0.5];
+  // ところどころに、ぶつかった跡のくぼみをつける
+  const pits = Array.from({ length: 9 }, () => ({ at: V(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), size: 0.25 + r() * 0.45 }));
   const v = V();
+  const place = (x, y, z) => {
+    v.set(x, y, z).normalize();
+    let bump = Math.sin(v.x * 3.1 + a[0]) * Math.sin(v.y * 3.7 + a[1]) * Math.sin(v.z * 3.3 + a[2]) * 0.3 + Math.sin(v.x * 8 + a[1]) * Math.sin(v.y * 7 + a[2]) * Math.sin(v.z * 9 + a[0]) * 0.09;
+    for (const pit of pits) { const e = v.distanceTo(pit.at) / pit.size; if (e < 1.4) bump += (e < 1 ? (e * e - 1) * 0.5 : (1.4 - e) * 0.16) * pit.size * 0.6; }
+    v.multiplyScalar(1 + bump); v.set(v.x * stretch[0], v.y * stretch[1], v.z * stretch[2]); return v.clone();
+  };
+  const normal = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i += 1) {
-    v.fromBufferAttribute(p, i);
-    const bump = Math.sin(v.x * 3.1 + a[0]) * Math.sin(v.y * 3.7 + a[1]) * Math.sin(v.z * 3.3 + a[2]) * 0.3 + Math.sin(v.x * 8 + a[1]) * Math.sin(v.y * 7 + a[2]) * Math.sin(v.z * 9 + a[0]) * 0.09;
-    v.multiplyScalar(1 + bump);
-    p.setXYZ(i, v.x * stretch[0], v.y * stretch[1], v.z * stretch[2]);
+    const n = V().fromBufferAttribute(p, i).normalize(), u = V(0, 1, 0.3).cross(n).normalize().multiplyScalar(0.03), w = n.clone().cross(u);
+    const at = place(n.x, n.y, n.z), d1 = place(n.x + u.x, n.y + u.y, n.z + u.z).sub(at), d2 = place(n.x + w.x, n.y + w.y, n.z + w.z).sub(at);
+    p.setXYZ(i, at.x, at.y, at.z); d1.cross(d2).normalize().toArray(normal, i * 3);
   }
-  g.computeVertexNormals();
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
   g.deleteAttribute('uv');
   return g;
 }
-export const ROCK_MATERIAL = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.05, flatShading: true });
+// 岩肌。細かいざらつきは、形ではなく光の計算で出す
+export const ROCK_MATERIAL = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0.04 });
+ROCK_MATERIAL.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+    varying vec3 vAt; float h31(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
+    float n31(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y), mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); } float grain = 0.5;`)
+    .replace('#include <color_fragment>', '#include <color_fragment>\ngrain = n31(vAt * 5.0) * 0.5 + n31(vAt * 13.0) * 0.32 + n31(vAt * 31.0) * 0.18; diffuseColor.rgb *= 0.45 + grain * 1.1;')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 at = -vViewPosition, sx = dFdx(at), sy = dFdy(at), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1); vec2 dg = clamp(vec2(dFdx(grain), dFdy(grain)), -0.12, 0.12);
+        float unit = length(sx) / max(length(dFdx(vAt)), 1e-6); normal = normalize(abs(det) * normal - sign(det) * (dg.x * r1 + dg.y * r2) * 0.13 * unit); }`);
+};

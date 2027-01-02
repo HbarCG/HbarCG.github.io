@@ -113,70 +113,8 @@ export const MARKETS = {
 };
 export const TRADE = { sellShare: 0.94, swing: 0.5, settle: 260, fuel: 30 };
 
-// ─────────────────────────────── 船
-
-// guns は砲門の数、rack はミサイルの搭載数の倍率、turrets は自動で撃つ砲塔の数
-export const HULLS = {
-  kasasagi: { name: 'カササギ', kind: '中型貨客船', line: 'ガロが三十年乗った船。遅くはない。丈夫でもない。ただ、手になじむ。', hull: 130, shield: 1, speed: 92, accel: 1, turn: 1.55, cargo: 24, guns: 2, rack: 1, turrets: 0, price: 9000, size: 1 },
-  hayate: { name: 'ハヤテ', kind: '迎撃機', line: '大きな輪の機関に、座席をひとつ付けただけの船。', hull: 105, shield: 0.95, speed: 124, accel: 1.4, turn: 2.15, cargo: 10, guns: 2, rack: 1, turrets: 0, price: 15000, size: 0.85 },
-  oozuno: { name: 'オオヅノ', kind: '大型貨物船', line: '二本の角は荷役の腕。採掘所では、牛と呼ばれて好かれている。', hull: 300, shield: 1.15, speed: 68, accel: 0.65, turn: 0.95, cargo: 120, guns: 2, rack: 0.5, turrets: 1, price: 36000, size: 1.7 },
-  yamaarashi: { name: 'ヤマアラシ', kind: '重戦闘艇', line: '鉱山の自警団が設計した。近づくもの全部に針を向ける。', hull: 290, shield: 1.3, speed: 88, accel: 0.95, turn: 1.4, cargo: 22, guns: 4, rack: 2, turrets: 0, price: 68000, size: 1.25 },
-  shirasagi: { name: 'シラサギ', kind: '精鋭機', line: '帝都の設計図で造られた、最後の世代。白い塗りは、汚れが目立つ。', hull: 190, shield: 1.45, speed: 134, accel: 1.6, turn: 2.35, cargo: 12, guns: 4, rack: 1.5, turrets: 0, price: 125000, size: 1, sold: ['ordona', 'yuran'] },
-  kurogane: { name: 'クロガネ', kind: '護衛艦', line: '揺籃の造船台でしか組めない。艦と呼んでいい大きさの、あなたの船。', hull: 900, shield: 2.2, speed: 64, accel: 0.55, turn: 0.8, cargo: 64, guns: 4, rack: 3, turrets: 4, price: 260000, size: 2.6, sold: ['yuran'], yard: 3 },
-};
-// 改造：段ごとに、もとの性能へ足す割合
-export const TUNING = {
-  body: { name: '船体', effect: '船体の丈夫さ', step: 0.16 },
-  drive: { name: '機関', effect: '速さと旋回', step: 0.055 },
-  hold: { name: '船倉', effect: '積める荷', step: 0.18 },
-};
-export const tuneCost = (hull, level) => Math.round((700 + HULLS[hull].price * 0.055) * (level + 1) ** 1.5 / 50) * 50;
-
-// ─────────────────────────────── 装備
-
-export const SLOTS = { gun: '主砲', launcher: '誘導弾', shield: '防壁', engine: '機関', plate: '装甲', device: '補助' };
-export const GEAR = {
-  // dmg 1発の威力 / rate 毎秒の発射数 / speed 弾の速さ / vsShield・vsHull 相性
-  pulse1: { slot: 'gun', tier: 1, name: '旧式パルス砲', dmg: 8, rate: 5, speed: 760, color: '#ff8a5c', price: 400, note: 'くせがない' },
-  pulse2: { slot: 'gun', tier: 2, name: '連装パルス砲', dmg: 10.5, rate: 6, speed: 800, color: '#ff7a4c', price: 2600, note: 'くせがない' },
-  rivet2: { slot: 'gun', tier: 2, name: '鋲打ち砲', dmg: 7, rate: 11, speed: 660, color: '#ffd27a', vsShield: 0.6, vsHull: 1.6, price: 2900, note: '船体に強く、防壁に弱い' },
-  pulse3: { slot: 'gun', tier: 3, name: '速射パルス砲', dmg: 13, rate: 7.5, speed: 840, color: '#ff6a4c', price: 9800, note: 'くせがない' },
-  heavy3: { slot: 'gun', tier: 3, name: '重粒子砲', dmg: 46, rate: 2.2, speed: 620, color: '#9fe0ff', vsShield: 1.6, vsHull: 0.9, price: 11000, note: '防壁に強い。弾が遅い' },
-  beam4: { slot: 'gun', tier: 4, name: '収束光砲', dmg: 20, rate: 7.5, speed: 1500, color: '#a8ffd0', price: 29000, note: '弾が速く、当てやすい' },
-  rivet4: { slot: 'gun', tier: 4, name: '削岩機関砲', dmg: 15, rate: 14, speed: 700, color: '#ffc45c', vsShield: 0.6, vsHull: 1.6, price: 27000, note: '船体に強く、防壁に弱い' },
-  ember5: { slot: 'gun', tier: 5, name: '残光砲', dmg: 32, rate: 8, speed: 1300, color: '#fff2c4', vsShield: 1.15, vsHull: 1.15, price: 78000, note: '帝都の技術。弱点がない' },
-
-  seeker1: { slot: 'launcher', tier: 1, name: '追尾弾', dmg: 75, count: 6, salvo: 1, speed: 320, turn: 2.2, price: 600, note: '1発ずつ' },
-  pack3: { slot: 'launcher', tier: 3, name: '群狼弾', dmg: 52, count: 18, salvo: 3, speed: 360, turn: 2.8, price: 8600, note: '3発ずつ' },
-  lance3: { slot: 'launcher', tier: 3, name: '対艦槍', dmg: 420, count: 4, salvo: 1, speed: 230, turn: 0.9, price: 9900, note: '大きな艦に。小型機には当たりにくい' },
-  pack5: { slot: 'launcher', tier: 5, name: '流星群', dmg: 88, count: 36, salvo: 6, speed: 420, turn: 3.2, price: 56000, note: '6発ずつ' },
-
-  shield1: { slot: 'shield', tier: 1, name: '中古の防壁', power: 80, regen: 9, price: 500 },
-  shield2: { slot: 'shield', tier: 2, name: '防壁 二型', power: 130, regen: 14, price: 2800 },
-  shield3: { slot: 'shield', tier: 3, name: '防壁 三型', power: 205, regen: 21, price: 10500 },
-  shield4: { slot: 'shield', tier: 4, name: '総督府式防壁', power: 310, regen: 34, price: 30000 },
-  shield5: { slot: 'shield', tier: 5, name: '天蓋防壁', power: 460, regen: 50, price: 80000 },
-
-  engine1: { slot: 'engine', tier: 1, name: '継ぎはぎ機関', mult: 1, boost: 4, price: 500 },
-  engine2: { slot: 'engine', tier: 2, name: '機関 二型', mult: 1.09, boost: 5, price: 2500 },
-  engine3: { slot: 'engine', tier: 3, name: '機関 三型', mult: 1.18, boost: 6, price: 9500 },
-  engine4: { slot: 'engine', tier: 4, name: '巡察艦の機関', mult: 1.28, boost: 7.5, price: 27000 },
-  engine5: { slot: 'engine', tier: 5, name: '彗星機関', mult: 1.4, boost: 9, price: 72000 },
-
-  plate2: { slot: 'plate', tier: 2, name: '鉄の当て板', hull: 70, heavy: 0.02, price: 1900 },
-  plate3: { slot: 'plate', tier: 3, name: '積層装甲', hull: 170, heavy: 0.04, price: 8000 },
-  plate4: { slot: 'plate', tier: 4, name: '艦載装甲', hull: 320, heavy: 0.06, price: 24000 },
-  plate5: { slot: 'plate', tier: 5, name: '揺籃鋼', hull: 540, heavy: 0.05, price: 66000 },
-
-  rack2: { slot: 'device', tier: 2, name: '折りたたみ棚', cargo: 0.35, price: 2400, note: '積める荷 +35%' },
-  sight2: { slot: 'device', tier: 2, name: '照準計算機', aim: 1.7, price: 3200, note: '狙いの補正が強くなる' },
-  tractor2: { slot: 'device', tier: 2, name: '回収光線', loot: 4, price: 2200, note: '遠くの荷を引き寄せる' },
-  mender3: { slot: 'device', tier: 3, name: '修理機械', mend: 0.012, price: 9000, note: '飛びながら船体を直す' },
-  veil3: { slot: 'device', tier: 3, name: '二重底', veil: true, price: 8000, note: '臨検で、禁制の荷が見つからない' },
-};
-export const STARTER_FIT = { gun: 'pulse1', launcher: 'seeker1', shield: 'shield1', engine: 'engine1', plate: null, device: null };
-// 港ごとの、買える装備の段。揺籃は研究所の段で決まる
-export const SHOP_TIER = { halba: 2, kantera: 2, mizuho: 2, ordona: 4, kurose: 3 };
+// 船と装備は catalog.js にある。ここからも読めるようにしておく
+export * from './catalog.js';
 
 // ─────────────────────────────── 敵と味方の船
 
@@ -188,6 +126,7 @@ export const CRAFT = {
   drone: { name: '番犬機', model: 'drone', hull: 34, shield: 10, grow: 0.5, speed: 80, turn: 1.7, dmg: 2.6, dmgUp: 1, rate: 2.5, size: 0.8, color: '#9fd8ff' },
   guard: { name: '衛士機', model: 'guard', hull: 70, shield: 60, grow: 0.46, speed: 112, turn: 2.0, dmg: 4.2, dmgUp: 1.1, rate: 3.2, size: 1, color: '#8ce0ff' },
   ace: { name: '白い機体', model: 'shirasagi', hull: 200, shield: 210, grow: 0.42, speed: 132, turn: 2.35, dmg: 6, dmgUp: 1.3, rate: 4, size: 1, color: '#d6f4ff' },
+  wasp: { name: '無人機', model: 'wasp', hull: 46, shield: 26, grow: 0.5, speed: 124, turn: 2.3, dmg: 5, dmgUp: 1.5, rate: 3.4, size: 0.5, color: '#9fffe8' },
   league: { name: '同盟の船', model: 'league', hull: 80, shield: 50, grow: 0.5, speed: 104, turn: 1.9, dmg: 4.2, dmgUp: 1.2, rate: 3, size: 1, color: '#a8ff9c' },
   hauler: { name: '貨物船', model: 'hauler', hull: 260, shield: 70, grow: 0.35, speed: 46, turn: 0.5, dmg: 0, dmgUp: 0, rate: 0, size: 2, color: '#ffffff' },
   cruiser: { name: '巡察艦', model: 'cruiser', hull: 1100, shield: 600, grow: 0.3, speed: 26, turn: 0.16, dmg: 6, dmgUp: 1, rate: 1.1, size: 7, color: '#8ce0ff', capital: true },
@@ -242,6 +181,7 @@ export const ROLES = {
   wing: { name: '僚機', note: 'あなたと一緒に飛び、戦う' },
   trade: { name: '交易', note: '自分で荷を選び、港を回って稼ぐ' },
   supply: { name: '補給', note: '揺籃に足りない資材を買って運ぶ' },
+  mine: { name: '採掘', note: '小惑星で掘り、鉱石を売る（採掘の船が向く）' },
   guard: { name: '守備', note: '揺籃に残り、襲撃から守る' },
 };
 

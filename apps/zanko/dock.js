@@ -1,14 +1,15 @@
 // 残光航路：港の画面（市場・依頼・造船所・船団・酒場・揺籃）と、星図。
-import { SYSTEMS, GOODS, MARKETS, HULLS, TUNING, SLOTS, GEAR, PILOTS, ROLES, MODULES, BASE, RANKS, ARK_PEOPLE, TRADE, rankOf, hops } from './data.js';
+import { SYSTEMS, GOODS, MARKETS, HULLS, MAKERS, LINES, TUNING, SLOTS, GEAR, PILOTS, ROLES, MODULES, BASE, RANKS, ARK_PEOPLE, TRADE, rankOf, hops } from './data.js';
 import * as S from './state.js';
 import { picture } from './gallery.js';
 import { face } from './faces.js';
+import { emblem, kind, sign } from './icons.js';
 import { cue } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const num = (n) => Math.round(n).toLocaleString('ja-JP');
 const coin = (n) => `<span class="coin">${num(n)}</span>`;
-let game, tab = 'market', row = null, amount = 1, yard = 'gear', shipId = null, slot = 'gun', chosen = null;
+let game, tab = 'market', row = null, amount = 1, yard = 'gear', shipId = null, slot = 'gun', chosen = null, maker = null, picked = null;
 
 export function setup(g) {
   game = g;
@@ -16,8 +17,8 @@ export function setup(g) {
   $('dock').addEventListener('input', (e) => { if (e.target.id === 'amount') { amount = +e.target.value; paintTrade(); } });
   $('dock').addEventListener('change', (e) => { const { role, pilot, goal } = e.target.dataset; if (role) { const why = S.setRole(game.s, S.shipBy(game.s, +role), e.target.value); if (why) game.toast(why, 'bad'); } else if (pilot) S.assign(game.s, S.shipBy(game.s, +pilot), e.target.value); else if (goal !== undefined) game.s.base.goal = e.target.value || null; else return; cue('press'); game.save(); render(); });
 }
-export function open(first = null) { tab = first || (MARKETS[game.s.place.system] ? 'market' : 'jobs'); row = null; shipId = game.s.active; $('dock').hidden = false; render(); }
-export const close = () => { $('dock').hidden = true; };
+export function open(first = null) { tab = first || (MARKETS[game.s.place.system] ? 'market' : 'jobs'); row = null; shipId = game.s.active; maker = S.shopMaker(game.s.place.system) || 'watase'; picked = null; $('dock').hidden = false; render(); }
+export const close = () => { $('dock').hidden = true; game.showShip(null); };
 export const isOpen = () => !$('dock').hidden;
 
 const TABS = () => { const { s } = game, here = s.place.system; return [['market', '市場', MARKETS[here]], ['jobs', '依頼', here !== 'mimi'], ['yard', '造船所', here !== 'mimi'], ['fleet', '船団', true], ['bar', '酒場', here !== 'mimi' && here !== 'yuran'], ['base', '揺籃', s.base]].filter((t) => t[2]); };
@@ -32,10 +33,12 @@ export function render(quiet = false) {
   const body = $('dock-body'), scroll = quiet || body?.dataset.tab === tab ? body?.scrollTop || 0 : 0, ship = S.activeShip(s), stats = S.shipStats(ship), goal = game.goal();
   $('dock').innerHTML = `<header><div><small>${SYSTEMS[here].name}</small><h2>${SYSTEMS[here].station.name}</h2></div><p class="purse"><span id="purse">${num(s.money)}</span><small>積荷 ${S.cargoUsed(s)}/${stats.cargo}</small></p></header>
     ${goal ? `<button type="button" class="goal${goal.here ? ' here' : ''}" data-do="${goal.here ? 'story' : 'map'}"><small>第${goal.no}章 ${goal.title}</small>${goal.text}</button>` : ''}
-    <nav>${tabs.map(([id, name]) => `<button type="button" data-do="tab:${id}"${id === tab ? ' aria-current="true"' : ''}>${name}${id === 'base' && s.base?.raid ? '<i></i>' : ''}</button>`).join('')}</nav>
+    <nav>${tabs.map(([id, name]) => `<button type="button" data-do="tab:${id}"${id === tab ? ' aria-current="true"' : ''}>${sign(id)}<span>${name}</span>${id === 'base' && s.base?.raid ? '<i></i>' : ''}</button>`).join('')}</nav>
     <div id="dock-body" data-tab="${tab}">${VIEWS[tab](s, here, ship, stats)}</div>
-    <footer><button type="button" data-do="map">星図</button><button type="button" data-do="menu">設定</button><button type="button" class="main" data-do="leave">出港</button></footer>`;
+    <footer><button type="button" data-do="map">${sign('route')}星図</button><button type="button" data-do="menu" aria-label="設定">${sign('gear')}</button><button type="button" class="main" data-do="leave">出港</button></footer>`;
   $('dock-body').scrollTop = scroll;
+  // 造船所では、選んだ船を港の前に浮かべて見せる
+  $('dock').classList.toggle('hangar', tab === 'yard'); game.showShip(tab !== 'yard' ? null : yard === 'buy' ? picked : S.shipBy(s, shipId)?.hull);
   // 開いた品の売り買いの欄が、画面の下に隠れないようにする
   if (tab === 'market' && row) { paintTrade(); if (!quiet) $('trade').scrollIntoView({ block: 'nearest' }); }
 }
@@ -58,26 +61,25 @@ const VIEWS = {
   // ── 造船所
   yard(s, here) {
     const ship = S.shipBy(s, shipId) || S.activeShip(s); shipId = ship.uid;
-    const head = `<div class="ships">${s.ships.map((o) => `<button type="button" data-do="ship:${o.uid}"${o.uid === ship.uid ? ' aria-current="true"' : ''}>${o.name}${o.uid === s.active ? '<small>乗船中</small>' : o.pilot ? `<small>${PILOTS[o.pilot].name}</small>` : ''}</button>`).join('')}</div>`;
-    const st = S.shipStats(ship), fix = S.repairCost(ship);
-    const sheet = `<div class="sheet-top">${picture(ship.hull)}<dl><dt>船体</dt><dd>${Math.round(st.hull * ship.hp)}/${st.hull}</dd><dt>防壁</dt><dd>${st.shield}</dd><dt>速さ</dt><dd>${Math.round(st.speed)}</dd><dt>旋回</dt><dd>${st.turn.toFixed(2)}</dd><dt>火力</dt><dd>${st.dps}</dd><dt>船倉</dt><dd>${st.cargo}</dd></dl></div>
-      <p class="line">${ship.hp < 0.995 ? `<button type="button" data-do="fix" ${s.money < fix ? 'disabled' : ''}>修理 ${coin(fix)}</button>` : ''}${ship.uid !== s.active ? `<button type="button" data-do="board:${ship.uid}">この船に乗る</button><button type="button" data-do="sellship:${ship.uid}" ${ship.pilot ? 'disabled' : ''}>売る ${coin(S.shipResale(ship))}</button>` : ''}</p>`;
+    const head = `<div class="ships">${s.ships.map((o) => `<button type="button" data-do="ship:${o.uid}"${o.uid === ship.uid ? ' aria-current="true"' : ''}>${emblem(HULLS[o.hull].maker)}<span>${o.name}<small>${o.uid === s.active ? '乗船中' : o.pilot ? PILOTS[o.pilot].name : '係留中'}</small></span></button>`).join('')}</div>`;
     const sub = `<div class="subtabs">${[['gear', '装備'], ['tune', '改造'], ['buy', '船を買う']].map(([id, n]) => `<button type="button" data-do="yard:${id}"${id === yard ? ' aria-current="true"' : ''}>${n}</button>`).join('')}</div>`;
-    if (yard === 'buy') return `${sub}<ul class="list hulls">${S.shopHulls(s, here).map((id) => { const h = HULLS[id]; return `<li>${picture(id)}<div><b>${h.name}</b><small>${h.kind}</small><p>${h.line}</p><p class="specs">船体${h.hull} 速さ${h.speed} 旋回${h.turn} 砲${h.guns} 船倉${h.cargo}${h.turrets ? ` 砲塔${h.turrets}` : ''}</p><button type="button" data-do="buyship:${id}" ${s.money < h.price ? 'disabled' : ''}>買う ${coin(h.price)}</button></div></li>`; }).join('')}</ul>`;
+    if (yard === 'buy') return sub + catalog(s, here);
+    const st = S.shipStats(ship), fix = S.repairCost(ship), hull = HULLS[ship.hull], mine = ship.uid === s.active;
+    const sheet = `<p class="maker-line" style="--tone:${MAKERS[hull.maker].color}">${emblem(hull.maker)}<b>${MAKERS[hull.maker].name}</b>${hull.name}${badge(hull.line)}</p>${meters(st, st, ship.hp)}<p class="trait">${kind(hull.line)}<span><b>${LINES[hull.line].trait}</b>${LINES[hull.line].text}</span></p>
+      <p class="line acts">${ship.hp < 0.995 ? `<button type="button" data-do="fix" ${s.money < fix ? 'disabled' : ''}>修理 ${coin(fix)}</button>` : ''}${mine ? '' : `<button type="button" class="main" data-do="board:${ship.uid}">この船に乗る</button><button type="button" data-do="swap:${ship.uid}">いまの船と装備を入れかえる</button><button type="button" data-do="sellship:${ship.uid}" ${ship.pilot ? 'disabled' : ''}>売る ${coin(S.shipResale(ship))}</button>`}</p>`;
     if (yard === 'tune') return `${sub}${head}${sheet}<ul class="list">${Object.entries(TUNING).map(([id, t]) => { const lv = ship.tune[id], cost = S.tunePrice(s, ship, id); return `<li class="line"><div><b>${t.name}</b><small>${t.effect} +${Math.round(t.step * 100)}%</small><span class="pips">${'<i class="on"></i>'.repeat(lv)}${'<i></i>'.repeat(5 - lv)}</span></div>${lv >= 5 ? '<span>仕上がり</span>' : `<button type="button" data-do="tune:${id}" ${s.money < cost ? 'disabled' : ''}>改造 ${coin(cost)}</button>`}</li>`; }).join('')}</ul>`;
-    const describe = (id) => { const g = GEAR[id]; return g.slot === 'gun' ? `威力${g.dmg} 連射${g.rate}　${g.note}` : g.slot === 'launcher' ? `威力${g.dmg} ${g.count}発　${g.note}` : g.slot === 'shield' ? `防壁${g.power} 回復${g.regen}` : g.slot === 'engine' ? `速さ×${g.mult} 加速${g.boost}秒` : g.slot === 'plate' ? `船体+${g.hull}` : g.note; };
+    const now = ship.fit[slot] ? [ship.fit[slot]] : [];
     const shop = [...new Set([...s.stash, ...S.shopGear(s, here)])].filter((id) => GEAR[id].slot === slot && id !== ship.fit[slot]).sort((a, b) => GEAR[a].tier - GEAR[b].tier);
-    return `${sub}${head}${sheet}<div class="slots">${Object.entries(SLOTS).map(([id, n]) => `<button type="button" data-do="slot:${id}"${id === slot ? ' aria-current="true"' : ''}><small>${n}</small>${ship.fit[id] ? GEAR[ship.fit[id]].name : '空き'}</button>`).join('')}</div>
-      ${ship.fit[slot] ? `<p class="now">いま：${GEAR[ship.fit[slot]].name}　${describe(ship.fit[slot])}</p>` : ''}
-      <ul class="list">${shop.map((id) => { const own = s.stash.filter((o) => o === id).length; return `<li class="line"><div><b>${GEAR[id].name}</b><small>${describe(id)}</small></div><span class="pair">${own ? `<button type="button" data-do="sellgear:${id}">売る ${coin(S.resale(id))}</button>` : ''}<button type="button" data-do="fit:${id}" ${!own && s.money < GEAR[id].price ? 'disabled' : ''}>${own ? `付ける（倉庫${own}）` : `買う ${coin(GEAR[id].price)}`}</button></span></li>`; }).join('') || '<li class="empty">この港には、替えられる装備がない。</li>'}</ul>${here !== 'ordona' && here !== 'yuran' ? '<p class="hint">三型はクロセ、四型は総督府、五型は揺籃の研究所で手に入る。</p>' : ''}`;
+    return `${sub}${head}${sheet}<div class="slots">${Object.entries(SLOTS).map(([id, n]) => `<button type="button" data-do="slot:${id}"${id === slot ? ' aria-current="true"' : ''}><small>${n}</small>${ship.fit[id] ? GEAR[ship.fit[id]].name : '<em>空き</em>'}</button>`).join('')}</div>
+      <ul class="list gear">${now.map((id) => gearRow(id, '<span class="on-now">装備中</span>')).join('')}${shop.map((id) => { const own = s.stash.filter((o) => o === id).length; return gearRow(id, `<span class="pair">${own ? `<button type="button" data-do="sellgear:${id}">売る ${coin(S.resale(id))}</button>` : ''}<button type="button" data-do="fit:${id}" ${!own && s.money < GEAR[id].price ? 'disabled' : ''}>${own ? `付ける（倉庫${own}）` : `買う ${coin(GEAR[id].price)}`}</button></span>`, ship.fit[slot]); }).join('') || '<li class="empty">この港には、替えられる装備がない。</li>'}</ul>${here !== 'ordona' && here !== 'yuran' ? '<p class="hint">三型はクロセ、四型は総督府、五型は揺籃の研究所で手に入る。</p>' : ''}`;
   },
   // ── 船団
   fleet(s) {
     const free = Object.keys(s.pilots).filter((id) => !S.shipOf(s, id)), others = s.ships.filter((o) => o.uid !== s.active);
     return `<p class="rank">僚機 <b>${S.wings(s).length}/${S.wingMax(s)}</b><small>船団の稼ぎ ${num(s.stats.fleet)}</small></p>
-      ${others.length ? `<ul class="list">${others.map((o) => { const p = o.pilot && PILOTS[o.pilot], k = o.pilot && S.pilotSkill(s, o.pilot), job = o.job; return `<li class="mate">${p ? face(p.face) : '<span class="face none"></span>'}<div><b>${o.name}</b><small>${HULLS[o.hull].kind}　火力${S.shipStats(o).dps}　船倉${S.shipStats(o).cargo}</small>
+      ${others.length ? `<ul class="list">${others.map((o) => { const p = o.pilot && PILOTS[o.pilot], k = o.pilot && S.pilotSkill(s, o.pilot), job = o.job; return `<li class="mate">${p ? face(p.face) : '<span class="face none"></span>'}<div><b>${o.name}</b>${badge(HULLS[o.hull].line)}<small>火力${S.shipStats(o).dps}　船倉${S.shipStats(o).cargo}</small>
         <p class="line"><label>乗り手<select data-pilot="${o.uid}"><option value="">なし</option>${[o.pilot, ...free].filter(Boolean).map((id) => `<option value="${id}"${id === o.pilot ? ' selected' : ''}>${PILOTS[id].name}</option>`).join('')}</select></label><label>役目<select data-role="${o.uid}" ${p ? '' : 'disabled'}>${Object.entries(ROLES).map(([id, r]) => `<option value="${id}"${id === o.role ? ' selected' : ''}>${r.name}</option>`).join('')}</select></label></p>
-        <p class="note">${!p ? '乗り手がいない' : job ? `${SYSTEMS[job.from].name} → ${SYSTEMS[job.to].name}　${GOODS[job.good].name}${job.n}個<progress max="${job.time}" value="${job.time - job.left}"></progress>` : `${ROLES[o.role].note}　戦い${k.fight.toFixed(1)} 商い${k.trade.toFixed(1)} 操船${k.fly.toFixed(1)}`}</p></div></li>`; }).join('')}</ul>` : '<p class="empty">自分の乗る船しかない。造船所で2隻目を買い、酒場で乗り手を雇うと、ここから役目を与えられる。</p>'}
+        <p class="note">${!p ? '乗り手がいない' : job ? `${SYSTEMS[job.from].name}${job.mine ? 'の岩場' : ''} → ${SYSTEMS[job.to].name}　${GOODS[job.good].name}${job.n}個<progress max="${job.time}" value="${job.time - job.left}"></progress>` : `${ROLES[o.role].note}　戦い${k.fight.toFixed(1)} 商い${k.trade.toFixed(1)} 操船${k.fly.toFixed(1)}`}</p></div></li>`; }).join('')}</ul>` : '<p class="empty">自分の乗る船しかない。造船所で2隻目を買い、酒場で乗り手を雇うと、ここから役目を与えられる。</p>'}
       ${free.length ? `<p class="hint">船のない乗り手：${free.map((id) => PILOTS[id].name).join('、')}</p>` : ''}
       <h3>知らせ</h3><ul class="log">${s.log.slice(0, 14).map((l) => `<li class="${l.kind}">${l.text}</li>`).join('') || '<li>まだ何もない。</li>'}</ul>`;
   },
@@ -101,6 +103,34 @@ const VIEWS = {
       <h3>区画</h3><ul class="list">${Object.entries(MODULES).map(([id, m]) => { const lv = b.mods[id], { cost, time } = S.moduleCost(s, id), why = S.buildBlock(s, id), now = b.build?.id === id; return `<li class="module"><div class="line"><div><b>${m.name}</b><span class="pips">${'<i class="on"></i>'.repeat(lv)}${'<i></i>'.repeat(5 - lv)}</span></div>${lv >= 5 ? '<span>完成</span>' : now ? `<progress max="${b.build.time}" value="${b.build.time - b.build.left}"></progress>` : `<button type="button" data-do="build:${id}" ${why ? 'disabled' : ''}>${why || '造る'}</button>`}</div><p><small>${m.effect}</small></p>${lv < 5 && !now ? `<p class="cost">${Object.entries(cost).map(([k, n]) => `<span class="${(k === 'money' ? s.money : b.store[k] || 0) < n ? 'short' : ''}">${k === 'money' ? coin(n) : `${GOODS[k].name}${Math.floor(b.store[k] || 0)}/${n}`}</span>`).join('')}<span>${time}秒</span></p>` : ''}</li>`; }).join('')}</ul>`;
   },
 };
+// 系統の札
+const badge = (line) => `<span class="badge ${line}">${kind(line)}${LINES[line].name}</span>`;
+// 性能の棒。白い線が、くらべる相手（いまの船）の値
+const METERS = [['hull', '船体', 2200], ['shield', '防壁', 1400], ['speed', '速さ', 240], ['turn', '旋回', 3.6], ['dps', '火力', 2600], ['cargo', '船倉', 420]];
+function meters(st, base, hp = 1) {
+  const fit = (v, max) => Math.min(100, Math.sqrt(v / max) * 100);
+  return `<dl class="meters">${METERS.map(([key, name, max]) => { const v = st[key], b = base[key], d = v - b, show = key === 'turn' ? v.toFixed(1) : num(v); return `<div><dt>${name}</dt><dd class="${Math.abs(d) < b * 0.02 ? '' : d > 0 ? 'up' : 'down'}"><i style="width:${fit(v * (key === 'hull' ? hp : 1), max)}%"></i>${st === base ? '' : `<u style="left:${fit(b, max)}%"></u>`}</dd><b>${key === 'hull' && hp < 0.995 ? `${num(v * hp)}/` : ''}${show}</b></div>`; }).join('')}</dl><p class="parts">砲${st.guns}門${st.turrets ? `　砲塔${st.turrets}` : ''}${st.missiles ? `　誘導弾${st.missiles}` : ''}${st.bays ? `　無人機${st.bays}` : ''}　加速${st.boost}秒</p>`;
+}
+// 装備の1行。いま付けているものとの差を、矢印で示す
+function gearRow(id, button, now = null) {
+  const g = GEAR[id], o = now && GEAR[now], cell = (name, v, w, unit = '') => `<span>${name}<b class="${w === undefined || Math.abs(v - w) < 1e-6 ? '' : v > w ? 'gain' : 'loss'}">${v}${unit}</b></span>`, shot = (x) => Math.round(x.dmg * (x.pellets || 1) * x.rate), mult = (x) => Math.round(x.mult * 100);
+  const facts = g.slot === 'gun' ? cell('火力', shot(g), o && shot(o)) + `<span>射程<b>${g.range ? (g.range > 1020 ? '長い' : '短い') : 'ふつう'}</b></span>` : g.slot === 'launcher' ? cell('威力', g.dmg, o?.dmg) + cell('積む数', g.count, o?.count) : g.slot === 'shield' ? cell('厚さ', g.power, o?.power) + cell('回復', g.regen, o?.regen) : g.slot === 'engine' ? cell('速さ', mult(g), o && mult(o), '%') + cell('加速', g.boost, o?.boost, '秒') : g.slot === 'plate' ? cell('船体', g.hull, o?.hull) : '';
+  return `<li class="line" style="--tone:${MAKERS[g.by].color}"><div>${emblem(g.by)}<p><b>${g.name}</b><span class="tier">${'I'.repeat(g.tier).replace('IIIII', 'V').replace('IIII', 'IV')}</span></p>${facts ? `<p class="facts">${facts}</p>` : ''}${g.note ? `<small>${g.note}</small>` : ''}</div>${button}</li>`;
+}
+// 船の目録。ほかの港の造船所の船も、見るだけはできる
+function catalog(s, here) {
+  const local = S.shopMaker(here), m = MAKERS[maker], open = s.visited.includes(m.at) || m.at === here, list = Object.keys(HULLS).filter((id) => HULLS[id].maker === maker).sort((a, b) => HULLS[a].price - HULLS[b].price), mine = S.activeShip(s);
+  if (!picked || HULLS[picked].maker !== maker) picked = list[0];
+  const tabs = `<div class="makers">${Object.entries(MAKERS).filter(([id]) => id !== 'yuran' || s.base).map(([id, o]) => `<button type="button" data-do="maker:${id}" style="--tone:${o.color}"${id === maker ? ' aria-current="true"' : ''} aria-label="${o.name}">${emblem(id)}<small>${o.name}</small></button>`).join('')}</div>`;
+  const row = (id) => {
+    const h = HULLS[id], on = id === picked; if (!on) return `<li><button type="button" class="hull" data-do="look:${id}">${picture(id)}<span><b>${h.name}</b>${badge(h.line)}</span>${coin(h.price)}</button></li>`;
+    const base = S.shipStats(mine), st = S.shipStats({ hull: id, fit: mine.fit, tune: { body: 0, drive: 0, hold: 0 } }), block = S.hullBlock(s, id);
+    return `<li class="on"><p class="hull-head"><b>${h.name}</b>${badge(h.line)}${coin(h.price)}</p><p>${h.note}</p><p class="trait">${kind(h.line)}<span><b>${LINES[h.line].trait}</b>${LINES[h.line].text}</span></p>${meters(st, base)}<p class="note">いまの装備をこの船に移したとき。白い線が${mine.name}の値。</p>
+      ${maker === local ? `<button type="button" class="main wide" data-do="buyship:${id}" ${s.money < h.price || block ? 'disabled' : ''}>${block || (s.money < h.price ? `あと ${num(h.price - s.money)}` : '買う')} ${block || s.money < h.price ? '' : coin(h.price)}</button>` : `<p class="tag">${SYSTEMS[m.at].name}の造船所で買える</p>`}</li>`;
+  };
+  return `${tabs}<div class="maker-head" style="--tone:${m.color}">${emblem(maker)}<div><h3>${m.name}<small>${m.names}</small></h3><p>${open ? m.line : 'まだ、行ったことのない港の造船所。'}</p></div></div><ul class="list hulls">${list.map(row).join('')}</ul>`;
+}
+
 // 酒場のうわさ：まだ知らない商売の種を、ひとつ教える
 function rumor(s, here) {
   const list = [];
@@ -130,11 +160,12 @@ const ACTIONS = {
   sell: () => { const { s } = game, r = S.sellGoods(s, s.place.system, row, Math.min(amount, s.cargo[row] || 0)); if (r) { cue('coin'); game.toast(`${GOODS[row].name}を売った。利益 ${r.profit >= 0 ? '+' : '−'}${num(Math.abs(r.profit))}`, r.profit >= 0 ? 'good' : 'bad'); } },
   take: (id) => { const why = S.acceptJob(game.s, game.s.place.system, +id); if (why) game.toast(why, 'bad'); else cue('ring'); },
   drop: (id) => S.dropJob(game.s, +id),
-  yard: (id) => { yard = id; }, ship: (id) => { shipId = +id; }, slot: (id) => { slot = id; },
+  yard: (id) => { yard = id; $('dock-body').scrollTop = 0; }, maker: (id) => { maker = id; picked = null; }, look: (id) => { picked = id; },
+  swap: (id) => { const ship = S.shipBy(game.s, +id); if (S.swapFit(game.s, ship)) { cue('loot'); game.toast(`${ship.name}と装備を入れかえた`); } else game.toast('積荷があふれるので、替えられない', 'bad'); }, ship: (id) => { shipId = +id; }, slot: (id) => { slot = id; },
   fix: () => { const ship = S.shipBy(game.s, shipId), cost = S.repairCost(ship); if (game.s.money >= cost) { game.s.money -= cost; ship.hp = 1; cue('loot'); } },
   board: (id) => { if (S.boardShip(game.s, S.shipBy(game.s, +id))) { cue('ring'); game.toast(`${S.activeShip(game.s).name}に乗りかえた`); } else game.toast('積荷が入りきらない。先に売るか、下ろす', 'bad'); },
   sellship: (id) => { if (S.sellShip(game.s, S.shipBy(game.s, +id))) { shipId = game.s.active; cue('coin'); } },
-  buyship: (id) => { const ship = S.buyShip(game.s, id); if (ship) { shipId = ship.uid; yard = 'gear'; cue('ring'); game.toast(`${ship.name}を買った。乗りかえるか、船団で乗り手を乗せる`, 'good'); } },
+  buyship: (id) => { const ship = S.buyShip(game.s, id); if (ship) { shipId = ship.uid; yard = 'gear'; $('dock-body').scrollTop = 0; cue('ring'); game.toast(`${ship.name}を買った。乗りかえるか、船団で乗り手を乗せる`, 'good'); } },
   tune: (id) => { if (S.tuneShip(game.s, S.shipBy(game.s, shipId), id)) cue('ring'); },
   fit: (id) => { if (S.fitGear(game.s, S.shipBy(game.s, shipId), id)) cue('loot'); else game.toast('積荷があふれるので、替えられない', 'bad'); },
   sellgear: (id) => { if (S.sellGear(game.s, id)) cue('coin'); },
@@ -159,7 +190,7 @@ export function mapHtml(g, docked) {
   for (const [id, sys] of seen) for (const next of sys.links) if (id < next && s.open.includes(next)) lines.push(`<line x1="${sys.map[0]}" y1="${sys.map[1]}" x2="${SYSTEMS[next].map[0]}" y2="${SYSTEMS[next].map[1]}"/>`);
   const info = SYSTEMS[at], far = hops(here, at), cost = far * TRADE.fuel, jobs = s.jobs.filter((j) => j.system === at);
   const prices = Object.entries(s.seen[at] || {}).filter(([k]) => MARKETS[at][k] < 0.8 || MARKETS[at][k] > 1.3);
-  return `<h2>星図</h2><div class="map-wrap"><svg viewBox="0 0 100 100" role="img" aria-label="辺境の星図"><g class="lanes">${lines.join('')}</g>${s.flags.dark ? '' : '<g class="amane"><path d="M8 10h12M14 4v12"/><text x="14" y="22">帝星アマネ</text></g>'}${seen.map(([id, sys]) => `<g class="star${id === here ? ' here' : ''}${id === at ? ' picked' : ''}" data-star="${id}" tabindex="0" role="button" aria-label="${sys.name}"><circle class="touch" cx="${sys.map[0]}" cy="${sys.map[1]}" r="9"/><circle cx="${sys.map[0]}" cy="${sys.map[1]}" r="${id === here ? 2.6 : 2}"/>${goal?.system === id ? `<path class="flag" d="M${sys.map[0]} ${sys.map[1] - 9}l3 3l-3 3l-3-3z"/>` : ''}${s.jobs.some((j) => j.system === id) ? `<circle class="job" cx="${sys.map[0] + 5}" cy="${sys.map[1] - 3}" r="1.3"/>` : ''}<text x="${sys.map[0]}" y="${sys.map[1] + (id === here ? 12 : 8)}">${sys.name}</text></g>`).join('')}</svg>
+  return `<div class="map-wrap"><svg viewBox="0 0 100 100" role="img" aria-label="辺境の星図"><g class="lanes">${lines.join('')}</g>${s.flags.dark ? '' : '<g class="amane"><path d="M8 10h12M14 4v12"/><text x="14" y="22">帝星アマネ</text></g>'}${seen.map(([id, sys]) => `<g class="star${id === here ? ' here' : ''}${id === at ? ' picked' : ''}" data-star="${id}" tabindex="0" role="button" aria-label="${sys.name}"><circle class="touch" cx="${sys.map[0]}" cy="${sys.map[1]}" r="9"/><circle cx="${sys.map[0]}" cy="${sys.map[1]}" r="${id === here ? 2.6 : 2}"/>${goal?.system === id ? `<path class="flag" d="M${sys.map[0]} ${sys.map[1] - 9}l3 3l-3 3l-3-3z"/>` : ''}${s.jobs.some((j) => j.system === id) ? `<circle class="job" cx="${sys.map[0] + 5}" cy="${sys.map[1] - 3}" r="1.3"/>` : ''}<text x="${sys.map[0]}" y="${sys.map[1] + (id === here ? 12 : 8)}">${sys.name}</text></g>`).join('')}</svg>
     <div class="map-info"><h3>${info.name}<small>${info.station.name}</small></h3><p>${info.line}</p><p class="note">危険度 ${info.level}　海賊 ${info.pirates > 0.7 ? '多い' : info.pirates > 0.3 ? 'いる' : '少ない'}　臨検 ${info.law > 0.5 ? 'ある' : info.law ? 'まれ' : 'ない'}</p>${goal?.system === at ? `<p class="tag">物語　${goal.text}</p>` : ''}${jobs.map((j) => `<p class="tag">依頼　${j.name}</p>`).join('')}${prices.length ? `<p class="note">${prices.map(([k, n]) => `${GOODS[k].name}${n}`).join('　')}</p>` : ''}
     <button type="button" class="main" data-jump="${at}" ${at === here ? 'disabled' : ''}>${at === here ? '現在地' : `${docked ? '出港して、' : ''}跳躍する ${s.money < cost ? '（燃料代はつけ）' : coin(cost)}`}</button></div></div>`;
 }

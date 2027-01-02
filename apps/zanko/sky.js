@@ -26,8 +26,8 @@ export const SOFT = dot(128, (c, s) => {
   c.fillStyle = g; c.fillRect(0, 0, s, s);
 });
 export const RING = dot(256, (c, s) => {
-  const g = c.createRadialGradient(s / 2, s / 2, s * 0.3, s / 2, s / 2, s / 2);
-  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.72, 'rgba(255,255,255,.28)'); g.addColorStop(0.88, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  const g = c.createRadialGradient(s / 2, s / 2, s * 0.38, s / 2, s / 2, s / 2);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.55, 'rgba(255,255,255,.12)'); g.addColorStop(0.86, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = g; c.fillRect(0, 0, s, s);
 });
 const SUN = dot(256, (c, s) => {
@@ -55,37 +55,65 @@ export const sprite = (map, color, size, opacity = 1) => {
 };
 
 const KINDS = { gas: 0, rock: 1, ocean: 2, city: 3, ice: 4 };
-const PLANET = {
-  vertexShader: 'varying vec3 p; varying vec3 n; varying vec3 v; void main() { p = position; n = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); v = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
-  fragmentShader: `${NOISE}
-    uniform vec3 a, b, c, rim, sun, light; uniform float kind, time; varying vec3 p; varying vec3 n; varying vec3 v;
-    void main() {
-      vec3 q = normalize(p); vec3 tint; float night = 0.0; float shine = 0.0; float cloud = 0.0;
-      if (kind < 0.5) {
-        float w = fbm(q * vec3(2.0, 7.0, 2.0) + time * 0.01); float s = sin(q.y * 17.0 + w * 5.0) * 0.5 + 0.5;
-        tint = mix(a, b, smoothstep(0.2, 0.85, s)); tint = mix(tint, c, smoothstep(0.55, 0.9, fbm(q * vec3(3.0, 20.0, 3.0) + w * 2.0)) * 0.7);
-      } else if (kind < 1.5) {
-        float h = fbm(q * 3.0); float pit = noise(q * 15.0) * noise(q * 31.0); tint = mix(b, a, smoothstep(0.3, 0.6, h)); tint = mix(tint, c, smoothstep(0.55, 0.75, h)) * (0.7 + pit);
-      } else if (kind < 2.5) {
-        float h = fbm(q * 2.3 + 4.0) + fbm(q * 9.0) * 0.14; float land = smoothstep(0.555, 0.57, h);
-        tint = mix(a * (0.55 + smoothstep(0.35, 0.56, h)), mix(b, c, smoothstep(0.6, 0.72, h)), land); shine = 1.0 - land;
-        cloud = smoothstep(0.5, 0.78, fbm(q * vec3(3.0, 5.0, 3.0) + fbm(q * 4.0) * 1.6 + time * 0.004)); tint = mix(tint, vec3(0.95), cloud * 0.9); night = land * smoothstep(0.6, 0.9, noise(q * 90.0)) * (1.0 - cloud) * 0.6;
-      } else if (kind < 3.5) {
-        float h = fbm(q * 4.0); tint = mix(b, a, smoothstep(0.3, 0.65, h)); vec3 g = abs(fract(q * 26.0) - 0.5); float road = 1.0 - smoothstep(0.0, 0.07, min(g.x, min(g.y, g.z)));
-        night = (road * 0.55 + smoothstep(0.62, 0.8, noise(q * 110.0)) * 1.3) * smoothstep(0.35, 0.62, fbm(q * 5.0 + 3.0)); tint *= 0.8 + road * 0.3;
-      } else {
-        float h = fbm(q * 3.0); float crack = smoothstep(0.03, 0.0, abs(fbm(q * 5.0) - 0.5)); tint = mix(a, c, smoothstep(0.35, 0.65, h)); tint = mix(tint, b, crack * 0.8);
-      }
-      float day = dot(n, sun); float lit = smoothstep(-0.12, 0.7, day);
-      vec3 color = tint * light * lit * 0.95 + tint * 0.012;
-      color += pow(max(dot(reflect(-sun, n), v), 0.0), 40.0) * shine * (1.0 - cloud) * light * 0.35;
-      color += (kind > 2.5 && kind < 3.5 ? c : vec3(1.0, 0.72, 0.4)) * night * (1.0 - smoothstep(-0.1, 0.15, day)) * 0.9;
-      float edge = pow(1.0 - max(dot(n, v), 0.0), 3.0); color += rim * edge * smoothstep(-0.25, 0.5, day) * 0.9;
-      gl_FragColor = vec4(color, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-};
+const ROUND = 'varying vec3 p; varying vec3 n; varying vec3 v; void main() { p = position; n = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); v = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }';
+// 惑星の表面を描く。rough = 0 で色（a には、海の照り 0〜0.5 と、街の灯り 0.5〜1 を入れる）、rough = 1 で起伏の向き
+const SURFACE = `${NOISE}
+  uniform vec3 a, b, c; uniform float kind, rough, seed; varying vec3 d;
+  float ridge(vec3 q) { float s = 0.0, k = 0.5; for (int i = 0; i < 5; i++) { s += k * (1.0 - abs(noise(q) * 2.0 - 1.0)); q = q * 2.1 + 5.3; k *= 0.5; } return s; }
+  // くぼみ（クレーター）
+  float pits(vec3 q) { vec3 i = floor(q), f = fract(q); float h = 0.0; for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) { vec3 o = vec3(x, y, z); vec3 at = o + vec3(hash(i + o), hash(i + o + 3.7), hash(i + o + 8.1)) - f; float r = 0.16 + hash(i + o + 5.5) * 0.34; float e = length(at) / r; h += e < 1.0 ? (e * e - 1.0) * r : exp(-(e - 1.0) * 6.0) * r * 0.35; } return h; }
+  float land(vec3 q) { return fbm(q * 2.1 + seed + fbm(q * 3.0 + seed) * 0.7) + fbm(q * 9.0 + seed) * 0.14; }
+  float height(vec3 q) {
+    if (kind < 0.5) return 0.0;
+    if (kind < 1.5) return fbm(q * 3.0 + seed) * 0.5 + pits(q * 3.0 + seed) * 0.34 + pits(q * 8.0 + seed) * 0.13 + pits(q * 19.0) * 0.05 + ridge(q * 5.0) * 0.1;
+    if (kind < 2.5) { float h = land(q); return h < 0.56 ? 0.56 : h + ridge(q * 11.0) * 0.06 * smoothstep(0.58, 0.7, h); }
+    if (kind < 3.5) return fbm(q * 5.0 + seed) * 0.3;
+    return ridge(q * 2.6 + seed) * 0.34 + pits(q * 6.0) * 0.08 + fbm(q * 16.0) * 0.07;
+  }
+  void main() {
+    vec3 q = normalize(d);
+    if (rough > 0.5) {
+      vec3 u = normalize(cross(q, abs(q.y) > 0.9 ? vec3(1, 0, 0) : vec3(0, 1, 0))), w = cross(q, u); float s = 0.0035, h = height(q);
+      vec3 m = normalize(q - (u * (height(normalize(q + u * s)) - h) + w * (height(normalize(q + w * s)) - h)) / s * 0.09);
+      float cloud = 0.0; if (kind > 1.5 && kind < 2.5) { vec3 k = q * vec3(1.0, 1.7, 1.0); vec3 r = vec3(fbm(k * 2.0 + 3.0), fbm(k * 2.0 + 8.0), fbm(k * 2.0 + 1.0)); cloud = smoothstep(0.5, 0.74, fbm(k * 3.1 + r * 2.1)); }
+      gl_FragColor = vec4(mix(m, q, cloud) * 0.5 + 0.5, cloud); return;
+    }
+    vec3 tint; float mask = 0.0;
+    if (kind < 0.5) {
+      // 雲の帯。渦でゆがませる
+      vec3 r = vec3(fbm(q * vec3(2.0, 5.0, 2.0) + seed), fbm(q * vec3(3.0, 9.0, 3.0) + seed + 4.0), 0.0); float y = q.y + (r.x - 0.5) * 0.16 + (r.y - 0.5) * 0.07;
+      float s = fbm(vec3(y * 7.0, seed, 1.0)) ; float fine = fbm(vec3(q.x * 3.0, y * 46.0, q.z * 3.0) + r * 3.0);
+      tint = mix(a, b, smoothstep(0.3, 0.62, s)); tint = mix(tint, c, smoothstep(0.42, 0.7, fine) * 0.65); tint *= 0.72 + fine * 0.6;
+      vec3 eye = normalize(vec3(0.5, -0.32, 0.8)); float e = length((q - eye) * vec3(1.0, 1.9, 1.0)); tint = mix(tint, mix(c, b, smoothstep(0.02, 0.2, e + (r.y - 0.5) * 0.1)), smoothstep(0.24, 0.15, e) * 0.85);
+    } else if (kind < 1.5) {
+      float h = height(q); tint = mix(b, a, smoothstep(0.1, 0.4, h)); tint = mix(tint, c, smoothstep(0.35, 0.55, h + fbm(q * 7.0) * 0.2 - 0.1)); tint *= 0.65 + fbm(q * 40.0) * 0.7;
+    } else if (kind < 2.5) {
+      float h = land(q); float dry = smoothstep(0.56, 0.575, h); float hill = fbm(q * 14.0);
+      vec3 sea = a * (0.28 + smoothstep(0.34, 0.56, h) * 0.75) + vec3(0.02, 0.12, 0.12) * smoothstep(0.5, 0.56, h);
+      vec3 green = mix(b * 0.55, b, hill); green = mix(green, c, smoothstep(0.6, 0.7, h + (hill - 0.5) * 0.12)); green = mix(green, vec3(0.86, 0.9, 0.95), smoothstep(0.86, 0.94, abs(q.y) + (hill - 0.5) * 0.2));
+      tint = mix(sea, green, dry); float town = dry * smoothstep(0.66, 0.85, noise(q * 120.0)) * smoothstep(0.5, 0.62, fbm(q * 7.0 + 2.0));
+      mask = town > 0.1 ? 0.5 + town * 0.3 : (1.0 - dry) * 0.49;
+    } else if (kind < 3.5) {
+      float h = fbm(q * 4.0 + seed); vec3 g = abs(fract(q * 30.0) - 0.5); vec3 k = abs(fract(q * 9.0 + 0.2) - 0.5); float road = 1.0 - smoothstep(0.0, 0.05, min(g.x, min(g.y, g.z))); float main = 1.0 - smoothstep(0.0, 0.03, min(k.x, min(k.y, k.z)));
+      float dense = smoothstep(0.36, 0.62, fbm(q * 5.0 + 3.0)); float block = hash(floor(q * 130.0)); tint = mix(b, a, smoothstep(0.3, 0.65, h)) * (0.65 + block * 0.5 * dense + road * 0.2);
+      mask = 0.5 + 0.5 * clamp((road * 0.3 + main * 0.7 + step(0.72, block) * 0.75) * dense, 0.0, 1.0);
+    } else {
+      float h = height(q); float line = ridge(q * 4.0 + seed); float crack = smoothstep(0.86, 0.95, line); tint = mix(a, c, smoothstep(0.2, 0.42, h)); tint = mix(tint, b * 0.7, crack * 0.85); tint *= 0.75 + fbm(q * 22.0) * 0.5; mask = 0.12;
+    }
+    gl_FragColor = vec4(tint, mask);
+  }`;
+// 毎回の描画。焼いた絵に、太陽の光と大気のふちを足すだけ
+const PLANET = `uniform samplerCube skin, shape; uniform vec3 rim, sun, light, town; uniform float air; varying vec3 p; varying vec3 n; varying vec3 v; uniform mat3 turn;
+  void main() {
+    vec3 q = normalize(p); vec4 s = textureCube(skin, q), h = textureCube(shape, q); vec3 N = normalize(n), V = normalize(v), m = normalize(turn * (h.rgb * 2.0 - 1.0));
+    float day = dot(N, sun), bump = dot(m, sun); float soft = smoothstep(-0.1, 0.2, day); float lit = max(0.0, mix(bump, day, 0.25)) * soft;
+    vec3 warm = mix(vec3(1.0, 0.42, 0.18), vec3(1.0), smoothstep(-0.05, 0.38, day)); vec3 base = mix(s.rgb, vec3(0.86, 0.88, 0.9), h.a * 0.92);
+    vec3 color = base * light * warm * lit * 1.02 + base * rim * 0.006;
+    float shine = s.a < 0.5 ? s.a * 2.0 * (1.0 - h.a) : 0.0; vec3 H = normalize(sun + V); color += light * shine * soft * (pow(max(dot(m, H), 0.0), 90.0) * 1.6 + pow(max(dot(N, H), 0.0), 9.0) * 0.07);
+    float night = max(0.0, s.a * 2.0 - 1.0) * (1.0 - h.a); color += town * night * night * (1.0 - smoothstep(-0.16, 0.12, day)) * 2.6;
+    float edge = 1.0 - max(dot(N, V), 0.0); color = mix(color, rim * light * warm * 0.75, air * pow(edge, 2.6) * smoothstep(-0.22, 0.45, day) * 0.85);
+    gl_FragColor = vec4(color, 1.0);
+  }`;
 
 export class Sky {
   constructor(renderer, scene, light) {
@@ -109,11 +137,11 @@ export class Sky {
           float body = fbm(p + warp * 2.4); float thin = fbm(p * 2.6 + warp * 3.2 + 5.0); float band = 1.0 - abs(dot(q, normalize(vec3(0.25, 0.9, 0.3)))) ;
           float mass = smoothstep(0.36, 0.78, body * (0.72 + band * 0.42)) * density;
           float dust = smoothstep(0.44, 0.66, fbm(p * 3.1 - warp * 2.0 + 9.0));
-          vec3 color = a * 0.16 + b * pow(mass, 1.7) * (0.4 + thin) * 0.95 + c * smoothstep(0.4, 0.7, thin) * mass * 0.7;
+          vec3 color = a * 0.22 + b * pow(mass, 1.5) * (0.35 + thin) * 1.7 + c * smoothstep(0.38, 0.7, thin) * mass * 1.3 + (b + 0.25) * pow(smoothstep(0.5, 0.75, body) * smoothstep(0.45, 0.7, thin), 2.0) * density * 1.6;
           color *= 1.0 - dust * 0.72 * smoothstep(0.1, 0.6, mass);
           color += glow * pow(max(dot(q, sun), 0.0), 9.0) * 0.14 * (0.5 + body);
           vec3 cell = q * 150.0; float s = hash(floor(cell)); float near = length(fract(cell) - 0.5);
-          color += step(0.9945, s) * smoothstep(0.34, 0.0, near) * (0.25 + band * 0.5) * vec3(0.9, 0.93, 1.0);
+          float far = hash(floor(cell) + 7.0); color += step(0.988, s) * smoothstep(0.3, 0.0, near) * (0.12 + far * far * 0.9) * (0.4 + band) * mix(vec3(1.0, 0.8, 0.6), vec3(0.75, 0.87, 1.0), far);
           gl_FragColor = vec4(color, 1.0);
         }`,
     });
@@ -128,19 +156,28 @@ export class Sky {
     this.key = new THREE.DirectionalLight('#fff', 3);
     this.fill = new THREE.HemisphereLight('#9fb3cc', '#4a3d36', 0.7);
     scene.add(this.key, this.key.target, this.fill);
+    // 影を落とすのは、自分の船（港では港）だけ
+    this.key.castShadow = true; this.key.shadow.mapSize.setScalar(light ? 1024 : 2048); this.key.shadow.bias = -0.0006;
 
+    // 惑星の表面も、着いたときに1度だけ描く
+    const face = light ? 512 : 1024, half = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter };
+    this.skin = new THREE.WebGLCubeRenderTarget(face, half); this.shape = new THREE.WebGLCubeRenderTarget(face, half);
+    this.skinEye = new THREE.CubeCamera(0.1, 10, this.skin); this.shapeEye = new THREE.CubeCamera(0.1, 10, this.shape);
+    this.surface = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, blending: THREE.NoBlending, uniforms: { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, c: { value: new THREE.Color() }, kind: { value: 0 }, rough: { value: 0 }, seed: { value: 0 } }, vertexShader: this.cloud.vertexShader, fragmentShader: SURFACE });
+    this.easel = new THREE.Scene(); this.easel.add(new THREE.Mesh(new THREE.SphereGeometry(5, 48, 32), this.surface));
     this.planet = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), new THREE.ShaderMaterial({
-      ...PLANET, uniforms: { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, c: { value: new THREE.Color() }, rim: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, light: { value: new THREE.Color() }, kind: { value: 0 }, time: { value: 0 } },
+      vertexShader: ROUND, fragmentShader: PLANET, uniforms: { skin: { value: this.skin.texture }, shape: { value: this.shape.texture }, turn: { value: new THREE.Matrix3() }, rim: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, light: { value: new THREE.Color() }, town: { value: new THREE.Color() }, air: { value: 1 } },
     }));
     this.air = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), new THREE.ShaderMaterial({
       side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { rim: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() } },
-      vertexShader: PLANET.vertexShader,
-      fragmentShader: 'uniform vec3 rim; uniform vec3 sun; varying vec3 n; varying vec3 v; void main() { float e = pow(clamp(dot(-n, v) * 2.6, 0.0, 1.0), 2.4); gl_FragColor = vec4(rim * e * smoothstep(-0.35, 0.5, dot(n, sun)) * 0.75, 1.0); }',
+      vertexShader: ROUND,
+      fragmentShader: 'uniform vec3 rim; uniform vec3 sun; varying vec3 n; varying vec3 v; void main() { float e = clamp(dot(-normalize(n), normalize(v)) * 2.9, 0.0, 1.0), day = dot(normalize(n), sun); gl_FragColor = vec4(mix(vec3(1.0, 0.35, 0.12), rim, smoothstep(-0.1, 0.3, day)) * pow(e, 3.0) * smoothstep(-0.3, 0.4, day) * 0.9, 1.0); }',
     }));
-    this.halo = new THREE.Mesh(new THREE.RingGeometry(1.45, 2.5, 128, 1), new THREE.ShaderMaterial({
-      side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { tint: { value: new THREE.Color() } },
-      vertexShader: 'varying float r; void main() { r = length(position.xy); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `${NOISE} uniform vec3 tint; varying float r; void main() { float t = (r - 1.45) / 1.05; float s = noise(vec3(r * 46.0, 1.0, 1.0)) * 0.6 + noise(vec3(r * 13.0, 5.0, 1.0)) * 0.6; gl_FragColor = vec4(tint * (0.5 + s * 0.5), s * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.8, t) * 0.75); }`,
+    this.halo = new THREE.Mesh(new THREE.RingGeometry(1.45, 2.5, 160, 1), new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { tint: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() } },
+      vertexShader: 'varying float r; varying vec3 w; void main() { r = length(position.xy); w = mat3(modelMatrix) * position / length(vec3(modelMatrix[0])); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // 惑星の影が、輪に落ちる
+      fragmentShader: `${NOISE} uniform vec3 tint, sun; varying float r; varying vec3 w; void main() { float t = (r - 1.45) / 1.05; float s = noise(vec3(r * 46.0, 1.0, 1.0)) * 0.5 + noise(vec3(r * 13.0, 5.0, 1.0)) * 0.6 + noise(vec3(r * 150.0, 9.0, 1.0)) * 0.2; s *= smoothstep(0.02, 0.05, abs(t - 0.62)); float along = dot(w, sun); float shade = along < 0.0 ? smoothstep(0.96, 1.04, length(w - sun * along)) : 1.0; gl_FragColor = vec4(tint * (0.3 + s * 0.8) * (0.04 + shade), s * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.8, t) * 0.85); }`,
     }));
     this.halo.rotation.set(1.25, 0.3, 0);
     this.planet.add(this.halo);
@@ -163,7 +200,7 @@ export class Sky {
       if (i % 2) { v.y = v.y * 0.35 + v.x * 0.2; v.normalize(); }
       v.multiplyScalar(FAR * 1.1).toArray(position, i * 3);
       tint.setHSL(Math.random() < 0.4 ? 0.08 : 0.6, 0.5 * Math.random(), 0.72 + Math.random() * 0.2).toArray(color, i * 3);
-      size[i] = Math.random() ** 7 * 5 + 1;
+      size[i] = Math.random() ** 9 * 5 + 0.5;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(position, 3));
@@ -172,7 +209,7 @@ export class Sky {
     const points = new THREE.Points(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ratio: { value: 1 } },
       vertexShader: 'attribute vec3 tint; attribute float size; uniform float ratio; varying vec3 c; varying float s; void main() { c = tint; s = size; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = (size + 1.0) * ratio; }',
-      fragmentShader: 'varying vec3 c; varying float s; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(c * smoothstep(1.0, 0.0, d) * min(1.0, 0.35 + s * 0.3), 1.0); }',
+      fragmentShader: 'varying vec3 c; varying float s; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(c * pow(max(0.0, 1.0 - d), 1.6) * (0.5 + s * 0.7), 1.0); }',
     }));
     points.frustumCulled = false;
     return points;
@@ -192,20 +229,29 @@ export class Sky {
     this.scene.environment = this.env.texture;
     this.scene.environmentIntensity = 1.5;
 
-    this.key.color.set(sun.color); this.key.intensity = sun.power; this.sunDir = dir;
-    this.sunGlow.position.copy(dir).multiplyScalar(FAR); this.sunGlow.scale.setScalar(sun.size * 2.6); this.sunGlow.material.color.set(sun.color);
-    this.sunHaze.position.copy(this.sunGlow.position); this.sunHaze.scale.setScalar(sun.size * 7); this.sunHaze.material.color.set(sun.color);
+    this.key.color.set(sun.color); this.key.intensity = sun.power * 1.25; this.sunDir = dir;
+    this.sunGlow.position.copy(dir).multiplyScalar(FAR); this.sunGlow.scale.setScalar(sun.size * 2.6); this.sunGlow.material.color.set(sun.color).multiplyScalar(7);
+    this.sunHaze.position.copy(this.sunGlow.position); this.sunHaze.scale.setScalar(sun.size * 9); this.sunHaze.material.color.set(sun.color);
 
-    const p = this.planet.material.uniforms;
-    p.a.value.set(planet.colors[0]); p.b.value.set(planet.colors[1]); p.c.value.set(planet.colors[2]); p.rim.value.set(planet.rim);
-    p.sun.value.copy(dir); p.light.value.set(sun.color); p.kind.value = KINDS[planet.kind];
+    const f = this.surface.uniforms;
+    f.a.value.set(planet.colors[0]); f.b.value.set(planet.colors[1]); f.c.value.set(planet.colors[2]); f.kind.value = KINDS[planet.kind]; f.seed.value = sky.seed;
+    f.rough.value = 0; this.skinEye.update(this.renderer, this.easel); f.rough.value = 1; this.shapeEye.update(this.renderer, this.easel);
+    const p = this.planet.material.uniforms, air = { rock: 0, ice: 0.45, city: 0.9 }[planet.kind] ?? 1;
+    p.rim.value.set(planet.rim); p.sun.value.copy(dir); p.light.value.set(sun.color); p.air.value = air; p.town.value.set(planet.kind === 'city' ? planet.colors[2] : '#ffb066');
     this.planet.position.set(...planet.dir).normalize().multiplyScalar(FAR * 0.8);
     this.planet.scale.setScalar(planet.size);
-    this.air.position.copy(this.planet.position); this.air.scale.setScalar(planet.size * 1.045);
+    this.air.position.copy(this.planet.position); this.air.scale.setScalar(planet.size * 1.04);
     this.air.material.uniforms.rim.value.set(planet.rim); this.air.material.uniforms.sun.value.copy(dir);
     this.air.visible = planet.kind !== 'rock';
     this.halo.visible = Boolean(planet.ring);
-    if (planet.ring) this.halo.material.uniforms.tint.value.set(planet.ring).multiply(p.light.value);
+    if (planet.ring) { this.halo.material.uniforms.tint.value.set(planet.ring).multiply(p.light.value); this.halo.material.uniforms.sun.value.copy(dir); }
+  }
+
+  // 影をつける場所と広さ。光の向きは、どこでも同じ
+  shade(at, r) {
+    this.key.position.copy(at).addScaledVector(this.sunDir, r * 2); this.key.target.position.copy(at);
+    if (this.shadeR === r) return;
+    this.shadeR = r; const c = this.key.shadow.camera; c.left = c.bottom = -r; c.right = c.top = r; c.near = r * 0.5; c.far = r * 3.5; c.updateProjectionMatrix(); this.key.shadow.normalBias = r * 0.004;
   }
 
   // 帝星：alive 光っている / dead 消えた / nova いま、消えるところ
@@ -213,10 +259,7 @@ export class Sky {
 
   update(camera, time, dt, ratio) {
     this.group.position.copy(camera.position);
-    this.key.position.copy(camera.position).addScaledVector(this.sunDir, 1000);
-    this.key.target.position.copy(camera.position);
-    this.planet.material.uniforms.time.value = time;
-    this.planet.rotation.y = time * 0.002;
+    this.planet.rotation.y = time * 0.002; this.planet.updateMatrixWorld(); this.planet.material.uniforms.turn.value.getNormalMatrix(this.planet.matrixWorld);
     this.stars.material.uniforms.ratio.value = ratio;
     let size = (1500 + Math.sin(time * 2.3) * 60) * (this.near || 1), glow = 1, haze = 0, color = '#dbe9ff';
     if (this.star === 'dead') { glow = 0; }
@@ -229,7 +272,7 @@ export class Sky {
       else { this.star = 'dead'; glow = 0; }
     }
     this.amane.visible = glow > 0;
-    this.amane.scale.setScalar(Math.max(1, size)); this.amane.material.opacity = glow; this.amane.material.color.set(color);
+    this.amane.scale.setScalar(Math.max(1, size)); this.amane.material.opacity = glow; this.amane.material.color.set(color).multiplyScalar(3 + haze * 5);
     this.amaneHaze.scale.setScalar(1 + haze * 26000); this.amaneHaze.material.opacity = haze * 0.8;
     this.nova = haze;
   }

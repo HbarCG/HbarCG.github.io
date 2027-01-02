@@ -1,6 +1,6 @@
 // 残光航路の、お金まわりの釣り合いを確かめる。画面は使わず、計算だけを早送りする。
 // 使い方：node scripts/zanko-check.mjs
-import { GOODS, MARKETS, SYSTEMS, HULLS, MODULES, hops } from '../apps/zanko/data.js';
+import { GOODS, MARKETS, SYSTEMS, HULLS, MAKERS, LINES, GEAR, SLOTS, MODULES, hops } from '../apps/zanko/data.js';
 import * as S from '../apps/zanko/state.js';
 
 const PORTS = ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'];
@@ -59,5 +59,23 @@ console.log('■ 揺籃（補給の船1隻と、じゅうぶんなお金で）')
 
 // 4. 依頼：はじめのうちから、受けられるものがあるか
 for (let k = 0; k < 200; k += 1) { const s = S.newGame(); for (const id of PORTS) { const list = S.board(s, id); check(list.some((j) => j.kind === 'bounty' && j.level <= 2), `${id} に初心者むけの賞金首がない`); check(list.every((j) => SYSTEMS[j.system] && j.pay > 0), '依頼が壊れている'); } }
+
+// 5. 船と装備の目録：抜けがないか、系統の持ち味が数字に出ているか
+console.log('■ 船の目録（同じ二型の装備を付けたとき）');
+{
+  const fit = { gun: 'pulse2', launcher: 'net2', shield: 'shield2', engine: 'engine2', plate: 'plate2', device: null };
+  check(Object.entries(fit).every(([slot, id]) => !id || GEAR[id]?.slot === slot), '試しの装備が目録にない');
+  const all = Object.entries(HULLS).map(([id, h]) => ({ id, h, st: S.shipStats({ hull: id, fit, tune: { body: 0, drive: 0, hold: 0 } }) }));
+  for (const { id, h, st } of all) {
+    check(MAKERS[h.maker] && LINES[h.line] && h.name && h.note, `${id} の目録に抜けがある`);
+    for (const [key, v] of Object.entries(st)) if (typeof v === 'number') check(Number.isFinite(v), `${id} の ${key} が数字でない`);
+  }
+  for (const [id, g] of Object.entries(GEAR)) check(MAKERS[g.by] && SLOTS[g.slot] && g.tier >= 1 && g.tier <= 5 && g.price >= 0, `装備 ${id} の目録に抜けがある`);
+  for (const line of Object.keys(LINES)) { const list = all.filter((o) => o.h.line === line); check(list.length, `${line} の系統に船がない`); console.log(`  ${LINES[line].name}　${list.map((o) => `${o.h.name}（${o.h.price}）船体${o.st.hull} 速${Math.round(o.st.speed)} 火力${o.st.dps} 船倉${o.st.cargo}`).join('／')}`); }
+  const top = (line, key) => Math.max(...all.filter((o) => o.h.line === line).map((o) => o.st[key])), rest = (line, key) => Math.max(...all.filter((o) => o.h.line !== line).map((o) => o.st[key]));
+  check(top('cargo', 'cargo') > rest('cargo', 'cargo'), '貨物船の船倉が、いちばん大きくない'); check(top('fast', 'speed') > rest('fast', 'speed'), '快速船が、いちばん速くない'); check(top('fight', 'turn') >= Math.max(...['cargo', 'gun', 'carrier', 'escort', 'mine'].map((l) => top(l, 'turn'))), '迎撃機の旋回がにぶい');
+  const first = all.find((o) => o.id === 'kasasagi'); check(all.every((o) => o === first || o.h.price >= first.h.price), 'はじめの船より安い船がある');
+}
+
 console.log(bad ? `問題が ${bad} 件` : '問題はありません');
 process.exit(bad ? 1 : 0);

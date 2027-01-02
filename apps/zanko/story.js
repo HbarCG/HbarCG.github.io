@@ -34,7 +34,7 @@ export const CHAPTERS = [
       await m.wait(1.2);
       await m.say('nana', '起動しました。わたしは七号、この船の航法機械です。あなたがガロの言っていた「あの子」ですね。');
       await m.say('nana', 'ガロがいなくなって、三か月です。規則により、船はあなたが相続します。わたしは備品なので、一緒に相続されます。');
-      await m.say('nana', '動かしてみましょう。光る輪を、三つくぐってください。', m.touch ? '左の親指で向きを変える' : 'マウスの位置へ船首が向く');
+      await m.say('nana', '動かしてみましょう。光る輪を、三つくぐってください。', m.touch ? '画面をなぞると向きが変わる' : 'マウスの位置へ船首が向く');
       const base = m.ahead(520);
       for (let i = 0; i < 3; i += 1) {
         const ring = m.ring(base.clone().add(m.v((i % 2 ? 1 : -1) * 130 * (i > 0), i * 50, -i * 380)));
@@ -45,7 +45,7 @@ export const CHAPTERS = [
       }
       m.unmark();
       await m.say('nana', 'ガロより上手です。ガロは、二つ目でぶつけました。');
-      await m.say('nana', '次は砲です。廃棄された番犬機を三機、的にします。先の光点を狙ってください。', m.touch ? '標的に船首を向けると自動で撃つ。「加速」「減速」も使う' : 'クリックかスペースで撃つ。Shiftで加速、Ctrlで減速、Tで標的');
+      await m.say('nana', '次は砲です。廃棄された番犬機を三機、的にします。先の光点を狙ってください。', m.touch ? '標的に船首を向けると、自動で撃つ' : '左クリックを押しているあいだ撃つ。Wで加速');
       const drones = m.spawn('drone', 3, { at: m.ahead(620), side: 'feral', level: 1, hull: 0.7 });
       drones.forEach((d) => { d.gun.dmg *= 0.25; d.skill = 0.2; });
       m.mark(drones, '番犬機');
@@ -55,11 +55,11 @@ export const CHAPTERS = [
       const thieves = m.spawn('scrap', 2, { at: m.ahead(1100), level: 1 });
       thieves.forEach((d) => { d.skill = 0.35; d.goalFixed = m.player; });
       m.mark(thieves, 'くず拾い');
-      await m.say('nana', 'くず拾いです。持ち主のいない船を、先に拾いに来た。', m.touch ? '「弾」で追尾弾' : '右クリックかFで追尾弾');
+      await m.say('nana', 'くず拾いです。持ち主のいない船を、先に拾いに来た。', m.touch ? '「加速」で、弾を振りきれる' : 'Wの加速で、弾を振りきれる');
       await m.clear(thieves);
       m.unmark();
       await m.say('nana', '持ち主は、います。……と、次からは先に言いましょう。');
-      await m.say('nana', 'ハルバ港へ入ってください。港長のミツが、あなたを待っています。', '「行き先」で港を選ぶと、自動で飛ぶ');
+      await m.say('nana', 'ハルバ港へ入ってください。港長のミツが、あなたを待っています。', '「航路」で港を選ぶと、自動で飛んで入港する');
       w.calm = false;
     } },
     { type: 'dock', at: 'halba', goal: 'ハルバ港に入り、ミツに会う', talk: () => [
@@ -75,7 +75,7 @@ export const CHAPTERS = [
   ] },
   // ───────────────────────────────
   { no: '二', title: '最初の荷', stages: [
-    { type: 'space', at: 'kantera', spot: [-120, 60, -1700], goal: 'カンテラへ、薬を届ける', hint: '「星図」でカンテラを選ぶと、門まで飛んで跳躍する', run: async (m) => {
+    { type: 'space', at: 'kantera', spot: [-120, 60, -1700], goal: 'カンテラへ、薬を届ける', hint: '「航路」の星図でカンテラを選ぶと、門まで飛んで跳躍する', run: async (m) => {
       const ship = m.spawn('hauler', 1, { at: m.ahead(900), side: 'league', level: 3, name: '補給船ヒバリ', ai: 'still' })[0];
       const pack = m.spawn('scrap', 3, { at: m.near(ship, 260), level: 1 });
       pack.forEach((c) => { c.goalFixed = ship; c.gun.dmg *= 0.5; });
@@ -149,7 +149,7 @@ export const CHAPTERS = [
       const dogs = m.spawn('drone', 5, { at: m.ahead(900), side: 'feral', level: 4 });
       const towers = [m.v(420, 60, -2500), m.v(-420, -40, -2600)].map((at) => m.spawn('tower', 1, { at, side: 'feral', level: 2, name: '番犬塔' })[0]);
       m.mark([...dogs, ...towers], '番犬機');
-      await m.say('nana', '自動の番犬が、まだ動いています。四十年、だれも来なかったのに。', '塔は動かない。遠くから撃つか、追尾弾を使う');
+      await m.say('nana', '自動の番犬が、まだ動いています。四十年、だれも来なかったのに。', '塔は動かない。遠くから撃つか、誘導弾を使う');
       await m.clear([...dogs, ...towers]);
       m.unmark();
       await m.say('nana', '静かになりました。……入港の手順を、知っています。なぜ知っているのかは、わかりません。');
@@ -338,7 +338,7 @@ export const CHAPTERS = [
       if (!open(m.s)) ships.push(m.spawn('cruiser', 1, { at: gate.clone().lerp(w.station.pos, 0.26).add(m.v(300, -50, 0)), side: 'gov', level: 3, name: '巡察艦セイジ' })[0]);
       ships.forEach((c) => { c.course = w.station.pos.clone().lerp(gate, 0.28); });
       m.mark(ships, '巡察艦'); m.objective('巡察艦を止める');
-      await m.say('nana', '巡察艦です。砲塔の死角は、真後ろ。', '大きな艦には、追尾弾と、うしろからの射撃が効く');
+      await m.say('nana', '巡察艦です。砲塔の死角は、真後ろ。', '大きな艦には、誘導弾と、うしろからの射撃が効く');
       if (open(m.s)) await m.say('lise', 'こちら衛士長リーゼ。二番艦の艦長と、話がついた。二番艦は撃たない。……あの記録を見て、なお撃てと言われた。だから、撃たない。');
       if (m.s.flags.doga === 'free') {
         const doga = m.spawn('brute', 1, { at: m.behind(600), side: 'league', level: 8, name: 'ドーガ', hull: 2 })[0]; doga.proof = true;

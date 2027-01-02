@@ -1,11 +1,12 @@
 // 残光航路：宇宙の中で起きることすべて（飛行・戦い・味方と敵の動き・岩・荷・自動航行・カメラ）。
 // お金や物語のことは知らず、起きたことを hooks で知らせるだけ。
 import * as THREE from './three.module.min.js';
-import { SYSTEMS, CRAFT, PILOTS } from './data.js';
+import { SYSTEMS, CRAFT, PILOTS, TRAIT } from './data.js';
 import { shipStats, pilotSkill } from './state.js';
 import { craftModel, placeModel, Cradle, CRADLE_R, rockGeometry, ROCK_MATERIAL } from './models.js';
 import { Sky, Tunnel, AMANE, SOFT, sprite } from './sky.js';
-import { Bolts, Sparks, Flashes, Trail, Dust } from './effects.js';
+import { Bolts, Sparks, Flashes, Trail, Dust, Fireballs, Debris, Shells, flameMaterial, flameTime } from './effects.js';
+import { Post } from './post.js';
 
 const V3 = THREE.Vector3;
 export const vec = (a) => (Array.isArray(a) ? new V3(...a) : a.clone());
@@ -39,8 +40,8 @@ class Craft {
     this.cool = rand(0, 0.6); this.side2 = 0; this.hurtAt = -99; this.age = 0; this.ai = 'still'; this.mode = 'chase'; this.modeT = 0; this.seekT = rand(0, 0.6); this.skill = 1; this.level = 1; this.size = 1;
     this.shape = SHAPES[model] || null;
     this.flames = this.parts.engines.map(({ at, r, color }) => {
-      const mesh = new THREE.Mesh(FLAME, flameMaterial(color)); mesh.position.set(...at); mesh.scale.set(r * 0.85, r * 0.85, r * 4); this.tilt.add(mesh);
-      const halo = sprite(SOFT, color, r * 6, 0.7); halo.position.set(at[0], at[1], at[2] + r * 0.5); this.tilt.add(halo);
+      const mesh = new THREE.Mesh(FLAME, flameMaterial(color)); mesh.position.set(...at); mesh.scale.set(r * 0.8, r * 0.8, r * 4); this.tilt.add(mesh);
+      const halo = sprite(SOFT, color, r * 6, 0.45); halo.position.set(at[0], at[1], at[2] + r * 0.5); this.tilt.add(halo);
       return { mesh, halo, r };
     });
     this.trails = [];
@@ -54,25 +55,21 @@ class Craft {
   get hpRate() { return this.hp / this.maxHp; }
 }
 const ORIGIN = new V3(), UP = new V3(0, 1, 0), SIDE = new V3(1, 0, 0), m4 = new THREE.Matrix4();
-const FLAME = new THREE.ConeGeometry(1, 1, 14, 6, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-// 炎は、先へいくほど暗くして空に溶かす
-FLAME.setAttribute('color', new THREE.Float32BufferAttribute([...Array(FLAME.attributes.position.count).keys()].flatMap((i) => Array(3).fill(Math.max(0, 1 - FLAME.attributes.position.getZ(i)) ** 2)), 3));
-const flames = new Map();
-function flameMaterial(color) {
-  if (!flames.has(color)) flames.set(color, new THREE.MeshBasicMaterial({ color: new THREE.Color(color), vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  return flames.get(color);
-}
+const FLAME = new THREE.ConeGeometry(1, 1, 16, 8, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
 
 export class World {
   constructor(canvas, light) {
     this.light = light;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.12;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.post = new Post(this.renderer, light);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 42000);
     this.sky = new Sky(this.renderer, this.scene, light);
     this.tunnel = new Tunnel(this.scene);
     this.bolts = new Bolts(this.scene); this.sparks = new Sparks(this.scene, light ? 1000 : 1800); this.flashes = new Flashes(this.scene); this.dust = new Dust(this.scene, light ? 150 : 260);
+    this.fires = new Fireballs(this.scene); this.debris = new Debris(this.scene); this.shells = new Shells(this.scene);
     this.crafts = []; this.missiles = []; this.crates = []; this.rocks = []; this.places = new THREE.Group(); this.scene.add(this.places);
     this.time = 0; this.shake = 0; this.cam = { pos: new V3(), look: new V3(), up: new V3(0, 1, 0), turn: 0 };
     this.hooks = {}; this.wars = new Set(); this.order = 'free'; this.view = 'chase'; this.warp = 0; this.warpGoal = 0; this.calm = false; this.peace = 0;
@@ -81,8 +78,8 @@ export class World {
 
   resize(w, h) {
     this.w = w; this.h = h;
-    const ratio = Math.min(devicePixelRatio || 1, this.light ? 1.25 : 2) * this.scaleDown;
-    this.ratio = ratio; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
+    const ratio = Math.min(devicePixelRatio || 1, this.light ? 1.5 : 1.75) * this.scaleDown;
+    this.ratio = ratio; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false); this.post.resize(Math.round(w * ratio), Math.round(h * ratio));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.sparks.points.material.uniforms.zoom.value = (h * ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
   }
@@ -111,6 +108,8 @@ export class World {
     this.stationGroup.position.set(...station.pos);
     this.station = { pos: this.stationGroup.position, r: PLACE_R[station.model], name: station.name, model: station.model };
     this.gateGroup = placeModel('gate'); this.gateGroup.position.set(...gate); this.gate = { pos: this.gateGroup.position, r: 190, name: '門' };
+    this.glowSheet = gateSheet(); this.gateGroup.add(this.glowSheet);
+    this.stationGroup.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow = o.receiveShadow = true; });
     this.places.add(this.stationGroup, this.gateGroup);
     this.makeBelt();
     this.wars = new Set(['pirate|you', 'pirate|gov', 'pirate|league', 'pirate|civil', 'pirate|ally', 'feral|you', 'feral|ally']);
@@ -123,7 +122,7 @@ export class World {
     this.belt = { pos: new V3(...belt), r: 1050, name: '小惑星帯' };
     const many = Math.round((this.light ? 90 : 150) * rocks);
     const kinds = 4, tone = new THREE.Color();
-    const sets = Array.from({ length: kinds }, (_, i) => { const mesh = new THREE.InstancedMesh(ROCKS[i] || (ROCKS[i] = rockGeometry(i * 7 + 2)), ROCK_MATERIAL, Math.ceil(many / kinds)); mesh.frustumCulled = false; this.places.add(mesh); return mesh; });
+    const sets = Array.from({ length: kinds }, (_, i) => { const mesh = new THREE.InstancedMesh(ROCKS[i] || (ROCKS[i] = rockGeometry(i * 7 + 2, this.light ? 5 : 7)), ROCK_MATERIAL, Math.ceil(many / kinds)); mesh.frustumCulled = false; this.places.add(mesh); return mesh; });
     for (let i = 0; i < Math.ceil(many / kinds) * kinds; i += 1) {
       const r = 7 + Math.random() ** 3 * 62;
       const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * this.belt.r;
@@ -141,37 +140,49 @@ export class World {
   launch(ship, { from = 'station', wings = [], guards = [] } = {}) {
     const st = shipStats(ship);
     const p = new Craft(this, ship.hull, 'you', ship.name);
-    Object.assign(p, { stats: st, maxHp: st.hull, hp: Math.max(1, st.hull * ship.hp), maxSh: st.shield, sh: st.shield, regen: st.regen, speed: st.speed, turn: st.turn, accel: st.accel, gun: st.gun, guns: st.guns, missiles: st.missiles, isPlayer: true, boostMax: st.boost, size: st.size, turretCount: st.turrets, ship });
-    p.grow(1); p.trail(0.45);
+    Object.assign(p, { stats: st, maxHp: st.hull, hp: Math.max(1, st.hull * ship.hp), maxSh: st.shield, sh: st.shield, regen: st.regen, speed: st.speed, turn: st.turn, accel: st.accel, gun: st.gun, guns: st.guns, missiles: st.missiles, isPlayer: true, boostMax: st.boost, size: st.size, turretCount: st.turrets, ship, spare: st.spare });
+    p.grow(1); p.trail(0.45); p.tilt.children[0].castShadow = p.tilt.children[0].receiveShadow = true;
     const spot = from === 'gate' ? this.gate : this.station;
     const head = from === 'gate' ? t1.subVectors(this.station.pos, this.gate.pos).normalize().clone() : t1.subVectors(this.gate.pos, this.station.pos).setY(0).normalize().clone();
     p.pos.copy(spot.pos).addScaledVector(head, from === 'gate' ? 60 : spot.r + 130); p.look(head); p.vel.copy(head).multiplyScalar(p.speed);
-    this.player = p; this.crafts.push(p); this.throttle = 0.75;
+    this.player = p; this.crafts.push(p); this.throttle = 0.88;
     wings.forEach((w, i) => this.addMate(w, i, 'wing'));
     guards.forEach((w, i) => this.addMate(w, i, 'guard'));
+    this.drones = Array.from({ length: st.bays }, (_, i) => ({ i, wait: 1.5 + i * 0.6, craft: null }));
     this.cam.pos.copy(p.pos).addScaledVector(head, -40).y += 12; this.cam.look.copy(p.pos).addScaledVector(head, 60); this.view = 'chase';
     return p;
   }
   addMate(ship, i, ai) {
     const st = shipStats(ship), skill = pilotSkill(this.s, ship.pilot);
     const c = new Craft(this, ship.hull, 'ally', PILOTS[ship.pilot].name);
-    Object.assign(c, { stats: st, maxHp: st.hull * 1.3, hp: st.hull * 1.3, maxSh: st.shield, sh: st.shield, regen: st.regen, speed: st.speed * 1.05, turn: st.turn, accel: st.accel, gun: { ...st.gun, dmg: st.gun.dmg * 0.62 }, guns: st.guns, size: st.size, ai, pilot: ship.pilot, ship, skill: 0.5 + skill.fight * 0.11, slot: i, mate: true, turretCount: st.turrets });
+    Object.assign(c, { stats: st, maxHp: st.hull * 1.3, hp: st.hull * 1.3, maxSh: st.shield, sh: st.shield, regen: st.regen, speed: st.speed * 1.05, turn: st.turn, accel: st.accel, gun: { ...st.gun, dmg: st.gun.dmg * 0.62 }, guns: st.guns, size: st.size, ai, pilot: ship.pilot, ship, skill: 0.5 + skill.fight * 0.11, slot: i, mate: true, turretCount: st.turrets, reload: rand(3, 8) });
     c.grow(1); c.trail(0.7);
     if (ai === 'guard') { c.home = this.station.pos.clone().add(scatter(this.station.r + 300)); c.pos.copy(c.home); c.look(scatter(1)); } else { c.pos.copy(this.player.pos).add(this.slotOf(i)); c.q.copy(this.player.q); }
     this.crafts.push(c);
     return c;
   }
+  // 母艦の無人機。落ちても、しばらくで次が出る
+  stepDrones(dt) {
+    const p = this.player;
+    for (const d of this.drones || []) {
+      if (d.craft && !d.craft.dead) continue;
+      if (d.craft) { d.craft = null; d.wait = TRAIT.carrier.rebuild; }
+      d.wait -= dt; if (d.wait > 0 || this.cruise || this.calm) continue;
+      const c = this.spawn('wasp', { at: p.point([(d.i % 2 ? -1 : 1) * 4, -2, 0]), side: 'ally', ai: 'wing', level: 1 + (p.gun.tier || 1) * 1.5, look: p.fwd });
+      Object.assign(c, { wasp: true, mate: true, slot: d.i + 4, skill: 0.75, guns: 2, stats: { launcher: {}, line: '' } }); c.vel.copy(p.vel); d.craft = c;
+    }
+  }
   slotOf(i) { const s = i % 2 ? -1 : 1, n = Math.floor(i / 2) + 1; return t3.set(s * (26 * n + 8), 5 * n, 24 * n).applyQuaternion(this.player.q).clone(); }
 
   // 敵・味方・民間の船を出す
-  spawn(kind, { at, level = this.system.level, side = 'pirate', name, ai = 'fighter', look, home, scale, mount, hull = 1 } = {}) {
+  spawn(kind, { at, level = this.system.level, side = 'pirate', name, ai = 'fighter', look, home, scale, skin, hull = 1 } = {}) {
     const d = CRAFT[kind];
-    const c = new Craft(this, d.model, side, name || d.name);
+    const c = new Craft(this, skin || d.model, side, name || d.name);
     const up = 1 + (level - 1) * d.grow;
     Object.assign(c, { kind, level, maxHp: d.hull * up * hull, maxSh: d.shield * up * hull, regen: d.shield * up * 0.07, speed: d.speed * (1 + level * 0.008), turn: d.turn, accel: d.capital ? 0.3 : 1.1, guns: 2, size: d.size, capital: !!d.capital, skill: 0.42 + level * 0.05, ai: d.capital ? 'capital' : ai, turretCount: d.capital ? c.parts.turrets.length : 0, level0: level });
     c.hp = c.maxHp; c.sh = c.maxSh;
     c.gun = { dmg: d.dmg + d.dmgUp * (level - 1), rate: d.rate, speed: d.capital ? 520 : 560, color: d.color };
-    c.grow(scale || (d.capital || kind === 'hauler' ? 1 : 1.35));
+    c.grow(scale || (d.capital || skin || kind === 'hauler' ? 1 : kind === 'wasp' ? 1.15 : 1.35));
     if (!d.capital) c.trail(0.8);
     c.pos.copy(vec(at)); c.home = home ? vec(home) : c.pos.clone(); c.look(look ? vec(look) : t1.subVectors(this.player ? this.player.pos : this.station.pos, c.pos).normalize().clone());
     this.crafts.push(c);
@@ -205,7 +216,7 @@ export class World {
     for (const c of this.crafts) { if (c.dead || c.isPlayer) continue; c.age += dt; this.think(c, dt); }
     for (const c of this.crafts) if (!c.dead) this.move(c, dt);
     this.crafts = this.crafts.filter((c) => !c.dead);
-    this.stepBolts(dt); this.stepMissiles(dt); this.stepCrates(dt);
+    this.stepBolts(dt); this.stepMissiles(dt); this.stepCrates(dt); if (this.player && !this.player.dead) { this.stepDrones(dt); this.stepTraits(this.player, dt); }
     if (this.cradle && this.id === 'yuran') this.baseGuns(dt);
     if (this.player && !this.player.dead && this.view === 'chase') this.director(dt);
     this.draw(dt);
@@ -220,13 +231,26 @@ export class World {
     if (this.player) this.dust.update(this.camera.position, this.player.vel);
     this.warp += clamp(this.warpGoal - this.warp, -dt * 1.6, dt * 1.6);
     this.tunnel.update(this.camera, this.time, this.warp);
-    this.renderer.render(this.scene, this.camera);
+    this.fires.update(dt); this.debris.update(dt); this.shells.update(dt); flameTime.value = this.time % 100;
+    if (this.glowSheet) this.glowSheet.material.uniforms.time.value = this.time;
+    if (this.view === 'dock' && !this.show) this.sky.shade(this.station.pos, this.station.r * (this.station.model === 'spire' ? 3 : 1.35)); else if (this.show) this.sky.shade(this.show, this.showR * 1.15); else if (this.player) this.sky.shade(this.player.pos, this.player.parts.radius * 1.3);
+    this.post.render(this.scene, this.camera, this.player?.isPlayer && !this.player.dead && this.view === 'chase' ? clamp(0.9 - this.player.hpRate * 2.4, 0, 0.8) * (0.75 + Math.sin(this.time * 5) * 0.25) : 0);
   }
 
   // 1秒より短い間隔で呼ばれる。重いときは画面の細かさを下げる
   watchPace(ms) {
-    this.pace = this.pace * 0.97 + ms * 0.03;
-    if (this.pace > 30 && this.scaleDown > 0.55) { this.scaleDown *= 0.85; this.pace = 20; this.resize(this.w, this.h); }
+    this.pace = this.pace * 0.97 + Math.min(ms, 120) * 0.03;
+    if (this.pace > 27 && this.scaleDown > 0.55) { this.scaleDown *= 0.85; this.pace = 20; this.resize(this.w, this.h); }
+  }
+
+  // 造船所で選んだ船を、港の前に浮かべて見せる。null で片づける
+  showShip(hull) {
+    if (this.shown === hull) return; this.shown = hull;
+    if (this.showGroup) { this.scene.remove(this.showGroup); this.showGroup = null; this.show = null; }
+    if (!hull) { if (this.view === 'hangar') this.view = 'dock'; return; }
+    const g = this.showGroup = craftModel(hull); g.children[0].castShadow = g.children[0].receiveShadow = true;
+    const away = t1.copy(this.sky.sunDir).setY(0).normalize().applyAxisAngle(UP, 0.9); g.position.copy(this.station.pos).addScaledVector(away, this.station.r * 2.6); g.position.y += this.station.r * 0.3;
+    this.showR = g.userData.radius; this.show = g.position; this.view = 'hangar'; this.scene.add(g);
   }
 
   // ── 自分の操縦
@@ -236,14 +260,14 @@ export class World {
     let x = input.x, y = input.y;
     const auto = this.cruise;
     if (auto) { this.stepCruise(p, dt, input); return; }
-    this.throttle = clamp(this.throttle + input.throttle * dt * 0.9, 0.1, 1);
     const focus = this.assistPoint(p);
     // 狙いの補助：標的の近くに船首があるときは、少し引き寄せる
     if (this.s.opts.assist && focus && !input.still) {
       const local = t1.copy(focus.at).sub(p.pos).applyQuaternion(q1.copy(p.q).invert()).normalize();
       if (local.z < -0.9) { const pull = input.touch ? 1.5 : 0.7; x = clamp(x * 0.85 + local.x * pull, -1, 1); y = clamp(y * 0.85 + local.y * pull, -1, 1); }
     }
-    p.throttle = input.brake ? 0.22 : this.throttle;
+    const bend = Math.hypot(x, y), chase = focus && focus.off < 0.45 ? clamp((focus.craft.pos.distanceTo(p.pos) - focus.craft.radius - 70) / 330, 0.3, 1) : 1;
+    p.throttle = input.brake ? 0.22 : this.throttle * Math.min(chase, 1.12 - bend * 0.42);
     p.boosting = input.boost && p.fuel > 0 && !p.spent;
     p.fuel = clamp(p.fuel + (p.boosting ? -dt / p.boostMax : dt / 7), 0, 1);
     if (p.fuel <= 0) p.spent = true; else if (p.fuel > 0.25 || !input.boost) p.spent = false;
@@ -251,20 +275,41 @@ export class World {
     const nimble = p.boosting ? 0.62 : 1.12 - p.throttle * 0.24;
     this.steer(p, x * nimble, y * nimble, dt, 7);
     p.cool -= dt;
-    const auto2 = input.autofire && focus && focus.near;
-    if ((input.fire || auto2) && p.cool <= 0 && p.heat !== 2) {
+    // 指の操作では、狙いが合えば自分で撃つ。敵がいないときは、正面の岩も撃つ
+    const near = focus && focus.near && focus.craft.pos.distanceTo(p.pos) - focus.craft.radius < (p.gun.range || 950), rock = !focus && (input.autofire || input.fire) ? this.rockAhead(p) : null;
+    if ((input.fire || (input.autofire && (near || rock))) && p.cool <= 0 && p.gun.dmg) {
       const volley = Math.min(2, p.guns);
-      for (let i = 0; i < volley; i += 1) this.shoot(p, focus && focus.near ? focus.at : null, 0.004);
-      p.cool = (1 / p.gun.rate) * (volley / p.guns) * 1;
+      for (let i = 0; i < volley; i += 1) this.volley(p, near ? focus.at : rock ? rock.pos : null, 0.004);
+      p.cool = (1 / p.gun.rate) * (volley / p.guns);
       this.hooks.sound?.('shot', p.gun.tier || 1);
     }
     if (input.missile) this.launchMissile(p);
     if (p.turretCount) this.turrets(p, dt, 820, p.gun.dmg * 0.5);
+    if (p.stats.line === 'missile' && p.stats.launcher.dmg && p.missiles < p.stats.missiles) { p.reload = (p.reload || 0) + dt * (p.stats.launcher.salvo || 1); if (p.reload > TRAIT.missile.reload) { p.reload = 0; p.missiles += 1; } }
     if (p.stats.mend && this.time - p.hurtAt > 5) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * p.stats.mend * dt);
     // ぶつかる：港・岩・大きな艦
     this.bump(p, this.station.pos, this.station.r * (this.station.model === 'cradle' ? 1 : 0.62));
     if (p.pos.distanceTo(this.belt.pos) < this.belt.r + 200) for (const rock of this.rocks) if (rock.hp > 0) this.bump(p, rock.pos, rock.r * 0.95);
     for (const c of this.crafts) if (c !== p && !c.dead && c.shape) for (const [sx, sy, sz, r] of c.shape) this.bump(p, c.point([sx, sy, sz], t2), r);
+  }
+  // 正面にある、手ごろな岩
+  rockAhead(p) {
+    if (p.pos.distanceTo(this.belt.pos) > this.belt.r + 600) return null;
+    let best = null, least = 620;
+    for (const rock of this.rocks) { if (rock.hp <= 0) continue; const to = t1.subVectors(rock.pos, p.pos), d = to.length() - rock.r; if (d < least && to.angleTo(p.fwd) < 0.05 + Math.atan(rock.r / (d + rock.r))) { least = d; best = rock; } }
+    return best;
+  }
+  // 系統と装備の、自動で働く能力
+  stepTraits(p, dt) {
+    const { dig, line } = p.stats;
+    if (dig && !this.cruise) {
+      // 採掘光線：近くの岩を、自動で掘る
+      const reach = 330 + p.size * 60; let best = null, least = reach;
+      if (p.pos.distanceTo(this.belt.pos) < this.belt.r + 400) for (const rock of this.rocks) if (rock.hp > 0) { const d = rock.pos.distanceTo(p.pos) - rock.r; if (d < least) { least = d; best = rock; } }
+      this.digging = best;
+      if (best) { p.digT = (p.digT || 0) - dt; if (p.digT <= 0) { p.digT = 0.12; const from = p.point([0, -p.parts.radius * 0.25, -p.parts.radius * 0.4], new V3()), at = t2.subVectors(p.pos, best.pos).normalize().multiplyScalar(best.r * 0.9).add(best.pos).clone(); const dir = at.clone().sub(from), far = dir.length(); dir.normalize(); this.bolts.add({ pos: from.clone().addScaledVector(dir, far / 2), prev: from, vel: dir.multiplyScalar(1), age: 1, life: 1.14, ray: true, color: '#ffcf70', thick: 0.3, long: far }); this.breakRock(best, dig * 0.12, at, p); } }
+    }
+    if (line === 'escort') for (const c of this.crafts) if (!c.dead && (c === p || c.mate || c.side === 'ally') && c.pos.distanceTo(p.pos) < TRAIT.escort.reach) { const k = TRAIT.escort.mend * dt * (this.time - c.hurtAt > 3 ? 1.6 : 1); c.hp = Math.min(c.maxHp, c.hp + c.maxHp * k); c.sh = Math.min(c.maxSh, c.sh + c.maxSh * k); }
   }
   bump(p, at, r) {
     const d = t1.subVectors(p.pos, at), far = d.length(), reach = r + p.radius * 0.6;
@@ -297,13 +342,13 @@ export class World {
 
   move(c, dt) {
     if (c.ai === 'mount') { c.parent.point(c.local, c.pos); if (c.parent.dead) c.remove(); return; }
-    const top = c.speed * c.throttle * (c.boosting ? 2.15 : 1) * (c.limp ? 0.5 : 1);
+    const top = c.speed * c.throttle * (c.boosting ? 2.15 : 1) * (c.limp ? 0.5 : 1) * (c.slowT > 0 ? 0.45 : 1); if (c.slowT > 0) { c.slowT -= dt; if (Math.random() < dt * 9) this.sparks.one(c.pos.x + rand(-3, 3), c.pos.y + rand(-3, 3), c.pos.z + rand(-3, 3), c.vel.x, c.vel.y, c.vel.z, '#d08bff', 1.6, 0.4); }
     if (!(c.isPlayer && this.cruise?.going)) { t1.copy(c.fwd).multiplyScalar(top); c.vel.lerp(t1, 1 - Math.exp(-2.4 * (c.accel || 1) * dt)); }
     c.pos.addScaledVector(c.vel, dt);
     if (this.time - c.hurtAt > 3.6 && c.sh < c.maxSh) c.sh = Math.min(c.maxSh, c.sh + c.regen * dt);
     const power = clamp(c.throttle * 0.6 + (c.boosting ? 0.9 : 0) + (c.isPlayer && this.cruise?.going ? 1.4 : 0), 0.1, 2);
     for (const f of c.flames) { const flick = 0.9 + Math.random() * 0.2; f.mesh.scale.z = f.r * (1.2 + power * (c.capital ? 3 : 5.4)) * flick; f.halo.scale.setScalar(f.r * (3 + power * 3) * flick); }
-    for (const t of c.trails) t.line.update(t4.copy(t.at).applyQuaternion(c.q).add(c.pos), this.camera.position, dt, c.isPlayer ? Math.min(0.4, power * 0.22) : Math.min(1, power * 0.7));
+    for (const t of c.trails) t.line.update(t4.copy(t.at).applyQuaternion(c.q).add(c.pos), this.camera.position, dt, c.isPlayer ? Math.min(0.35, power * 0.2) : Math.min(0.5, power * 0.4));
     if (c.capital && c.hpRate < 0.5 && Math.random() < dt * 5) { const [sx, sy, sz, r] = pick(c.shape || [[0, 0, 0, c.radius * 0.6]]); this.flashes.add(c.point([sx + rand(-r, r), sy + rand(-r, r), sz], t2), '#ff9a50', 2, r * 0.6, 0.5); this.sparks.burst(t2, 6, { colors: EMBER, speed: 30, size: 2, life: 1 }); }
     else if (!c.capital && c.hpRate < 0.35 && Math.random() < dt * 20) this.sparks.one(c.pos.x, c.pos.y, c.pos.z, rand(-6, 6), rand(-6, 6), rand(-6, 6), pick(EMBER), 2.4, 0.8);
   }
@@ -328,16 +373,22 @@ export class World {
     this.focus = best;
     return best;
   }
+  // 主砲の1回ぶん。散弾は、いくつもまとめて出る
+  volley(c, aim, spread) {
+    const n = c.gun.pellets || 1;
+    for (let i = 0; i < n; i += 1) { this.shoot(c, aim, n > 1 ? 0.04 : spread); if (i < n - 1) c.side2 -= 1; }
+  }
   shoot(c, aim, spread, from = null, dmg = c.gun.dmg, speed = c.gun.speed) {
     const at = new V3();
     if (from) c.point(from, at); else { const guns = c.parts.guns; if (guns.length) c.point(guns[c.side2 % guns.length], at); else at.copy(c.pos); c.side2 += 1; }
     const dir = aim ? t1.subVectors(aim, at).normalize() : t1.copy(c.fwd).multiplyScalar(700).add(c.pos).sub(at).normalize();
     dir.x += rand(-spread, spread); dir.y += rand(-spread, spread); dir.z += rand(-spread, spread); dir.normalize();
     const big = clamp(dmg / 14, 0.6, 2.4);
-    this.bolts.add({ pos: at, prev: at.clone(), vel: dir.clone().multiplyScalar(speed), age: 0, life: 1020 / speed * (c.capital ? 1.3 : 1), dmg, vsShield: c.gun.vsShield || 1, vsHull: c.gun.vsHull || 1, side: c.side, by: c, color: c.gun.color, thick: 0.26 * big ** 0.5, long: clamp(speed / 60, 9, 24) });
+    this.bolts.add({ pos: at, prev: at.clone(), vel: dir.clone().multiplyScalar(speed), age: 0, life: (c.gun.range || 1020) / speed * (c.capital ? 1.3 : 1), dmg, gun: c.gun, vsShield: c.gun.vsShield || 1, vsHull: c.gun.vsHull || 1, side: c.side, by: c, color: c.gun.color, thick: 0.26 * big ** 0.5, long: clamp(speed / 60, 9, 24) });
     if (c.isPlayer || at.distanceTo(this.camera.position) < 500) this.flashes.add(at, c.gun.color, 2, 4.5 * big ** 0.4, 0.07);
   }
   turrets(c, dt, range, dmg) {
+    range = Math.min(range, c.gun.range || range); dmg *= c.gun.pellets ? 3 : 1;
     c.turretT = c.turretT || [];
     const list = c.parts.turrets;
     for (let i = 0; i < Math.min(c.turretCount, list.length); i += 1) {
@@ -353,8 +404,9 @@ export class World {
     const near = this.rocks.length && this.player && this.player.pos.distanceTo(this.belt.pos) < this.belt.r + 1200;
     const keep = [];
     for (const b of this.bolts.list) {
-      b.age += dt; b.prev.copy(b.pos); b.pos.addScaledVector(b.vel, dt);
-      if (b.age > b.life) continue;
+      b.age += dt; if (b.age > b.life) continue;
+      if (b.ray) { keep.push(b); continue; }
+      b.prev.copy(b.pos); b.pos.addScaledVector(b.vel, dt);
       let hit = null, best = 2;
       const seg = t1.subVectors(b.pos, b.prev), len2 = seg.lengthSq();
       const test = (center, r, thing) => { const t = clamp(t2.subVectors(center, b.prev).dot(seg) / len2, 0, 1); if (t < best && t3.copy(b.prev).addScaledVector(seg, t).distanceToSquared(center) < r * r) { best = t; hit = thing; } };
@@ -369,7 +421,7 @@ export class World {
       if (!hit) { keep.push(b); continue; }
       const at = new V3().copy(b.prev).addScaledVector(seg, best);
       if (hit === 'wall') this.sparks.burst(at, 4, { colors: EMBER, speed: 20, size: 1.5, life: 0.4 });
-      else if (hit instanceof Craft) this.hurt(hit, b.dmg, { at, by: b.by, vsShield: b.vsShield, vsHull: b.vsHull });
+      else if (hit instanceof Craft) this.hurt(hit, b.dmg, { at, by: b.by, vsShield: b.vsShield, vsHull: b.vsHull, pierce: b.gun?.pierce, slow: b.gun?.slow, leech: b.gun?.leech, from: b.vel });
       else this.breakRock(hit, b.dmg, at, b.by);
     }
     this.bolts.list = keep;
@@ -379,32 +431,41 @@ export class World {
     rock.hp -= dmg; this.sparks.burst(at, 5, { colors: ['#ffcf8a', '#a08a70'], speed: 26, size: 1.6, life: 0.5 });
     if (rock.hp > 0) return;
     rock.mesh.setMatrixAt(rock.index, m4.makeScale(0, 0, 0)); rock.mesh.instanceMatrix.needsUpdate = true;
-    this.sparks.burst(rock.pos, 40, { colors: ['#d8b48a', '#8a7358', '#ffcf8a'], speed: 20 + rock.r, size: rock.r * 0.3, life: 1.3 }); this.flashes.add(rock.pos, '#ffcf9a', rock.r, rock.r * 3.4, 0.5); this.hooks.sound?.('crack', rock.pos);
+    this.sparks.burst(rock.pos, 40, { colors: ['#d8b48a', '#8a7358', '#ffcf8a'], speed: 20 + rock.r, size: rock.r * 0.3, life: 1.3 }); this.flashes.add(rock.pos, '#ffcf9a', rock.r, rock.r * 2.6, 0.3); this.fires.add(rock.pos, rock.r * 1.9, 1.3, '#b0855a'); this.debris.add(rock.pos, 8, rock.r * 0.16, 16 + rock.r * 0.4); this.hooks.sound?.('crack', rock.pos);
     if (!by?.isPlayer && !by?.mate) return;
-    const n = Math.max(1, Math.round(rock.r / 13 + (rock.rich ? 2 : 0)));
+    const n = Math.max(1, Math.round((rock.r / 13 + (rock.rich ? 2 : 0)) * (by.stats.yield || 1)));
     for (let i = 0; i < Math.min(4, n); i += 1) this.crate(rock.pos.clone().add(scatter(rock.r * 0.5)), { good: rock.rich && Math.random() < 0.55 ? 'metal' : 'ore', n: Math.ceil(n / Math.min(4, n)) });
     this.hooks.mined?.(n);
   }
 
-  hurt(c, dmg, { at, by, vsShield = 1, vsHull = 1 } = {}) {
+  hurt(c, dmg, { at, by, vsShield = 1, vsHull = 1, pierce = 0, slow = 0, leech = 0, from = null } = {}) {
     if (c.dead) return;
     if (c.proof) { this.flashes.add(at || c.pos, '#fff2c8', 3, 12, 0.2); if (by?.isPlayer) this.hooks.proof?.(c); return; }
     c.hurtAt = this.time; c.by = by || c.by;
     if (by?.isPlayer) this.hooks.sound?.('tick');
     if (c.isPlayer || c.mate) dmg *= c.ease || 1;
+    // 重砲の船は、正面から受ける弾に強い
+    if (c.stats?.line === 'gun' && from && t1.copy(from).normalize().dot(c.fwd) < -0.5) dmg *= TRAIT.gun.front;
+    if (slow && !c.capital) c.slowT = Math.max(c.slowT || 0, slow);
+    if (leech && by && !by.dead && by.maxSh) by.sh = Math.min(by.maxSh, by.sh + dmg * leech);
     if (c.sh > 0) {
-      const taken = Math.min(c.sh, dmg * vsShield); c.sh -= taken; dmg -= taken / vsShield;
-      if (at) this.flashes.add(at, '#8cc8ff', c.capital ? 4 : 3, c.capital ? 18 : 9, 0.22, { power: 0.8 });
+      const through = dmg * pierce, blocked = dmg - through, taken = Math.min(c.sh, blocked * vsShield); c.sh -= taken; dmg = through + blocked - taken / vsShield;
+      const near = c.pos.distanceTo(this.camera.position) < 900;
+      if (at && c.capital) this.flashes.add(at, '#8cc8ff', 4, 18, 0.22, { power: 0.8 }); else if (at && near) this.shells.add(c, at, c.radius * 1.3 + 1, { color: c.isPlayer ? '#1d4a78' : '#5fb4ff' });
       if (c.isPlayer) { this.hooks.hit?.('shield'); this.shake = Math.max(this.shake, 0.18); if (c.sh <= 0) this.hooks.sound?.('down'); }
-      if (c.sh <= 0 && !c.capital) this.flashes.add(c.pos, '#8cc8ff', 6, 34, 0.35, { ring: true });
+      if (c.sh <= 0 && !c.capital) { this.shells.add(c, at || c.pos, c.radius * 1.5 + 1, { full: true, color: '#9ad4ff' }); if (c.stats?.burst) this.shockwave(c); }
     }
-    if (dmg <= 0) return;
+    if (dmg <= 0.01) return;
     c.hp -= dmg * vsHull * (c.soft || 1);
-    if (at) { this.flashes.add(at, '#ffb870', 2, 8, 0.16); this.sparks.burst(at, 5, { colors: EMBER, speed: 34, size: 1.3, life: 0.5, drift: t4.copy(c.vel) }); }
+    if (at) { this.flashes.add(at, '#ffb870', 2, 7, 0.14); this.sparks.burst(at, 6, { colors: EMBER, speed: 40, size: 1.2, life: 0.5, drift: t4.copy(c.vel) }); }
     if (c.isPlayer) { this.hooks.hit?.('hull'); this.shake = Math.max(this.shake, 0.5); }
+    // 予備の防壁：あぶないとき、一度だけ
+    if (c.spare && c.hp > 0 && c.hp < c.maxHp * 0.3) { c.spare = false; c.sh = c.maxSh; this.shells.add(c, c.pos, c.radius * 1.7, { full: true, color: '#ffe3a0' }); this.hooks.say?.('予備の防壁が開いた'); }
     if (c.floor && c.hp <= c.maxHp * c.floor) { c.hp = c.maxHp * c.floor; if (!c.yielded) { c.yielded = true; this.hooks.yield?.(c); } return; }
     if (c.hp <= 0) this.destroy(c, by);
   }
+  // 棘の防壁が割れるとき、まわりの敵をしびれさせる
+  shockwave(c) { this.flashes.add(c.pos, '#d08bff', 10, 620, 0.5, { ring: true, power: 0.7 }); for (const o of this.crafts) if (!o.dead && !o.capital && this.foe(c.side, o.side) && o.pos.distanceTo(c.pos) < 320) { o.slowT = 5; this.hurt(o, c.maxSh * 0.25, { at: o.pos.clone(), by: c }); } }
 
   destroy(c, by) {
     if (c.dead) return;
@@ -413,12 +474,17 @@ export class World {
     if (c.shape && c.capital) for (let i = 0; i < c.shape.length; i += 1) { const [x, y, z, r] = c.shape[i]; const at = c.point([x, y, z], new V3()); setTimeout(() => this.boom(at, r / 7), i * 130); }
     c.remove();
     if (this.target === c) this.target = null;
+    // 迎撃の船は、敵を落とすと勢いづく
+    const ace = by?.wasp ? null : by;
+    if (ace?.stats?.line === 'fight' && !ace.dead) { ace.fuel = Math.min(1, ace.fuel + TRAIT.fight.fuel); ace.spent = false; ace.sh = Math.min(ace.maxSh, ace.sh + ace.maxSh * TRAIT.fight.shield); if (ace.isPlayer) this.shells.add(ace, ace.pos, ace.radius * 1.5, { full: true, color: '#7dffd0' }); }
     this.hooks.sound?.(s > 2.5 ? 'bigboom' : 'boom', c.pos);
-    this.hooks.dead?.(c, by);
+    if (!c.wasp) this.hooks.dead?.(c, by?.wasp ? this.player : by);
   }
   boom(at, s, drift) {
-    this.flashes.add(at, '#fff0cf', 8 * s, 42 * s, 0.35); this.flashes.add(at, '#ff8a3c', 12 * s, 58 * s, 0.9, { power: 0.8 }); this.flashes.add(at, '#ffc890', 4 * s, 95 * s, 0.75, { ring: true, power: 0.6 });
-    this.sparks.burst(at, Math.min(150, 34 + s * 24), { colors: EMBER, speed: 46 * s ** 0.5, size: 3.2 * s ** 0.6, life: 1.5, drift: drift ? t4.copy(drift).multiplyScalar(0.5) : null });
+    this.flashes.add(at, '#fff0cf', 8 * s, 46 * s, 0.2); this.flashes.add(at, '#ff8a3c', 12 * s, 60 * s, 0.6, { power: 0.5 }); this.flashes.add(at, '#ffc890', 4 * s, 110 * s, 0.6, { ring: true, power: 0.22 });
+    const go = drift ? t4.copy(drift).multiplyScalar(0.4) : null;
+    this.fires.add(at, 15 * s, 1.5 + s * 0.15, '#ff9a3c', go); this.fires.add(at.clone().add(scatter(5 * s)), 10 * s, 1.1, '#ffb060', go);
+    this.sparks.burst(at, Math.min(110, 30 + s * 20), { colors: EMBER, speed: 70 * s ** 0.5, size: 1.7 * s ** 0.6, life: 1.5, drift: go }); this.debris.add(at, Math.min(22, 7 + Math.round(s * 3)), 0.9 * s ** 0.7, 30 * s ** 0.5, go);
     const d = at.distanceTo(this.camera.position); this.shake = Math.max(this.shake, clamp((s * 90) / (d + 40), 0, 1.6));
   }
 
@@ -437,7 +503,7 @@ export class World {
   throwMissile(c, goal, l, offset = 0) {
     const mesh = craftModel('missile'); mesh.scale.setScalar(l.dmg > 200 ? 2.2 : 1.1);
     const pos = c.point([offset, -2, -2], new V3()); mesh.position.copy(pos); mesh.quaternion.copy(c.q);
-    const m = { mesh, pos: mesh.position, dir: c.fwd.clone().add(scatter(0.12)).normalize(), speed: c.vel.length() + 60, max: l.speed, turn: l.turn, goal, dmg: l.dmg, side: c.side, by: c, age: 0, trail: new Trail(this.scene, '#ffd9a8', 0.5), halo: sprite(SOFT, '#ffcf9a', 5) };
+    const m = { mesh, pos: mesh.position, dir: c.fwd.clone().add(scatter(0.12)).normalize(), speed: c.vel.length() + 60, max: l.speed, turn: l.turn, goal, dmg: l.dmg * (c.mate ? 0.7 : 1), splash: l.splash || 0, slow: l.slow || 0, side: c.side, by: c, age: 0, trail: new Trail(this.scene, '#ffd9a8', 0.5), halo: sprite(SOFT, '#ffcf9a', 5) };
     mesh.add(m.halo); this.scene.add(mesh); this.missiles.push(m);
   }
   dropMissile(m) { this.scene.remove(m.mesh); m.trail.drop(); m.gone = true; }
@@ -449,7 +515,7 @@ export class World {
       m.pos.addScaledVector(m.dir, m.speed * dt); m.mesh.quaternion.setFromUnitVectors(FORE, m.dir); m.trail.update(m.pos, this.camera.position, dt, 1);
       let hit = null;
       for (const c of this.crafts) { if (c.dead || c.hidden || !this.foe(m.side, c.side)) continue; if (c.shape ? c.shape.some(([x, y, z, r]) => c.point([x, y, z], t4).distanceTo(m.pos) < r + 3) : c.pos.distanceTo(m.pos) < c.radius + 7) { hit = c; break; } }
-      if (hit) { this.hurt(hit, m.dmg, { at: m.pos.clone(), by: m.by }); this.boom(m.pos, 0.55); this.hooks.sound?.('boom', m.pos); }
+      if (hit) { this.hurt(hit, m.dmg, { at: m.pos.clone(), by: m.by, slow: m.slow }); if (m.splash) for (const o of this.crafts) if (o !== hit && !o.dead && !o.hidden && this.foe(m.side, o.side) && o.pos.distanceTo(m.pos) < m.splash + o.radius) this.hurt(o, m.dmg * 0.6, { at: o.pos.clone(), by: m.by }); this.boom(m.pos, m.splash ? m.splash / 45 : 0.5); this.hooks.sound?.('boom', m.pos); }
       if (hit || m.age > 9) this.dropMissile(m);
     }
     this.missiles = this.missiles.filter((m) => !m.gone);
@@ -486,13 +552,15 @@ export class World {
       return;
     }
     if (c.ai === 'travel') return this.travel(c, dt);
-    if (c.asleep) { if (this.player && c.pos.distanceTo(this.player.pos) < (c.wake || 1100) || c.hurtAt > 0) { c.asleep = false; for (const o of this.crafts) if (o.pack === c.pack) o.asleep = false; this.hooks.woke?.(c); } else return this.roam(c, dt); }
+    if (c.asleep) { if (this.player && c.pos.distanceTo(this.player.pos) < (c.wake || 1100) * (this.player.stats.line === 'stealth' ? TRAIT.stealth.wake : 1) || c.hurtAt > 0) { c.asleep = false; for (const o of this.crafts) if (o.pack === c.pack) o.asleep = false; this.hooks.woke?.(c); } else return this.roam(c, dt); }
     if (c.ai === 'leave') { c.throttle = 1; c.boosting = true; this.turnTo(c, c.exit, dt); if (this.player && c.pos.distanceTo(this.player.pos) > 2200) c.remove(); return; }
     c.seekT -= dt;
     if (c.seekT <= 0 || !c.goal || c.goal.dead || c.goal.safe) { c.seekT = rand(0.7, 1.4); c.goal = this.choose(c); }
     if (!c.goal) return c.ai === 'wing' ? this.keepSlot(c, dt) : this.roam(c, dt);
     this.attack(c, c.goal, dt);
     if (c.mate && c.turretCount) this.turrets(c, dt, 700, c.gun.dmg * 0.5);
+    const pack = c.stats?.launcher;
+    if (c.mate && pack?.dmg) { c.reload -= dt; if (c.reload <= 0 && c.pos.distanceTo(c.goal.pos) < 800 && !c.goal.proof) { c.reload = c.stats.line === 'missile' ? 7 : 16; for (let i = 0; i < Math.min(4, pack.salvo); i += 1) this.throwMissile(c, c.goal, pack, (i - 1) * 2.4); } }
   }
   choose(c) {
     const p = this.player;
@@ -530,10 +598,10 @@ export class World {
     c.throttle = d > 420 ? 1 : d > 180 ? 0.82 : 0.6; c.boosting = d > 900 && c.fuel > 0;
     const off = this.turnTo(c, this.around(c, want.clone(), goal), dt);
     c.cool -= dt;
-    if (off < 0.11 && d < 720 && c.cool <= 0 && !crowd && c.gun.dmg) {
+    if (off < 0.11 && d < (c.gun.range || 720) && c.cool <= 0 && !crowd && c.gun.dmg) {
       const loose = Math.max(0.006, 0.05 - c.skill * 0.045) * (1 + Math.max(0, (goal.chased || 1) - 2) * 0.3);
       const volley = Math.min(2, c.guns || 1);
-      for (let i = 0; i < volley; i += 1) this.shoot(c, aim, loose);
+      for (let i = 0; i < volley; i += 1) this.volley(c, aim, loose);
       c.burst = (c.burst || 0) + 1; c.cool = (volley / (c.gun.rate * (c.mate ? c.guns : 1))) * 1; if (c.burst > 6) { c.burst = 0; c.cool += rand(0.5, 1.3); }
       this.hooks.sound?.('far', c.pos);
     }
@@ -582,7 +650,7 @@ export class World {
     const off = this.turnTo(p, this.around(p, to.clone()), dt);
     p.throttle = 1; p.boosting = false; p.fuel = Math.min(1, p.fuel + dt / 7);
     if (!c.going) { c.charge -= dt; if (c.charge <= 0 && off < 0.25) { c.going = true; this.hooks.sound?.('cruise'); } else if (far < stop) c.charge = 0; }
-    if (c.going) { const goal = clamp((far - stop) * 1.5, p.speed, 1250); c.speed += clamp(goal - c.speed, -3200 * dt, 620 * dt); p.vel.copy(p.fwd).multiplyScalar(c.speed); }
+    if (c.going) { const quick = p.stats.line === 'fast' ? TRAIT.fast.cruise : 1, goal = clamp((far - stop) * 1.5, p.speed, 1250 * quick); c.speed += clamp(goal - c.speed, -5200 * dt, 620 * quick * dt); p.vel.copy(p.fwd).multiplyScalar(c.speed); }
     if (this.hostiles(1300).length) { this.stopCruise('敵がいる。巡航を解除した'); return; }
     if (input.cancel) { this.stopCruise('巡航を解除した'); return; }
     if (far < stop + 30) { const { done } = c; this.stopCruise(); done?.(); }
@@ -601,13 +669,14 @@ export class World {
         const out = Math.random() < 0.5, a = out ? this.station : this.gate, b = out ? this.gate : this.station;
         const kind = Math.random() < 0.6 ? 'hauler' : Math.random() < law ? 'guard' : 'league';
         const start = a.pos.clone().lerp(b.pos, rand(0.1, 0.5)).add(scatter(260)).add(t1.set(0, 130, 0));
-        const c = this.spawn(kind, { at: start, side: kind === 'guard' ? 'gov' : kind === 'hauler' ? 'civil' : 'league', ai: 'travel', level, look: t1.subVectors(b.pos, start).clone() });
+        const skin = kind === 'guard' ? null : pick(TRAFFIC[this.id] || TRAFFIC.halba);
+        const c = this.spawn(kind, { at: start, skin, side: kind === 'guard' ? 'gov' : kind === 'hauler' ? 'civil' : 'league', ai: 'travel', level, look: t1.subVectors(b.pos, start).clone() });
         c.course = b.pos.clone().add(scatter(200));
       }
     }
     this.encounterT -= dt;
     if (this.encounterT > 0 || this.hostiles(3000).length) return;
-    this.encounterT = rand(50, 105) / (0.45 + pirates);
+    this.encounterT = (rand(50, 105) / (0.45 + pirates)) * (p.stats.line === 'stealth' ? TRAIT.stealth.meet : 1);
     if (p.pos.distanceTo(this.station.pos) < 900 || Math.random() > pirates + 0.25) return;
     this.hooks.encounter?.();
   }
@@ -648,9 +717,13 @@ export class World {
     } else if (this.view === 'dock') {
       c.turn += dt * 0.035; const r = this.station.r * (this.station.model === 'cradle' ? 2.7 : 2.9);
       cam.position.set(Math.sin(c.turn) * r, r * 0.22 + Math.sin(c.turn * 0.7) * r * 0.1, Math.cos(c.turn) * r).add(this.station.pos); cam.up.set(0, 1, 0); cam.lookAt(this.station.pos); fov = this.w < this.h ? 62 : 50;
+    } else if (this.view === 'hangar' && this.show) {
+      // 造船所：選んだ船のまわりを、ゆっくり回る
+      c.turn += dt * 0.16; const r = this.showR * (this.w < this.h ? 3.5 : 4.3), a = Math.atan2(this.sky.sunDir.x, this.sky.sunDir.z) + Math.sin(c.turn) * 0.9 - 0.2;
+      cam.position.set(Math.sin(a) * r, r * (0.26 + Math.sin(c.turn * 0.6) * 0.1), Math.cos(a) * r).add(this.show); cam.up.set(0, 1, 0); cam.lookAt(this.show); this.showGroup.rotation.y = c.turn * 0.7; fov = 40;
     } else if (this.view === 'title') {
       c.turn += dt * 0.03; const wide = this.w > this.h;
-      if (p) { t1.copy(AMANE).multiplyScalar(-1); t3.crossVectors(AMANE, UP).normalize(); cam.position.copy(p.pos).addScaledVector(t1, 25).addScaledVector(t3, 15 + Math.sin(c.turn) * 3); cam.position.y += -1 + Math.sin(c.turn * 0.8) * 1.5; cam.up.set(0, 1, 0); cam.lookAt(t1.copy(cam.position).addScaledVector(AMANE, 60).addScaledVector(t3, wide ? 2 : -7).add(t2.set(0, wide ? -6 : -9, 0))); }
+      if (p) { t1.copy(AMANE).multiplyScalar(-1); t3.crossVectors(AMANE, UP).normalize(); cam.position.copy(p.pos).addScaledVector(t1, 25).addScaledVector(t3, (wide ? -10 : -5) + Math.sin(c.turn) * 2); cam.position.y += (wide ? 5 : 7) + Math.sin(c.turn * 0.8) * 1.5; cam.up.set(0, 1, 0); cam.lookAt(t1.copy(cam.position).addScaledVector(AMANE, 60).addScaledVector(t3, wide ? -8 : 0).add(t2.set(0, wide ? -9 : -6, 0))); }
       fov = wide ? 50 : 66;
     } else if (this.view === 'star') {
       // 帝星を見上げる
@@ -665,5 +738,15 @@ export class World {
   }
   // 画面に出す位置（-1〜1）。z が1より大きいと、うしろにある
   project(at, out = new V3()) { out.copy(at).project(this.camera); out.behind = t1.subVectors(at, this.camera.position).dot(t2.set(0, 0, -1).applyQuaternion(this.camera.quaternion)) < 0; return out; }
+}
+// 星系ごとに、行き交う民間の船
+const TRAFFIC = { halba: ['umiu', 'umiu', 'tsubame', 'oozuno', 'hauler'], kantera: ['anaguma', 'oozuno', 'oomogura', 'hauler'], mizuho: ['umiu', 'kogarashi', 'hayate', 'hauler'], ordona: ['shirotae', 'kyozou', 'kogarashi', 'hauler'], kurose: ['fugu', 'utsubo', 'ankou', 'hauler'], yuran: ['umiu', 'oozuno', 'hauler'] };
+// 門に張る、光の膜
+function gateSheet() {
+  return new THREE.Mesh(new THREE.CircleGeometry(128, 6), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { time: { value: 0 } },
+    vertexShader: 'varying vec2 q; void main() { q = position.xy / 128.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float time; varying vec2 q; void main() { float r = length(q), a = atan(q.y, q.x); float w = sin(r * 22.0 - time * 2.0 + sin(a * 3.0 + time * 0.4) * 2.0) * 0.5 + 0.5; float s = pow(w, 3.0) * 0.3 + pow(r, 5.0) * 0.7 + 0.04; gl_FragColor = vec4(mix(vec3(0.15, 0.45, 1.0), vec3(1.0, 0.75, 0.4), r * r) * s * 0.8, 1.0); }',
+  }));
 }
 const ROCKS = [], EMBER = ['#ffd59a', '#ff9a4c', '#ff6a2c'];

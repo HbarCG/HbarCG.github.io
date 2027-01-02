@@ -14,7 +14,7 @@
   <meta property="og:image" content="https://hbarcg.github.io/brand/og-image.png">
   <meta property="og:locale" content="ja_JP">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#0b0a0e">
+  <meta name="theme-color" content="#040a14">
   <link rel="stylesheet" href="/apps/zanko/style.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c3945604e04946f68c8212fdc5cfbfeb"}'></script>
@@ -29,23 +29,16 @@
     <p id="objective" hidden></p>
     <div id="top-right">
       <p class="wallet"><b id="money">0</b><small>積荷 <span id="load"></span></small></p>
-      <button type="button" id="btn-map">星図<kbd>M</kbd></button>
-      <button type="button" id="btn-menu" aria-label="設定">設定</button>
+      <button type="button" id="btn-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 17c8-1 2-9 10-10"/></svg><span>航路</span><kbd>M</kbd></button>
+      <button type="button" id="btn-menu" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
     </div>
     <div id="center-low">
       <button type="button" id="btn-context" class="main" hidden><span></span><kbd>E</kbd></button>
       <button type="button" id="btn-cancel" hidden><span>巡航中　<b id="cruise-name"></b></span><small>押すと止まる</small></button>
     </div>
-    <div id="left-tools">
-      <button type="button" id="btn-nav">行き先<kbd>N</kbd></button>
-      <button type="button" id="btn-order" hidden>僚機 <span id="order">自由</span><kbd>G</kbd></button>
-    </div>
     <div id="pad">
-      <button type="button" id="btn-target">標的</button>
-      <button type="button" id="btn-missile">弾<small id="racks"></small></button>
-      <button type="button" data-hold="brake">減速</button>
+      <button type="button" id="btn-missile" hidden><b id="racks"></b><small>弾</small></button>
       <button type="button" data-hold="boost">加速</button>
-      <button type="button" data-hold="fire">主砲</button>
     </div>
     <div id="stick" aria-hidden="true"><i></i></div>
   </div>
