@@ -141,13 +141,13 @@ export const PORT_SHARES = {
 
 // ─────────────────────────────── 造船所・船・装備（書き方は catalog.js と同じ）
 
-const yard = (id, names, line) => ({ name: PEOPLES[id].en, jp: PEOPLES[id].name, at: PEOPLES[id].home, color: PEOPLES[id].color, roots: PEOPLES[id].name, names, line, people: id });
+const yard = (id, line) => ({ name: PEOPLES[id].en, jp: PEOPLES[id].name, at: PEOPLES[id].home, color: PEOPLES[id].color, line, people: id });
 export const YARDS = {
-  golm: yard('golm', '岩の名', '船は造らない。岩の中に眠っている船を、掘り出す。'),
-  selk: yard('selk', '海の精の名', '水をつつむ殻を、歌で固めて育てる。'),
-  vras: yard('vras', '牙と爪の名', '倒した敵の甲殻を、次の船に貼る。'),
-  fiol: yard('fiol', '植物の名', '種をまいて、十年待つ。できた船は、少しずつ自分で直る。'),
-  lume: yard('lume', '光の名', '死んだ者の体から磨きだす。乗ることは、弔うこと。'),
+  golm: yard('golm', '船は造らない。岩の中に眠っている船を、掘り出す。'),
+  selk: yard('selk', '水をつつむ殻を、歌で固めて育てる。'),
+  vras: yard('vras', '倒した敵の甲殻を、次の船に貼る。'),
+  fiol: yard('fiol', '種をまいて、十年待つ。できた船は、少しずつ自分で直る。'),
+  lume: yard('lume', '死んだ者の体から磨きだす。乗ることは、弔うこと。'),
 };
 export const ALIEN_HULLS = {
   golmF: { maker: 'golm', line: 'gun', en: 'BASALT', name: 'バサルト', note: '六角の岩柱を束ねた砲艇。中は、いつも少し暖かい。', hull: 620, shield: 0.8, speed: 72, accel: 0.75, turn: 1.1, cargo: 30, guns: 4, rack: 1.2, turrets: 0, price: 68000, size: 1.35 },

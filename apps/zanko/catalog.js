@@ -6,14 +6,14 @@ import { WORLD_SHARES, WORLD_TIER } from './worlds.js';
 
 // ─────────────────────────────── 造船所
 
-// 入植した人びとの故郷ごとに、形・色・模様・名前の付け方がちがう（形は ships.js、模様は kit.js）
+// 造船所ごとに、形・色・模様・名前の付け方がちがう（形は ships.js、模様は kit.js）
 export const MAKERS = {
-  holloway: { name: 'HOLLOWAY', jp: 'ホロウェイ', at: 'halba', color: '#7fb0ff', roots: '北米系', names: '鳥の名（英語）', line: '町のガレージから始まった。紺と白に赤い筋、星の印。安くて、どこの港でも直せる。' },
-  eisenbruch: { name: 'EISENBRUCH', jp: 'アイゼンブルフ', at: 'kantera', color: '#ffc53d', roots: '欧州・ドイツ系', names: '獣の名（ドイツ語）', line: '採掘所の鍛冶場が育った重工業。黒と黄の縞、余分のない四角。壊れるのは、たいてい岩のほう。' },
-  hayate: { name: 'HAYATE', jp: '疾風', at: 'mizuho', color: '#ff7350', roots: '日本系', names: '風の名（日本語）', line: '輪の機関を発明した三兄弟の会社。白と墨に朱の輪、波の文様。座席は、機関のおまけ。' },
-  jinglan: { name: 'JINGLAN', jp: '景藍', at: 'ordona', color: '#7fe6c8', roots: '中国系', names: '白い物の名（中国語）', line: 'もとは窯元。継ぎ目のない白磁の肌に、藍の雲と金の縁、朱の灯り。値段も、雲の上。' },
-  nordhav: { name: 'NORDHAV', jp: 'ノルドハヴ', at: 'kurose', color: '#b9a0ff', roots: '北欧系', names: '海の生き物の名（ノルウェー語）', line: '船の墓場の奥の、静かな船大工たち。夜の海の色に、編み物の柄と極光の灯り。' },
-  arsenale: { name: 'ARSENALE', jp: 'アルセナーレ', at: 'yuran', color: '#eba06a', roots: '欧州・地中海系', names: '金属の名（イタリア語）', line: 'クレイドルに残された造船所。黒鉄の面に、青銅の雷文。艦は、ここでしか造れない。' },
+  holloway: { name: 'HOLLOWAY', jp: 'ホロウェイ', at: 'halba', color: '#7fb0ff', line: '町のガレージから始まった。紺と白に赤い筋、星の印。安くて、どこの港でも直せる。' },
+  eisenbruch: { name: 'EISENBRUCH', jp: 'アイゼンブルフ', at: 'kantera', color: '#ffc53d', line: '採掘所の鍛冶場が育った重工業。黒と黄の縞、余分のない四角。壊れるのは、たいてい岩のほう。' },
+  hayate: { name: 'HAYATE', jp: '疾風', at: 'mizuho', color: '#ff7350', line: '輪の機関を発明した三兄弟の会社。白と墨に朱の輪、波の文様。座席は、機関のおまけ。' },
+  jinglan: { name: 'JINGLAN', jp: '景藍', at: 'ordona', color: '#7fe6c8', line: 'もとは窯元。継ぎ目のない白磁の肌に、藍の雲と金の縁、朱の灯り。値段も、雲の上。' },
+  nordhav: { name: 'NORDHAV', jp: 'ノルドハヴ', at: 'kurose', color: '#b9a0ff', line: '船の墓場の奥の、静かな船大工たち。夜の海の色に、編み物の柄と極光の灯り。' },
+  arsenale: { name: 'ARSENALE', jp: 'アルセナーレ', at: 'yuran', color: '#eba06a', line: 'クレイドルに残された造船所。黒鉄の面に、青銅の雷文。艦は、ここでしか造れない。' },
   ...YARDS,
 };
 // 星系ごとの、造船所の出回りやすさ（合計はおよそ100）。店の品ぞろえ・漂流船・飛んでいる船が、これで決まる
@@ -52,36 +52,36 @@ export const TRAIT = {
 
 // hull 船体 / shield 防壁の倍率 / guns 砲門 / rack 誘導弾の倍率 / turrets 自動の砲塔 / bays 無人機の数 / yard 要る造船台の段
 export const HULLS = {
-  // ── HOLLOWAY：英語の鳥
+  // ── HOLLOWAY：鳥の名
   kasasagi: { maker: 'holloway', line: 'all', en: 'MAGPIE', name: 'マグパイ', note: 'ガロが三十年乗った船。あちこち、がたがきている。ただ、手になじむ。', hull: 84, shield: 0.8, speed: 80, accel: 0.9, turn: 1.35, cargo: 14, guns: 2, rack: 0.7, turrets: 0, price: 4500, size: 1 },
   tsubame: { maker: 'holloway', line: 'fast', en: 'SWALLOW', name: 'スワロー', note: '郵便船。手紙より重いものは、あまり載らない。', hull: 80, shield: 0.8, speed: 118, accel: 1.3, turn: 1.6, cargo: 18, guns: 2, rack: 0.6, turrets: 0, price: 11000, size: 0.85 },
   umiu: { maker: 'holloway', line: 'cargo', en: 'PELICAN', name: 'ペリカン', note: '丸い腹に、なんでも呑みこむ。家族で乗る船主が多い。', hull: 170, shield: 0.9, speed: 70, accel: 0.7, turn: 1.05, cargo: 46, guns: 2, rack: 0.5, turrets: 0, price: 12000, size: 1.35 },
   mozu: { maker: 'holloway', line: 'fight', en: 'SHRIKE', name: 'シュライク', note: '小さくて、気が強い。組合の新人は、たいていこれに乗る。', hull: 110, shield: 0.95, speed: 108, accel: 1.3, turn: 2, cargo: 6, guns: 2, rack: 0.8, turrets: 0, price: 13000, size: 0.8 },
   oowashi: { maker: 'holloway', line: 'all', en: 'CONDOR', name: 'コンドル', note: '町のガレージが一世一代で造った、大きな翼。なんでもできる船の、いちばん上。', hull: 280, shield: 1.35, speed: 104, accel: 1.15, turn: 1.75, cargo: 48, guns: 4, rack: 1.4, turrets: 1, price: 92000, size: 1.45 },
-  // ── EISENBRUCH：ドイツ語の獣
+  // ── EISENBRUCH：獣の名
   anaguma: { maker: 'eisenbruch', line: 'mine', en: 'DACHS', name: 'ダックス', note: '両手の掘削爪で、岩にしがみつく。船酔いする人には向かない。', hull: 230, shield: 1, speed: 66, accel: 0.7, turn: 1.1, cargo: 40, guns: 2, rack: 0.5, turrets: 0, price: 18000, size: 1.2 },
   inoshishi: { maker: 'eisenbruch', line: 'gun', en: 'KEILER', name: 'カイラー', note: 'まっすぐ進んで、まっすぐ撃つ。それで片づくことは、意外と多い。', hull: 250, shield: 1.1, speed: 84, accel: 0.9, turn: 1.3, cargo: 14, guns: 4, rack: 1, turrets: 0, price: 24000, size: 1.15 },
   oozuno: { maker: 'eisenbruch', line: 'cargo', en: 'STIER', name: 'シュティーア', note: '名前は「雄牛」。二本の角は荷役の腕で、採掘所ではみんなに好かれている。', hull: 340, shield: 1.1, speed: 64, accel: 0.6, turn: 0.9, cargo: 120, guns: 2, rack: 0.4, turrets: 1, price: 38000, size: 1.7 },
   yamaarashi: { maker: 'eisenbruch', line: 'gun', en: 'IGEL', name: 'イーゲル', note: '鉱山の自警団が設計した。近づくもの全部に針を向ける。', hull: 390, shield: 1.35, speed: 80, accel: 0.9, turn: 1.25, cargo: 18, guns: 5, rack: 1.4, turrets: 0, price: 72000, size: 1.35 },
   oomogura: { maker: 'eisenbruch', line: 'mine', en: 'MAULWURF', name: 'マウルヴルフ', note: '船というより、飛ぶ坑道。先端の刃だけで、家が三軒たつ。', hull: 540, shield: 1.3, speed: 58, accel: 0.55, turn: 0.85, cargo: 110, guns: 2, rack: 0.6, turrets: 2, price: 86000, size: 1.9 },
   kyozou: { maker: 'eisenbruch', line: 'cargo', en: 'MAMMUT', name: 'マムート', note: '町ひとつの冬支度を、一度に運ぶ。曲がるときは、早めに決める。', hull: 760, shield: 1.5, speed: 52, accel: 0.45, turn: 0.65, cargo: 300, guns: 2, rack: 0.5, turrets: 3, price: 150000, size: 2.6 },
-  // ── HAYATE：日本語の風
+  // ── HAYATE：風の名
   hayate: { maker: 'hayate', line: 'fight', en: 'TSUMUJI', name: 'ツムジ', note: '大きな輪の機関に、座席をひとつ付けただけの船。', hull: 125, shield: 1, speed: 126, accel: 1.45, turn: 2.2, cargo: 8, guns: 3, rack: 0.8, turrets: 0, price: 26000, size: 0.85 },
   nowaki: { maker: 'hayate', line: 'missile', en: 'NOWAKI', name: 'ノワキ', note: '撃って、離れる。嵐の通ったあとだけが残る。', hull: 160, shield: 1, speed: 112, accel: 1.25, turn: 1.8, cargo: 8, guns: 2, rack: 2.6, turrets: 0, price: 34000, size: 1 },
   kogarashi: { maker: 'hayate', line: 'fast', en: 'KOGARASHI', name: 'コガラシ', note: '輪を三つ重ねた特急便。止まり方は、買ってから覚える。', hull: 150, shield: 1.05, speed: 150, accel: 1.6, turn: 1.9, cargo: 34, guns: 2, rack: 0.8, turrets: 0, price: 52000, size: 1.05 },
   kamaitachi: { maker: 'hayate', line: 'fight', en: 'KAMAITACHI', name: 'カマイタチ', note: '切られた相手は、しばらく気づかない。', hull: 195, shield: 1.2, speed: 140, accel: 1.6, turn: 2.45, cargo: 8, guns: 4, rack: 1.2, turrets: 0, price: 78000, size: 0.95 },
-  // ── JINGLAN：中国語の白いもの
+  // ── JINGLAN：白い物の名
   shirotae: { maker: 'jinglan', line: 'fast', en: 'SUJUAN 素絹', name: 'スージュエン', note: '貴人を乗せるための船。速いのに、杯の酒がこぼれない。', hull: 300, shield: 1.6, speed: 170, accel: 1.7, turn: 2, cargo: 60, guns: 2, rack: 1, turrets: 1, price: 148000, size: 1.35 },
   shirasagi: { maker: 'jinglan', line: 'fight', en: 'BAILU 白鷺', name: 'バイルー', note: '帝都の窯で焼かれた、最後の世代。白い肌は、汚れが目立つ。', hull: 270, shield: 1.7, speed: 146, accel: 1.7, turn: 2.55, cargo: 10, guns: 5, rack: 1.6, turrets: 0, price: 165000, size: 1 },
   shiranui: { maker: 'jinglan', line: 'missile', en: 'YINGHUO 螢火', name: 'インフオ', note: '夜に浮かぶ、螢の火。灯りが見えたときには、もう撃たれている。', hull: 310, shield: 1.6, speed: 112, accel: 1.2, turn: 1.7, cargo: 14, guns: 3, rack: 5, turrets: 0, price: 172000, size: 1.3 },
   shiratsuyu: { maker: 'jinglan', line: 'escort', en: 'YULU 玉露', name: 'ユールー', note: '船団のあいだを歩く、白い看護師。総督府が民間に払い下げた。', hull: 640, shield: 1.9, speed: 82, accel: 0.8, turn: 1.05, cargo: 40, guns: 4, rack: 1.6, turrets: 3, price: 190000, size: 2.1 },
-  // ── NORDHAV：ノルウェー語の海の生き物
+  // ── NORDHAV：海の生き物の名
   fugu: { maker: 'nordhav', line: 'stealth', en: 'KLUMP', name: 'クルンプ', note: '小さくて丸い。中身のことは、聞かれても答えない。', hull: 125, shield: 0.9, speed: 96, accel: 1.1, turn: 1.6, cargo: 26, guns: 2, rack: 1, turrets: 0, price: 16000, size: 0.95 },
   okoze: { maker: 'nordhav', line: 'missile', en: 'ULKE', name: 'ウルケ', note: '棘の一本ずつが、発射筒。触った人から、静かになる。', hull: 280, shield: 1.1, speed: 86, accel: 0.9, turn: 1.35, cargo: 16, guns: 2, rack: 3.6, turrets: 0, price: 58000, size: 1.25 },
   utsubo: { maker: 'nordhav', line: 'stealth', en: 'MURENE', name: 'ムレーネ', note: '細長い影。岩のすきまで、いつまでも待っている。', hull: 250, shield: 1.3, speed: 128, accel: 1.3, turn: 1.8, cargo: 70, guns: 3, rack: 1.5, turrets: 0, price: 84000, size: 1.3 },
   tobiuo: { maker: 'nordhav', line: 'carrier', en: 'FLYNDRE', name: 'フリンドレ', note: '平たい腹を開くと、小さいのが三匹こぼれ出る。', hull: 320, shield: 1.2, speed: 88, accel: 0.85, turn: 1.2, cargo: 24, guns: 2, rack: 1, turrets: 0, bays: 3, price: 88000, size: 1.6 },
   ankou: { maker: 'nordhav', line: 'stealth', en: 'MARULK', name: 'マルルク', note: '灯りをひとつ提げて、暗い海をゆっくり行く。腹の中は、だれも知らない。', hull: 560, shield: 1.4, speed: 82, accel: 0.75, turn: 1.05, cargo: 190, guns: 2, rack: 1.5, turrets: 2, price: 140000, size: 2 },
-  // ── ARSENALE：イタリア語の金属
+  // ── ARSENALE：金属の名
   hagane: { maker: 'arsenale', line: 'gun', en: 'ACCIAIO', name: 'アッチャイオ', note: '艦の主砲を、船に積んだ。順番としては、砲のほうが先にあった。', hull: 920, shield: 2, speed: 84, accel: 0.8, turn: 1.15, cargo: 24, guns: 7, rack: 2, turrets: 1, price: 240000, size: 1.9, yard: 2 },
   kurogane: { maker: 'arsenale', line: 'escort', en: 'FERRO', name: 'フェッロ', note: '艦と呼んでいい大きさの、あなたの船。灯りの数だけ、乗る人がいる。', hull: 1350, shield: 2.4, speed: 64, accel: 0.55, turn: 0.8, cargo: 64, guns: 5, rack: 2.6, turrets: 5, price: 270000, size: 2.7, yard: 3 },
   akagane: { maker: 'arsenale', line: 'carrier', en: 'BRONZO', name: 'ブロンゾ', note: '甲板が開くと、夕焼けの色がこぼれる。六機の無人機の、帰る場所。', hull: 1050, shield: 2.1, speed: 70, accel: 0.6, turn: 0.85, cargo: 60, guns: 4, rack: 2, turrets: 3, bays: 6, price: 290000, size: 2.8, yard: 4 },

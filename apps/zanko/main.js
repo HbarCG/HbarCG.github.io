@@ -1,9 +1,10 @@
 // AFTERGLOW：全体の進行（題・飛行・跳躍・入港・物語の段取り・保存）。
 import * as THREE from './three.module.min.js';
-import { SYSTEMS, GOODS, PILOTS, HULLS, TRADE, MODULES, DEEDS, CLUSTERS } from './data.js';
+import { SYSTEMS, GOODS, PILOTS, HULLS, MAKERS, TRADE, MODULES, DEEDS, CLUSTERS } from './data.js';
 import * as S from './state.js';
 import * as F from './finds.js';
 import * as G from './growth.js';
+import * as R from './trust.js';
 import { World } from './space.js';
 import { Mission } from './mission.js';
 import { CHAPTERS, OPENING, ENDING, MURMURS } from './story.js';
@@ -60,7 +61,7 @@ function goal() {
 }
 function advance() {
   s.story.stage += 1; s.story.phase = 0; s.story.tries = 0;
-  if (s.story.stage >= CHAPTERS[s.story.ch].stages.length) { G.earn(s, G.EXP.chapter(s.story.ch)); s.story.ch += 1; s.story.stage = 0; }
+  if (s.story.stage >= CHAPTERS[s.story.ch].stages.length) { G.earn(s, G.EXP.chapter(s.story.ch)); R.raiseAt(s, s.place.system, 4); s.story.ch += 1; s.story.stage = 0; }
   save();
 }
 async function openChapter() { if (s.story.stage) return; const c = CHAPTERS[s.story.ch]; T.chapterCard(c.no, c.en, c.title); await sleep(2700); }
@@ -162,7 +163,7 @@ function takeFind(o) {
 }
 function openTrader(o) {
   const stock = F.traderStock(s, o.signal);
-  panel(`<h2>FREE TRADER<small class="coin">${num(s.money)}</small></h2><ul class="list gear found">${stock.map((g) => D.gearRow(g.id, S.gearBlock(s, g.id) ? D.lock(S.gearBlock(s, g.id)) : `<button type="button" data-id="buy:${g.id}" aria-label="買う ${num(g.price)}" ${s.money < g.price ? 'disabled' : ''}><span class="coin">${num(g.price)}</span></button>`, S.activeShip(s).fit[D.slotOf(g.id)])).join('') || '<li class="empty">売り切れ</li>'}</ul>`, (id) => {
+  panel(`<h2>FREE TRADER<small class="coin">${num(s.money)}</small></h2><ul class="list gear found">${stock.map((g) => D.gearRow(g.id, `<button type="button" data-id="buy:${g.id}" aria-label="買う ${num(g.price)}" ${s.money < g.price ? 'disabled' : ''}><span class="coin">${num(g.price)}</span></button>`)).join('') || '<li class="empty">売り切れ</li>'}</ul>`, (id) => {
     if (!id.startsWith('buy:')) { closePanel(); return; } if (F.buyTrade(s, o.signal, id.slice(4))) { A.cue('loot'); save(); } openTrader(o);
   });
 }
@@ -253,7 +254,7 @@ function hook() {
       if (c.mate) { T.toast(`${c.name}が撃墜された。脱出は確認`, 'bad'); const fix = Math.min(s.money, Math.round(HULLS[c.ship.hull].price * 0.02)); s.money -= fix; return; }
       const mine = by?.isPlayer || by?.mate; if (c.fixed) return;
       if (mine || c.boss) {
-        s.stats.kills += 1; G.earn(s, G.EXP.kill * (1 + (c.level || 1) * 0.3));
+        s.stats.kills += 1; G.earn(s, G.EXP.kill * (1 + (c.level || 1) * 0.3)); if (c.side === 'pirate') R.trustKill(s, s.place.system);
         if (c.side === 'pirate' || c.side === 'feral') { const n = Math.round((world.system.perk === 'bounty' ? 2 : 1) * (c.level || 1) * 45 * (0.7 + Math.random() * 0.7) * (c.size || 1)); world.crate(c.pos.clone(), { money: n }); if (Math.random() < 0.3) world.crate(c.pos.clone(), { good: pick(['metal', 'parts', 'wares', 'food', 'medicine']), n: 1 + Math.floor(Math.random() * 3) }); }
       }
       C.sunk(c, mine); if (mine && c.side === 'pirate' && world.system.people && !mission) S.changeBond(s, world.system.people, DEEDS.pirate);
@@ -443,8 +444,14 @@ function frame(now) {
 }
 const IDLE = { x: 0, y: 0, throttle: 0, still: true, brake: true };
 // ライセンスが上がったら知らせる
-let level = 0, whose = null;
-function watchLicense() { const now = G.levelOf(s); if (whose === s && now > level) { A.cue('license'); T.toast(`LICENSE ${now}　新しい船と装備が解禁`, 'good'); } level = now; whose = s; }
+let level = 0, whose = null, shown = [];
+function watchLicense() {
+  const now = G.levelOf(s), list = R.shownHulls(s);
+  if (whose === s && now > level) { A.cue('license'); T.toast(`LICENSE ${now}`, 'good'); }
+  // 信頼が足りて、新しい船を見せてもらえるようになった造船所
+  if (whose === s && list.length > shown.length) for (const id of new Set(list.filter((h) => !shown.includes(h) && !s.known.includes(h)).map((h) => HULLS[h].maker))) if (R.metMaker(s, id)) { A.cue('license'); T.toast(`${MAKERS[id].name}　新しい船を見せてくれる`, 'good'); }
+  level = now; whose = s; shown = list;
+}
 function step(dt) {
   shiftView();
   if (paused) { world.draw(0); return; }
