@@ -184,8 +184,13 @@ function leave(then = null) {
 // 暗くしているあいだに場面を替える。途中で失敗しても、暗いままにはせず、港へ戻して遊びつづけられるようにする
 async function fade(during) {
   $('fade').classList.add('on'); await sleep(420);
-  try { await during(); } catch (error) { console.error(error); try { toPort(); } catch (again) { console.error(again); } }
+  try { await during(); } catch (error) { console.error(error); try { toPort(); } catch (again) { console.error(again); stuck(again); } }
   await sleep(80); $('fade').classList.remove('on');
+}
+// 港へも戻れないとき。止まったままにせず、開きなおせるようにする
+function stuck(error) {
+  mode = 'down'; panel('<h2>SIGNAL LOST</h2><p>記録は残っている。</p><p class="note"></p><div class="row"><button type="button" class="main" data-id="ok">開きなおす</button></div>', () => dispatchEvent(new Event('zanko-again')), true);
+  $('panel').querySelector('.note').textContent = `${error?.message || error} ${String(error?.stack || '').match(/[\w-]+\.js[^\s)]*/)?.[0] || ''}`;
 }
 function toPort() {
   mission?.abort(); mission = null; route = null; carry = null; held = false; closePanel(); if (s.place.system === 'mimi') s.place.system = 'ordona';

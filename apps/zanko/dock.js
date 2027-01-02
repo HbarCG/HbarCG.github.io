@@ -41,9 +41,16 @@ const TABS = () => { const { s } = game, here = s.place.system; return [['market
 
 let timer = 0;
 // 港にいるあいだも時間は進むので、ときどき描きなおす（入力のとちゅうは待つ）
-export function refresh(dt) { timer -= dt; if (timer > 0 || !isOpen() || document.activeElement?.matches?.('#dock select, #amount')) return; timer = 1; $('purse').textContent = num(game.s.money); if (tab === 'base' || tab === 'fleet') render(true); const left = $('restock'); if (left) left.textContent = wait(F.stockOf(game.s, game.s.place.system).left); }
+export function refresh(dt) { timer -= dt; if (timer > 0 || !isOpen() || document.activeElement?.matches?.('#dock select, #amount')) return; timer = 1; if (!$('purse')) return; $('purse').textContent = num(game.s.money); if (tab === 'base' || tab === 'fleet') render(true); const left = $('restock'); if (left) left.textContent = wait(F.stockOf(game.s, game.s.place.system).left); }
 
+// 描けなかったときも、空の画面で止めない。何が起きたかを出し、開きなおすか、宇宙へ出られるようにする
 export function render(quiet = false) {
+  try { draw(quiet); } catch (error) {
+    console.error(error); const where = String(error?.stack || '').match(/[\w-]+\.js[^\s)]*/)?.[0] || '', text = document.createElement('p'); text.className = 'note'; text.textContent = `${error?.message || error} ${where}`;
+    $('dock').classList.remove('hangar'); $('dock').innerHTML = '<header><h2>SIGNAL LOST</h2></header><div id="dock-body"><p>港の画面を出せなかった。記録は残っている。</p></div><footer><button type="button" class="main" data-do="again">開きなおす</button><button type="button" data-do="leave">LAUNCH</button></footer>'; $('dock-body').append(text);
+  }
+}
+function draw(quiet) {
   const { s } = game, here = s.place.system, tabs = TABS();
   if (!tabs.some((t) => t[0] === tab)) tab = tabs[0][0];
   const body = $('dock-body'), scroll = quiet || body?.dataset.tab === tab ? body?.scrollTop || 0 : 0, ship = S.activeShip(s), stats = S.shipStats(ship), goal = game.goal();
@@ -251,6 +258,7 @@ function paintTrade() {
 }
 
 const ACTIONS = {
+  again: () => { dispatchEvent(new Event('zanko-again')); return 'keep'; },
   tab: (id) => { tab = id; row = null; $('dock-body').scrollTop = 0; $('dock-body').dataset.tab = ''; },
   row: (id) => { row = row === id ? null : id; const have = game.s.cargo[id] || 0; amount = have || Math.max(1, S.cargoRoom(game.s)); if (row && !S.quote(game.s, game.s.place.system, id)) row = null; },
   less: () => { amount -= 1; paintTrade(); return 'keep'; }, more: () => { amount += 1; paintTrade(); return 'keep'; },

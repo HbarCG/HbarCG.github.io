@@ -8,6 +8,7 @@ import * as R from '../apps/zanko/trust.js';
 import { WORLD_PORTS } from '../apps/zanko/ports.js';
 import { SONGS, needs } from '../apps/zanko/score.js';
 import { CUES, INSTRUMENTS, DRUMS } from '../apps/zanko/timbre.js';
+import { stamped, page } from './zanko-version.mjs';
 import { readFileSync } from 'node:fs';
 
 const PORTS = ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'];
@@ -279,6 +280,9 @@ for (const file of ['main', 'dock', 'talk', 'contact', 'space', 'story', 'audio'
   const code = readFileSync(new URL(`../apps/zanko/${file}.js`, import.meta.url), 'utf8');
   for (const [, inside] of code.matchAll(/(?:\bcue|\.sound\??\.?)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, name] of inside.matchAll(/(?<!=== )'([a-z][a-z-]*)'/g)) if (!['shot', 'tab', 'yard', 'tick'].includes(name)) check(CUES[name], `${file}.js：ない音「${name}」を鳴らしている`);
 }
+
+// 版の印：付け忘れると、公開した直後に新旧のファイルが混ざって止まる
+check(stamped(page()) === page(), '版の印が古い。node scripts/zanko-version.mjs を実行する');
 
 console.log(bad ? `問題が ${bad} 件` : '問題はありません');
 process.exit(bad ? 1 : 0);
