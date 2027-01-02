@@ -181,11 +181,20 @@ async function jumpTo(id) {
 function leave(then = null) {
   D.close(); mode = 'jump'; A.cue('undock'); fade(async () => { world.cam.turn = 0; enterSpace('station'); D.clearPick(); then?.(); });
 }
-async function fade(during) { $('fade').classList.add('on'); await sleep(420); await during(); await sleep(80); $('fade').classList.remove('on'); }
+// 暗くしているあいだに場面を替える。途中で失敗しても、暗いままにはせず、港へ戻して遊びつづけられるようにする
+async function fade(during) {
+  $('fade').classList.add('on'); await sleep(420);
+  try { await during(); } catch (error) { console.error(error); try { toPort(); } catch (again) { console.error(again); } }
+  await sleep(80); $('fade').classList.remove('on');
+}
+function toPort() {
+  mission?.abort(); mission = null; route = null; carry = null; held = false; closePanel(); if (s.place.system === 'mimi') s.place.system = 'ordona';
+  if (world.id !== s.place.system) world.enter(s.place.system, s); arrive(); T.toast('港へ戻った', 'bad');
+}
 
 function dock() {
   if (mode !== 'space' || mission) return;
-  endRaid(); const ship = S.activeShip(s); ship.hp = Math.max(0.05, world.player.hpRate); carry = null; I.release(); T.closeComm(); route = null; mode = 'jump'; A.cue('dockin');
+  endRaid(); const ship = S.activeShip(s); ship.hp = Math.max(0.05, world.player.hpRate); carry = null; I.release(); T.closeComm(); route = null; mode = 'jump'; world.player.proof = true; A.cue('dockin');
   fade(async () => { arrive(); });
 }
 function arrive() {
@@ -440,8 +449,11 @@ function paintHud(dt) {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const ms = now - last; last = now; if (document.hidden || window.zanko?.frozen) return; if (ms < 200) world.watchPace(ms); step(Math.min(0.05, ms / 1000));
+  const ms = now - last; last = now; if (document.hidden || window.zanko?.frozen) return; if (ms < 200) world.watchPace(ms);
+  // 1コマ失敗しても止めない。失敗が続くときは、港へ戻して立てなおす
+  try { step(Math.min(0.05, ms / 1000)); faults = 0; } catch (error) { if (!faults) console.error(error); faults += 1; if (faults === 40 && mode !== 'title' && mode !== 'dock') fade(async () => toPort()); }
 }
+let faults = 0;
 const IDLE = { x: 0, y: 0, throttle: 0, still: true, brake: true };
 // ライセンスが上がったら知らせる
 let level = 0, whose = null, shown = [];
@@ -455,6 +467,7 @@ function watchLicense() {
 function step(dt) {
   shiftView();
   if (paused) { world.draw(0); return; }
+  if (mode === 'space' && world.player?.dead) down();   // 撃墜の知らせを取りこぼしても、ここで必ず救難へ進む
   if (mode === 'space' || mode === 'dock') watchLicense();
   if (mode === 'space' || mode === 'jump' || mode === 'down') {
     const input = mode === 'space' && !held ? (window.zanko?.bot || I.read)(s.opts) : { ...IDLE, brake: held };
@@ -508,7 +521,7 @@ async function begin(fresh) {
   if (fresh) { const { opts } = s; s = S.newGame(); s.opts = opts; mode = 'scene'; world.view = 'title'; A.setScene('tale'); await T.pages(OPENING); A.setScene(null); fade(async () => { world.sky.near = 1; enterSpace('station'); }); return; }
   if (s.base?.raid) s.base.raid.here = false;
   const away = Math.min(3600, (Date.now() - (s.savedAt || Date.now())) / 1000), before = s.money;
-  if (away > 180 && (s.base || s.ships.some((o) => o.role === 'trade'))) { const at = s.base?.raidAt; if (s.base) { s.base.raidAt = Number.MAX_SAFE_INTEGER; } for (let t = 0; t < away * 0.5; t += 4) S.tick(s, 4, () => {}); if (s.base) s.base.raidAt = Math.max(at || 0, s.clock + 300); setTimeout(() => T.toast(`留守のあいだの稼ぎ ${s.money - before >= 0 ? '+' : ''}${num(s.money - before)}`, 'good'), 1200); }
+  if (away > 180 && (s.base || s.ships.some((o) => o.role === 'trade'))) { const at = s.base?.raidAt; if (s.base) { s.base.raidAt = Number.MAX_SAFE_INTEGER; } const until = performance.now() + 600; for (let t = 0; t < away * 0.5 && performance.now() < until; t += 4) S.tick(s, 4, () => {}); if (s.base) s.base.raidAt = Math.max(at || 0, s.clock + 300); setTimeout(() => T.toast(`留守のあいだの稼ぎ ${s.money - before >= 0 ? '+' : ''}${num(s.money - before)}`, 'good'), 1200); }
   fade(async () => { world.sky.near = 1; if (s.place.docked) { if (world.id !== s.place.system) world.enter(s.place.system, s); arrive(); } else { const ship = S.activeShip(s); carry = { hp: Math.max(0.2, ship.hp) * S.shipStats(ship).hull, sh: 999, missiles: S.shipStats(ship).missiles }; enterSpace('gate'); } });
 }
 
@@ -523,8 +536,10 @@ function start() {
   $('title-body').innerHTML = `${saved ? `<button type="button" class="main" data-go="on">CONTINUE${CHAPTERS[s.story.ch] ? `<small>CH.${CHAPTERS[s.story.ch].no} ${CHAPTERS[s.story.ch].en}</small>` : ''}</button><button type="button" data-go="fresh">NEW GAME</button>` : '<button type="button" class="main" data-go="new">START</button>'}<div class="title-row"><button type="button" data-go="sound" aria-pressed="${A.isOn()}">音 ${A.isOn() ? '入' : '切'}</button><button type="button" data-go="guide">操作</button></div>`;
   $('title-body').onclick = (e) => { const b = e.target.closest('[data-go]'); if (!b) return; const go2 = b.dataset.go; if (go2 === 'on') begin(false); if (go2 === 'new') begin(true); if (go2 === 'fresh') openMenu('fresh'); if (go2 === 'guide') openMenu('guide'); if (go2 === 'sound') { A.setOn(!A.isOn()); b.textContent = `音 ${A.isOn() ? '入' : '切'}`; b.setAttribute('aria-pressed', A.isOn()); } };
   $('fade').classList.remove('on');
+  // 端末のメモリが足りないなどで描画が切れたら、絵が止まったままになる。記録して、軽い描画で開きなおせるようにする
+  $('stage').addEventListener('webglcontextlost', () => { s.opts.light = true; if (mode !== 'title') save(); S.store(s); mode = 'down'; panel('<h2>描画が止まった</h2><p>記録は残っている。軽い描画で開きなおす。</p><div class="row"><button type="button" class="main" data-id="ok">再開</button></div>', () => location.reload(), true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); last = performance.now(); }); addEventListener('pagehide', save);
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); document.body.dataset.ready = '1'; dispatchEvent(new Event('zanko-ready'));   // 起動できた（boot.js が見ている）
   // アドレスの最後に #test を付けると、ブラウザのコンソールから中身を動かして確かめられる
   if (location.hash === '#test') window.zanko = { game, world, S, D, I, step, bot: null, modules: MODULES, jumpTo, dock, leave, go, places, C, encounter, travelTo, arrive, F, placeFinds, get mode() { return mode; }, get mission() { return mission; }, set(fn) { fn(s); } };
 }

@@ -143,6 +143,17 @@ console.log('■ クレイドル（補給の船1隻と、じゅうぶんなお�
 // 4. 依頼：はじめのうちから、受けられるものがあるか
 for (let k = 0; k < 200; k += 1) { const s = S.newGame(); for (const id of PORTS) { const list = S.board(s, id); check(list.some((j) => j.kind === 'bounty' && j.level <= 2), `${id} に初心者むけの賞金首がない`); check(list.every((j) => SYSTEMS[j.system] && j.pay > 0), '依頼が壊れている'); } }
 
+// 止まらないこと：配達の荷を積んでも計算が通る。お金がない交易船の商談が、重くならない。こわれた記録でも続きから遊べる
+console.log('■ 止まらないこと');
+{
+  let box = 0; for (let k = 0; k < 60; k += 1) { const s = S.newGame(); s.ships[0].hull = 'umiu'; for (const job of S.board(s, 'halba')) if (job.kind === 'deliver' && !S.acceptJob(s, 'halba', job.id)) { box += 1; check(S.heat(s) === 0 && S.cargoUsed(s) === job.n, '配達の荷を積むと、計算が落ちる'); } } check(box > 20, '配達の依頼を試せていない');
+  const s = S.newGame(); s.visited = Object.keys(SYSTEMS); S.reveal(s); for (const pilot of Object.keys(PILOTS).slice(0, 3)) { const ship = S.makeShip(s.nextUid++, 'umiu'); Object.assign(ship, { pilot, role: 'trade' }); s.pilots[pilot] = { xp: 5 }; s.ships.push(ship); }
+  const from = performance.now(); for (let t = 0; t < 450; t += 1) { s.money = 10; S.tick(s, 4); } const ms = performance.now() - from; console.log(`  お金のない交易船3隻の30分ぶん　${Math.round(ms)}ミリ秒`); check(ms < 6000, '留守のあいだの計算が重すぎる');
+  const keep = globalThis.localStorage; let text = ''; globalThis.localStorage = { getItem: () => text, setItem() {}, removeItem() {} };
+  const broken = S.newGame(); Object.assign(broken, { money: null, place: { system: 'nowhere', docked: false }, cargo: { box9: 4, food: 2, gone: 3 }, active: 99 }); broken.ships[0].hp = null; text = JSON.stringify(broken); const back = S.readSave(); globalThis.localStorage = keep;
+  check(back && back.money === 0 && back.place.system === 'halba' && back.active === 1 && back.ships[0].hp === 1 && JSON.stringify(back.cargo) === '{"food":2}', 'こわれた記録を直せない');
+}
+
 // 5. 船と装備の目録：抜けがないか、系統の持ち味が数字に出ているか
 console.log('■ 船の目録（同じ二型の装備を付けたとき）');
 {

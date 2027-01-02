@@ -40,12 +40,24 @@ export function readSave() {
     if (data.license === undefined) data.license = pastLicense(data);
     const s = { ...fresh, ...data, rel: { ...fresh.rel, ...data.rel }, stats: { ...fresh.stats, ...data.stats }, opts: { ...fresh.opts, ...data.opts } };
     if (!data.trust) pastTrust(s);
-    return s;
+    return sound(s);
   } catch {
     // 読めない記録は、消さずに別の名前で残してから、新しく始める
     try { localStorage.setItem(`${KEY}-broken`, text); localStorage.removeItem(KEY); } catch { /* 残せないとき */ }
     return null;
   }
+}
+// 記録のなかの、おかしな値を直す。ひとつ壊れていても、続きから遊べるようにする
+function sound(s) {
+  const fine = (v, or) => (Number.isFinite(v) ? v : or);
+  s.money = Math.max(0, fine(s.money, 0)); s.clock = fine(s.clock, 0); s.license = fine(s.license, 0);
+  s.jobs = s.jobs.filter((job) => SYSTEMS[job.system]);
+  for (const [good, n] of Object.entries(s.cargo)) if (!(n > 0) || (!GOODS[good] && !s.jobs.some((job) => good === `box${job.id}`))) delete s.cargo[good];
+  if (!SYSTEMS[s.place.system]) s.place = { system: 'halba', docked: true };
+  s.ships = s.ships.filter((ship) => HULLS[ship.hull]); for (const ship of s.ships) ship.hp = clamp(fine(ship.hp, 1), 0.05, 1);
+  if (!s.ships.length) s.ships.push(makeShip(s.nextUid++, 'kasasagi'));
+  if (!s.ships.some((ship) => ship.uid === s.active)) s.active = s.ships[0].uid;
+  return s;
 }
 export function store(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 保存できなくても遊べる */ } }
 
@@ -123,8 +135,9 @@ export function shipStats(ship) {
 // ─────────────────────────────── 荷と市場
 
 export const cargoUsed = (s) => Object.values(s.cargo).reduce((a, b) => a + b, 0);
+// 積荷には、配達であずかった荷（box＋依頼の番号）も入っている。商品ではないので、値うちには数えない
 // 積荷の値うちと、海賊に狙われやすさ（0〜1）。値うちが10倍になるごとに、ぐっと上がる
-export const cargoValue = (s) => Object.entries(s.cargo).reduce((sum, [good, n]) => sum + GOODS[good].base * n, 0);
+export const cargoValue = (s) => Object.entries(s.cargo).reduce((sum, [good, n]) => sum + (GOODS[good]?.base || 0) * n, 0);
 export const heat = (s) => clamp(Math.log10(Math.max(1, cargoValue(s)) / TRADE.quiet) / TRADE.heat, 0, 1);
 // 道で会う敵の強さの上限。装備の段（主砲と防壁）に合わせるので、遠くの星へ早く行っても、手も足も出ない相手は来ない
 export const foeCap = (s) => { const { gun, shield } = activeShip(s).fit, tier = ((gearOf(gun)?.tier || 1) + (gearOf(shield)?.tier || 1)) / 2; return tier >= 4 ? 99 : Math.round(tier * 1.5 + 0.4); };
@@ -347,6 +360,9 @@ export function planTrade(s, ship) {
   const stats = shipStats(ship);
   const skill = pilotSkill(s, ship.pilot);
   const ports = Object.keys(MARKETS).filter((id) => s.visited.includes(id) && (id !== 'yuran' || s.base) && !isHostile(s, SYSTEMS[id].people));
+  const limit = s.money * 0.6, share = TRADE.sellShare + (gearOf(ship.fit.device)?.sell || 0);
+  // 1個めの値段。まとめて買うと上がり、まとめて売ると下がるので、ここでもうからない道は計算しなくてよい
+  const first = {}; for (const at of ports) { first[at] = {}; for (const good of Object.keys(MARKETS[at])) first[at][good] = levelAt(s, at, good, pressure(s, at, good)); }
   let best = null;
   for (const from of ports) {
     for (const to of ports) {
@@ -354,8 +370,9 @@ export function planTrade(s, ship) {
       const time = (50 + hops(from, to) * 58) * (110 / (60 + stats.speed * 0.6)) * (1.15 - skill.fly * 0.03);
       for (const good of Object.keys(MARKETS[from])) {
         if (!MARKETS[to][good] || (GOODS[good].banned && ship.pilot !== 'orga')) continue;
-        let n = Math.min(stats.cargo, Math.floor(depthOf(s, to, good, ship) * 0.5));
-        while (n > 0 && bill(s, from, good, n, false, ship) > s.money * 0.6) n = Math.floor(n * 0.6);
+        if (first[from][good] > limit || first[to][good] * share <= first[from][good]) continue;
+        let n = Math.min(stats.cargo, Math.floor(depthOf(s, to, good, ship) * 0.5), Math.ceil(limit / first[from][good]));
+        while (n > 0 && bill(s, from, good, n, false, ship) > limit) n = Math.floor(n * 0.6);
         if (n < 1) continue;
         const cost = bill(s, from, good, n, false, ship);
         const gain = bill(s, to, good, n, true, ship) - cost;
@@ -400,7 +417,7 @@ function fleetTick(s, dt, news) {
     if (!ship.job) {
       ship.rest = (ship.rest ?? 4) - dt;
       if (ship.rest > 0) continue;
-      ship.rest = 6;
+      ship.rest = 6;   // もうかる荷がなければ、少し休んでから、また探す
       const job = { supply: planSupply, trade: planTrade, mine: planMine }[ship.role](s, ship);
       if (!job) continue;
       s.money -= job.cost;
