@@ -1,6 +1,6 @@
 // AFTERGLOW：船と港の置き物、人工惑星、岩。船の形そのものは ships.js、組み立てる道具は kit.js。
 import * as THREE from './three.module.min.js';
-import { Kit, MATERIAL, GLOW, SURF, V, TAU, hullMaterial, skinOf, merge, seeded } from './kit.js';
+import { Kit, MATERIAL, GLOW, SURF, V, TAU, hullMaterial, skinOf, merge, shaded, seeded } from './kit.js';
 import { SHIPS as HUMAN_SHIPS } from './ships.js';
 import { ALIEN_SHIPS, ALIEN_PORTS } from './forms.js';
 import { SPECIAL_SHIPS } from './special.js';
@@ -97,16 +97,20 @@ export class Cradle {
   constructor() {
     this.group = new THREE.Group();
     const R = CRADLE_R;
-    // 骨組み
-    const wire = new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(R * 0.965, 5), 1);
-    this.group.add(new THREE.LineSegments(wire, new THREE.LineBasicMaterial({ color: '#6c7480' })));
+    // 骨組み：細い鉄骨を、三角に組む。つなぎ目には太い継ぎ手
+    const wire = new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(R * 0.965, 5), 1).attributes.position, frame = new Kit(), joints = new Set(), mid = V(), a1 = V(), b1 = V(); frame.surf = SURF.bare;
+    for (let i = 0; i < wire.count; i += 2) {
+      a1.fromBufferAttribute(wire, i); b1.fromBufferAttribute(wire, i + 1); mid.addVectors(a1, b1).multiplyScalar(0.5); const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), b1.clone().sub(a1).normalize())); frame.put(new THREE.CylinderGeometry(1.5, 1.5, a1.distanceTo(b1), 4, 1, true).rotateX(Math.PI / 2), '#6c7480', { at: mid.toArray(), rot: [e.x, e.y, e.z] });
+      for (const p of [a1, b1]) { const key = p.toArray().map(Math.round).join(); if (!joints.has(key)) { joints.add(key); frame.put(new THREE.OctahedronGeometry(4), '#8d939b', { at: p.toArray() }); } }
+    }
+    this.group.add(new THREE.Mesh(merge(frame.solid), MATERIAL.small));   // 鉄骨に窓は付けない
     // 中身：暗い核と、動力炉の光
     const inner = new Kit();
     inner.ball(R * 0.5, '#2c3038', [0, 0, 0], { detail: 3 });
     for (const rot of [[0, 0, 0], [Math.PI / 2, 0, 0], [0, Math.PI / 2, 0]]) inner.ring(R * 0.72, 9, '#454b55', [0, 0, 0], { rot, sides: 60 });
     const r = seeded(7);
     for (let i = 0; i < 40; i += 1) { const d = V(r() - 0.5, r() - 0.5, r() - 0.5).normalize(); const q = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d)); inner.box(9, 9, R * 0.48, '#383d46', d.clone().multiplyScalar(R * 0.72).toArray(), { rot: [q.x, q.y, q.z] }); }
-    this.inner = new THREE.Mesh(merge(inner.solid), MATERIAL.giant);
+    this.inner = new THREE.Mesh(shaded(merge(inner.solid)), MATERIAL.giant);
     this.group.add(this.inner);
     this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(R * 0.52, 4), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { power: { value: 0.3 }, time: { value: 0 } },
@@ -183,7 +187,7 @@ export class Cradle {
     for (let i = 0; i < m('guns') * 3; i += 1) { const lon = (i / (m('guns') * 3)) * TAU, lat = i % 2 ? 0.95 : -0.95; k.tube(20, 27, 26, '#56606f', spot(lat, lon, R + 10), { axis: 'y', rot: upright(lat, lon), sides: 8 }); k.tube(4, 5, 74, '#2c2e34', spot(lat, lon, R + 52), { axis: 'y', rot: upright(lat, lon), sides: 6 }); }
     // 研究所：空を向いた皿
     for (let i = 0; i < m('lab'); i += 1) { const lat = 1.15, lon = 1.6 + i * 0.9; k.tube(38, 6, 22, '#dfe3ea', spot(lat, lon, R + 52), { axis: 'y', rot: upright(lat, lon), sides: 18 }); k.tube(5, 8, 46, '#6c7480', spot(lat, lon, R + 20), { axis: 'y', rot: upright(lat, lon), sides: 6 }); k.ball(4, '#8ce0ff', spot(lat, lon, R + 76), { glow: 1.6 }); }
-    this.extra.add(new THREE.Mesh(merge(k.solid), MATERIAL.giant), new THREE.Mesh(merge(k.glow), GLOW));
+    this.extra.add(new THREE.Mesh(shaded(merge(k.solid)), MATERIAL.giant), new THREE.Mesh(merge(k.glow), GLOW));
   }
   update(time) { this.core.material.uniforms.time.value = time * 0.4; }
 }

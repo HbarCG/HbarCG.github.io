@@ -21,10 +21,10 @@ export function hullMaterial(panel, windows = 0, options = {}, style = 0) {
   material.userData.lit = { value: windows };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.lit = material.userData.lit; shader.uniforms.style = { value: style };
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 surf; varying vec3 vSurf; varying vec3 vAt; varying vec3 vFace;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vFace = normal; vSurf = surf;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 surf; attribute float nook; varying float vNook; varying vec3 vSurf; varying vec3 vAt; varying vec3 vFace;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vFace = normal; vSurf = surf; vNook = nook;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-      uniform float lit; uniform int style; uniform mat3 normalMatrix; varying vec3 vSurf; varying vec3 vAt; varying vec3 vFace;
+      uniform float lit; uniform int style; uniform mat3 normalMatrix; varying float vNook; varying vec3 vSurf; varying vec3 vAt; varying vec3 vFace;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float n21(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -57,6 +57,16 @@ export function hullMaterial(panel, windows = 0, options = {}, style = 0) {
       vec3 axisU = way.x > 0.58 ? vec3(0, 0, 1) : vec3(1, 0, 0), axisV = way.y > 0.58 ? vec3(0, 0, 1) : vec3(0, 1, 0);
       float round = (1.0 - smoothstep(0.0, 0.035, near)) * smoothstep(0.03, 0.008, fat);
       panelTilt = (rim.x < rim.y ? axisU * sign(g.x - 0.5) : axisV * sign(g.y - 0.5)) * round * 0.4 + (axisU * (h21(id + 5.7) - 0.5) + axisV * (h21(id + 9.3) - 0.5)) * 0.07 * panelFar;
+      // 近くで見たときだけ：細い継ぎ目と、板のふちの鋲、薄いすり傷、登録番号らしい印
+      float close = clamp(1.25 - fat * 34.0, 0.0, 1.0); float fine = 1.0;
+      if (close > 0.0) {
+        vec2 small = g * cut.yx * vec2(3.0, 2.0), sg = fract(small); float pick = h21(id + floor(small) * 0.31 + 2.0); vec2 edge = min(sg, 1.0 - sg) / vec2(3.0, 2.0); float seam = smoothstep(0.0, 0.004 + fat * 0.8, min(edge.x, edge.y));
+        float bolt = smoothstep(0.011, 0.006, length(vec2(near - 0.03, (fract((rim.x < rim.y ? f.y / 1.6 : f.x) * 22.0) - 0.5) / 22.0)));
+        float scratch = smoothstep(0.93, 1.0, n21(uvp * vec2(90.0, 5.0) + h21(id) * 40.0)) * aged;
+        vec2 mark = (f - vec2(0.07, 0.8)) * vec2(60.0, 60.0 * 1.0); vec2 mc = floor(mark / vec2(4.0, 1.0)); vec2 mf = floor(mark) - mc * vec2(4.0, 0.0); float code = step(0.62, kind) * step(0.0, mark.x) * step(mark.x, 15.0) * step(0.0, mark.y) * step(mark.y, 5.0) * step(mf.x, 2.5) * step(0.42, h21(vec2(mf.x + mc.x * 5.0, mf.y) + id));
+        fine = mix(1.0, mix(0.72, 1.0, seam) * (0.94 + pick * 0.1), close); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.r > 0.25 ? vec3(0.05) : vec3(0.55), code * close * 0.75); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42), (scratch * 0.3 + bolt * 0.35) * close);
+        panelTilt += (axisU * (pick - 0.5) + axisV * (h21(id + floor(small) + 8.0) - 0.5)) * 0.05 * close;
+      }
       float vent = step(0.9, h21(id + 31.0)) * panelFar * step(0.12, g.x) * step(g.x, 0.88); vent *= smoothstep(0.35, 0.6, abs(fract(g.y * 5.0) - 0.5) * 2.0);
       grime = n21(flow * vec2(6.0, 0.8)) * 0.55 + n21(uvp * 2.1 + 7.0) * 0.45;
       chip = smoothstep(0.7, 0.8, n21(uvp * 11.0) * 0.5 + n21(uvp * 29.0) * 0.2 + (1.0 - smoothstep(0.0, 0.1, near)) * 0.3 + grime * 0.12) * aged * max(0.25, panelFar);
@@ -73,18 +83,26 @@ export function hullMaterial(panel, windows = 0, options = {}, style = 0) {
         diffuseColor.rgb = mix(diffuseColor.rgb, dye, clamp(ink, 0.0, 1.0) * show);
       }
       diffuseColor.rgb *= mix(1.0, 0.88 + panelTone * 0.2, panelFar) * mix(1.0, 0.6 + grime * 0.62, 0.25 + aged * 0.6) * (1.0 - vent * 0.7);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.28), chip * 0.7) * mix(0.42, 1.0, panelLine);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.28), chip * 0.7) * mix(0.42, 1.0, panelLine) * fine;
       if (lit > 0.0) {
-        vec2 w = uvp * vec2(9.0, 7.0); vec2 wi = floor(w), wf = fract(w); vec2 ww = fwidth(w);
-        float show = clamp(1.3 - max(ww.x, ww.y), 0.0, 1.0);
-        float open = step(1.0 - lit * (0.35 + n21(wi * 0.13) * 1.1), h21(wi + 3.0)) * step(way.y, 0.8);
-        float box = smoothstep(0.18, 0.3, wf.x) * smoothstep(0.18, 0.3, 1.0 - wf.x) * smoothstep(0.3, 0.4, wf.y) * smoothstep(0.3, 0.4, 1.0 - wf.y);
-        lamp = mix(vec3(1.0, 0.66, 0.32), vec3(0.7, 0.88, 1.0), step(0.8, h21(wi + 9.0))) * open * mix(0.1, box, show) * (1.2 + h21(wi + 5.0) * 2.4);
+        // 窓は、階ごとに並べる。灯る階と、灯る区画を決めてから、ひとつずつの窓を開ける
+        vec2 w = uvp * vec2(17.0, 9.0); vec2 wi = floor(w), wf = fract(w); vec2 ww = fwidth(w); float wide2 = max(ww.x, ww.y);
+        float show = clamp(1.5 - wide2 * 1.5, 0.0, 1.0);
+        float deck = h21(vec2(floor(wi.x / 23.0) * 3.1, wi.y + 11.0)), part = n21(vec2(wi.x * 0.11, wi.y * 0.37) + 5.0), lively = step(1.0 - lit * (0.7 + part * 2.2), deck) * step(0.3, part), stray = step(1.0 - lit * 0.14, h21(wi + 3.0));
+        float open = max(lively * step(0.26, h21(wi + 3.3)), stray) * step(way.y, 0.8);
+        float box = smoothstep(0.1, 0.26, wf.x) * smoothstep(0.1, 0.26, 1.0 - wf.x) * smoothstep(0.24, 0.36, wf.y) * smoothstep(0.24, 0.36, 1.0 - wf.y);
+        // 1つの窓が点より小さくなったら、灯る階をうっすら光らせるだけにする（ちらつかない）
+        float mean = lively * 0.3 * step(way.y, 0.8) * clamp(2.2 - ww.y * 1.1, 0.0, 1.0);
+        vec3 tone = mix(vec3(1.0, 0.66, 0.32), vec3(0.7, 0.88, 1.0), step(0.82, h21(vec2(floor(wi.x / 9.0), wi.y) + 9.0)));
+        lamp = tone * mix(mean * 0.8, open * box * (0.9 + h21(wi + 5.0) * 1.9), show);
       }`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vSurf.x > 0.0 ? vSurf.x : roughness;
       roughnessFactor = clamp(roughnessFactor + (panelTone - 0.5) * 0.16 * panelFar + (0.5 - grime) * 0.5 * aged - chip * 0.15, 0.05, 1.0);`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(vSurf.x > 0.0 ? vSurf.y : metalness, 0.85, chip);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + normalMatrix * panelTilt * faceDirection);')
+      // 奥まった所は暗く。まわりから回りこむ光を主に弱め、太陽の光は少しだけ弱める
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      { float open = 1.0 - vNook; reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open * open; reflectedLight.directDiffuse *= mix(1.0, open, 0.45); reflectedLight.directSpecular *= mix(1.0, open, 0.7); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lamp;');
   };
   material.customProgramCacheKey = () => `hull${panel}`;
@@ -215,9 +233,44 @@ export class Kit {
     for (let i = 0; i < n; i += 1) { const s = size * (0.4 + r() * 0.9); this.block(s * (0.5 + r()), s * 0.5, s * (0.6 + r() * 1.4), colors[Math.floor(r() * colors.length)], [cx + (r() - 0.5) * w, cy + (r() - 0.5) * h, cz + (r() - 0.5) * d], { surf: SURF.iron }); }
     return this;
   }
-  finish(material) { return { solid: merge(this.solid), glow: this.glow.length ? merge(this.glow) : null, material, engines: this.engines, guns: this.guns, turrets: this.turrets }; }
+  finish(material) { return { solid: shaded(merge(this.solid)), glow: this.glow.length ? merge(this.glow) : null, material, engines: this.engines, guns: this.guns, turrets: this.turrets }; }
 }
 
+// 奥まり具合（nook：0 は開けた所、1 に近いほど、まわりを部品に囲まれた所）を、頂点ごとに調べて付ける。
+// 形を粗います目に写し、頂点から外向きの11方向へ少しずつ進んで、何かに当たった割合をかぞえる。一度だけの計算
+const AROUND = Array.from({ length: 11 }, (_, i) => { const z = 0.34 + 0.64 * ((i + 0.5) / 11), d = Math.sqrt(1 - z * z), a = i * 2.39996; return [Math.cos(a) * d, Math.sin(a) * d, z]; });
+export function shaded(g) {
+  g = split(g); g.computeBoundingBox(); const { min, max } = g.boundingBox, size = Math.max(max.x - min.x, max.y - min.y, max.z - min.z), cell = size / 46, nx = Math.ceil((max.x - min.x) / cell) + 3, ny = Math.ceil((max.y - min.y) / cell) + 3, nz = Math.ceil((max.z - min.z) / cell) + 3, full = new Uint8Array(nx * ny * nz);
+  const p = g.attributes.position.array, n = g.attributes.normal.array, count = p.length / 3, nook = new Float32Array(count), slot = (x, y, z) => { const i = Math.floor((x - min.x) / cell) + 1, j = Math.floor((y - min.y) / cell) + 1, k = Math.floor((z - min.z) / cell) + 1; return i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : (k * ny + j) * nx + i; };
+  for (let i = 0; i < p.length; i += 9) {
+    const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2], s = Math.max(1, Math.ceil(Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz)) / cell * 1.3));
+    for (let a = 0; a <= s; a += 1) for (let b = 0; a + b <= s; b += 1) full[slot(p[i] + (ux * a + vx * b) / s, p[i + 1] + (uy * a + vy * b) / s, p[i + 2] + (uz * a + vz * b) / s)] = 1;
+  }
+  const seen = new Map();
+  for (let i = 0; i < count; i += 1) {
+    const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2], a = n[i * 3], b = n[i * 3 + 1], c = n[i * 3 + 2], key = ((((Math.round((x - min.x) / cell * 4) * 512 + Math.round((y - min.y) / cell * 4)) * 512 + Math.round((z - min.z) / cell * 4)) * 16 + Math.round(a * 4) + 4) * 16 + Math.round(b * 4) + 4) * 16 + Math.round(c * 4) + 4, old = seen.get(key);
+    if (old !== undefined) { nook[i] = old; continue; }
+    const k = c < -0.999 ? 0 : 1 / (1 + c), flat = c < -0.999, tx = flat ? 0 : 1 - a * a * k, ty = flat ? -1 : -a * b * k, tz = flat ? 0 : -a, sx = flat ? -1 : -a * b * k, sy = flat ? 0 : 1 - b * b * k, sz = flat ? 0 : -b; let sum = 0;
+    for (const [e, f, h] of AROUND) { const dx = tx * e + sx * f + a * h, dy = ty * e + sy * f + b * h, dz = tz * e + sz * f + c * h; for (let t = 0; t < 5; t += 1) { const far = cell * (0.9 + t), at = slot(x + a * cell * 1.1 + dx * far, y + b * cell * 1.1 + dy * far, z + c * cell * 1.1 + dz * far); if (at >= 0 && full[at]) { sum += 1 - t * 0.16; break; } } }
+    nook[i] = Math.min(0.9, sum / AROUND.length * 1.15); seen.set(key, nook[i]);
+  }
+  g.setAttribute('nook', new THREE.BufferAttribute(nook, 1)); return g;
+}
+// 長い三角を、辺のまん中で割る（影のつきかたが細かくなるように）。同じ辺は必ず同じ所で割れるので、すきまはできない。
+// 角は12個の数（位置・向き・色・肌）のまとまりとして pool にためて、番号で扱う
+function split(g, parts = 11) {
+  g.computeBoundingSphere(); const long = (g.boundingSphere.radius * 2 / parts) ** 2, names = ['position', 'normal', 'color', 'surf'], from = names.map((k) => g.attributes[k].array), count = from[0].length / 3, out = [], most = 60000; let pool = new Float32Array(count * 24), used = count;
+  for (let i = 0; i < count; i += 1) for (let j = 0; j < 4; j += 1) for (let k = 0; k < 3; k += 1) pool[i * 12 + j * 3 + k] = from[j][i * 3 + k];
+  const far = (a, b) => (pool[a * 12] - pool[b * 12]) ** 2 + (pool[a * 12 + 1] - pool[b * 12 + 1]) ** 2 + (pool[a * 12 + 2] - pool[b * 12 + 2]) ** 2;
+  const half = (a, b) => { if ((used + 1) * 12 > pool.length) { const wide = new Float32Array(pool.length * 2); wide.set(pool); pool = wide; } for (let k = 0; k < 12; k += 1) pool[used * 12 + k] = (pool[a * 12 + k] + pool[b * 12 + k]) / 2; used += 1; return used - 1; };
+  const cut = (a, b, c, deep) => {
+    const ab = far(a, b), bc = far(b, c), ca = far(c, a), top = Math.max(ab, bc, ca); if (top <= long || deep > 7 || out.length > most * 3) { out.push(a, b, c); return; }
+    if (top === ab) { const m = half(a, b); cut(a, m, c, deep + 1); cut(m, b, c, deep + 1); } else if (top === bc) { const m = half(b, c); cut(a, b, m, deep + 1); cut(a, m, c, deep + 1); } else { const m = half(c, a); cut(a, b, m, deep + 1); cut(m, b, c, deep + 1); }
+  };
+  for (let i = 0; i < count; i += 3) cut(i, i + 1, i + 2, 0);
+  const done = new THREE.BufferGeometry(); names.forEach((name, j) => { const data = new Float32Array(out.length * 3); for (let i = 0; i < out.length; i += 1) { const at = out[i] * 12 + j * 3, x = pool[at], y = pool[at + 1], z = pool[at + 2], l = j === 1 ? Math.hypot(x, y, z) || 1 : 1; data[i * 3] = x / l; data[i * 3 + 1] = y / l; data[i * 3 + 2] = z / l; } done.setAttribute(name, new THREE.BufferAttribute(data, 3)); });
+  g.dispose(); done.computeBoundingSphere(); return done;
+}
 export function merge(list) {
   const total = list.reduce((sum, g) => sum + g.attributes.position.count, 0);
   const out = new THREE.BufferGeometry();

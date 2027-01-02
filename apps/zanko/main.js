@@ -389,7 +389,7 @@ function openMenu(part = '') {
     if (id === 'title') { save(); location.reload(); return; }
     if (id === 'retry') { closePanel(); down('セブンが、時計を巻きもどす'); return; }
     if (id === 'music' || id === 'sfx') A.setLevel(id, (A.level(id) + 3) % 4); if (id === 'autofire') o.autofire = !(o.autofire ?? I.touch); if (id === 'easy') o.easy = !o.easy; if (id === 'invert') o.invert = !o.invert;
-    if (id === 'light') { o.light = !lightly(); world.light = o.light; world.scaleDown = 1; world.resize(innerWidth, innerHeight); }
+    if (id === 'light') { o.light = !lightly(); world.light = world.frugal = o.light; world.pace.reset(o.light ? 3 : 5); world.resize(innerWidth, innerHeight); }
     save(); openMenu();
   });
 }
@@ -533,6 +533,7 @@ async function begin(fresh) {
 function resize() { world.resize(innerWidth, innerHeight); H.resize(innerWidth, innerHeight); shiftView(); }
 function start() {
   try { world = new World($('stage'), lightly()); } catch (error) { console.error(error); $('title-body').innerHTML = '<p>このブラウザでは3Dを表示できませんでした。別のブラウザで開いてみてください。</p>'; return; }
+  world.frugal = s.opts.light === true;   // 設定で「軽い描画」を選んだとき（描画が切れたあとも）は、細かさの上限も下げる
   world.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   H.setup($('marks')); I.setup($('marks'), $('stick'), onKey, tapTarget); D.setup(game); C.setup(game); S.reveal(s); hook(); document.body.classList.toggle('touch', I.touch);
   resize(); addEventListener('resize', resize);

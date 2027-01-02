@@ -56,7 +56,7 @@ export const sprite = (map, color, size, opacity = 1) => {
 
 const KINDS = { gas: 0, rock: 1, ocean: 2, city: 3, ice: 4 };
 const ROUND = 'varying vec3 p; varying vec3 n; varying vec3 v; void main() { p = position; n = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); v = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }';
-// 惑星の表面を描く。rough = 0 で色（a には、海の照り 0〜0.5 と、街の灯り 0.5〜1 を入れる）、rough = 1 で起伏の向き
+// 惑星の表面を描く。rough = 0 で色（a は、0 が照る海、0.5 がふつうの地面、1 が明るい街の灯り）、rough = 1 で起伏の向き
 const SURFACE = `${NOISE}
   uniform vec3 a, b, c; uniform float kind, rough, seed; varying vec3 d;
   float ridge(vec3 q) { float s = 0.0, k = 0.5; for (int i = 0; i < 5; i++) { s += k * (1.0 - abs(noise(q) * 2.0 - 1.0)); q = q * 2.1 + 5.3; k *= 0.5; } return s; }
@@ -78,7 +78,7 @@ const SURFACE = `${NOISE}
       float cloud = 0.0; if (kind > 1.5 && kind < 2.5) { vec3 k = q * vec3(1.0, 1.7, 1.0); vec3 r = vec3(fbm(k * 2.0 + 3.0), fbm(k * 2.0 + 8.0), fbm(k * 2.0 + 1.0)); cloud = smoothstep(0.5, 0.74, fbm(k * 3.1 + r * 2.1)); }
       gl_FragColor = vec4(mix(m, q, cloud) * 0.5 + 0.5, cloud); return;
     }
-    vec3 tint; float mask = 0.0;
+    vec3 tint; float mask = 0.5;
     if (kind < 0.5) {
       // 雲の帯。渦でゆがませる
       vec3 r = vec3(fbm(q * vec3(2.0, 5.0, 2.0) + seed), fbm(q * vec3(3.0, 9.0, 3.0) + seed + 4.0), 0.0); float y = q.y + (r.x - 0.5) * 0.16 + (r.y - 0.5) * 0.07;
@@ -92,24 +92,26 @@ const SURFACE = `${NOISE}
       vec3 sea = a * (0.28 + smoothstep(0.34, 0.56, h) * 0.75) + vec3(0.02, 0.12, 0.12) * smoothstep(0.5, 0.56, h);
       vec3 green = mix(b * 0.55, b, hill); green = mix(green, c, smoothstep(0.6, 0.7, h + (hill - 0.5) * 0.12)); green = mix(green, vec3(0.86, 0.9, 0.95), smoothstep(0.86, 0.94, abs(q.y) + (hill - 0.5) * 0.2));
       tint = mix(sea, green, dry); float town = dry * smoothstep(0.66, 0.85, noise(q * 120.0)) * smoothstep(0.5, 0.62, fbm(q * 7.0 + 2.0));
-      mask = town > 0.1 ? 0.5 + town * 0.3 : (1.0 - dry) * 0.49;
+      mask = dry * 0.5 + town * 0.3;
     } else if (kind < 3.5) {
       float h = fbm(q * 4.0 + seed); vec3 g = abs(fract(q * 30.0) - 0.5); vec3 k = abs(fract(q * 9.0 + 0.2) - 0.5); float road = 1.0 - smoothstep(0.0, 0.05, min(g.x, min(g.y, g.z))); float main = 1.0 - smoothstep(0.0, 0.03, min(k.x, min(k.y, k.z)));
       float dense = smoothstep(0.36, 0.62, fbm(q * 5.0 + 3.0)); float block = hash(floor(q * 130.0)); tint = mix(b, a, smoothstep(0.3, 0.65, h)) * (0.65 + block * 0.5 * dense + road * 0.2);
       mask = 0.5 + 0.5 * clamp((road * 0.3 + main * 0.7 + step(0.72, block) * 0.75) * dense, 0.0, 1.0);
     } else {
-      float h = height(q); float line = ridge(q * 4.0 + seed); float crack = smoothstep(0.86, 0.95, line); tint = mix(a, c, smoothstep(0.2, 0.42, h)); tint = mix(tint, b * 0.7, crack * 0.85); tint *= 0.75 + fbm(q * 22.0) * 0.5; mask = 0.12;
+      float h = height(q); float line = ridge(q * 4.0 + seed); float crack = smoothstep(0.86, 0.95, line); tint = mix(a, c, smoothstep(0.2, 0.42, h)); tint = mix(tint, b * 0.7, crack * 0.85); tint *= 0.75 + fbm(q * 22.0) * 0.5; mask = 0.38;
     }
     gl_FragColor = vec4(tint, mask);
   }`;
 // 毎回の描画。焼いた絵に、太陽の光と大気のふちを足すだけ
-const PLANET = `uniform samplerCube skin, shape; uniform vec3 rim, sun, light, town; uniform float air; varying vec3 p; varying vec3 n; varying vec3 v; uniform mat3 turn;
+const PLANET = `${NOISE} uniform samplerCube skin, shape; uniform vec3 rim, sun, light, town; uniform float air; varying vec3 p; varying vec3 n; varying vec3 v; uniform mat3 turn;
   void main() {
     vec3 q = normalize(p); vec4 s = textureCube(skin, q), h = textureCube(shape, q); vec3 N = normalize(n), V = normalize(v), m = normalize(turn * (h.rgb * 2.0 - 1.0));
+    // 焼いた絵より細かい模様は、その場で足す（大きく見えるときだけ目に入る）
+    float near = clamp(1.4 - length(fwidth(q)) * 110.0, 0.0, 1.0), fine = near > 0.0 ? noise(q * 70.0) * 0.6 + noise(q * 190.0) * 0.4 : 0.5; s.rgb *= 1.0 + (fine - 0.5) * 0.5 * near; h.a = smoothstep(0.0, 1.0, clamp(h.a + (fine - 0.5) * 0.55 * near * smoothstep(0.02, 0.3, h.a) * (1.0 - h.a * 0.6), 0.0, 1.0));
     float day = dot(N, sun), bump = dot(m, sun); float soft = smoothstep(-0.1, 0.2, day); float lit = max(0.0, mix(bump, day, 0.25)) * soft;
     vec3 warm = mix(vec3(1.0, 0.42, 0.18), vec3(1.0), smoothstep(-0.05, 0.38, day)); vec3 base = mix(s.rgb, vec3(0.86, 0.88, 0.9), h.a * 0.92);
     vec3 color = base * light * warm * lit * 1.02 + base * rim * 0.006;
-    float shine = s.a < 0.5 ? s.a * 2.0 * (1.0 - h.a) : 0.0; vec3 H = normalize(sun + V); color += light * shine * soft * (pow(max(dot(m, H), 0.0), 90.0) * 1.6 + pow(max(dot(N, H), 0.0), 9.0) * 0.07);
+    float shine = max(0.0, 1.0 - s.a * 2.0) * (1.0 - h.a); vec3 H = normalize(sun + V); color += light * shine * soft * (pow(max(dot(m, H), 0.0), 90.0) * 1.6 + pow(max(dot(N, H), 0.0), 9.0) * 0.07);
     float night = max(0.0, s.a * 2.0 - 1.0) * (1.0 - h.a); color += town * night * night * (1.0 - smoothstep(-0.16, 0.12, day)) * 2.6;
     float edge = 1.0 - max(dot(N, V), 0.0); color = mix(color, rim * light * warm * 0.75, air * pow(edge, 2.6) * smoothstep(-0.22, 0.45, day) * 0.85);
     gl_FragColor = vec4(color, 1.0);

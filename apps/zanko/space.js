@@ -1,6 +1,8 @@
 // AFTERGLOW：宇宙の中で起きることすべて（飛行・戦い・味方と敵の動き・岩・荷・自動航行・カメラ）。
 // お金や物語のことは知らず、起きたことを hooks で知らせるだけ。
 import * as THREE from './three.module.min.js';
+import { Pace } from './pace.js';
+import { Bustle } from './bustle.js';
 import { SYSTEMS, CRAFT, PILOTS, TRAIT, HULLS, PEOPLES } from './data.js';
 import { shipStats, pilotSkill, foesOf, friendsOf, isHostile, isFriend } from './state.js';
 import { pickMaker } from './finds.js';
@@ -78,13 +80,15 @@ export class World {
     this.crafts = []; this.missiles = []; this.crates = []; this.finds = []; this.rocks = []; this.places = new THREE.Group(); this.scene.add(this.places);
     this.time = 0; this.shake = 0; this.cam = { pos: new V3(), look: new V3(), up: new V3(0, 1, 0), turn: 0 };
     this.hooks = {}; this.wars = new Set(); this.order = 'free'; this.view = 'chase'; this.warp = 0; this.warpGoal = 0; this.calm = false; this.peace = 0;
-    this.ratio = 1; this.pace = 16; this.scaleDown = 1;
+    this.ratio = 1; this.pace = new Pace(light ? 3 : 5);
   }
 
   resize(w, h) {
     this.w = w; this.h = h;
-    const ratio = Math.min(devicePixelRatio || 1, this.light ? 1.5 : 1.75) * this.scaleDown;
-    this.ratio = ratio; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false); this.post.resize(Math.round(w * ratio), Math.round(h * ratio));
+    // 中で描く絵の細かさ（ratio）だけを、重さにあわせて変え、仕上げで画面（skin）へ引きのばす。とても重いときは、画面のほうも粗くする
+    const full = Math.min(devicePixelRatio || 1, this.frugal ? 1.5 : 2), ratio = full * this.pace.scale, skin = this.pace.scale < 0.6 ? full * 0.75 : full;
+    if (this.full !== `${w},${h},${skin}`) { this.full = `${w},${h},${skin}`; this.renderer.setPixelRatio(skin); this.renderer.setSize(w, h, false); }
+    this.ratio = ratio; this.post.resize(Math.round(w * ratio), Math.round(h * ratio));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.sparks.points.material.uniforms.zoom.value = (h * ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
   }
@@ -117,11 +121,15 @@ export class World {
     this.glowSheet = gateSheet(); this.gateGroup.add(this.glowSheet);
     this.stationGroup.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow = o.receiveShadow = true; });
     this.places.add(this.stationGroup, this.gateGroup);
+    this.bustle?.drop(); this.bustle = this.busy(station.model) ? new Bustle(this.stationGroup, this.station.r, { color: PEOPLES[this.system.people]?.color || '#ffd9a0', many: this.light ? 12 : 18, beams: this.system.people ? 0 : 2 }) : null;
     this.makeBelt();
     this.peaceTime();
     this.encounterT = rand(18, 34); this.trafficT = 2; this.baseCool = 0; this.calm = false;
     this.camera.clearViewOffset();
   }
+
+  // 人のいない所（廃墟や、だれも知らない観測所）は、にぎわわない
+  busy(model) { return model !== 'listening'; }
 
   makeBelt() {
     const { belt, rocks = 1 } = this.system;
@@ -241,7 +249,7 @@ export class World {
     this.drawSight();
     this.moveCamera(dt);
     this.sky.update(this.camera, this.time, dt, this.ratio * Math.max(0.8, this.h / 900));
-    this.cradle?.update(this.time);
+    this.cradle?.update(this.time); this.bustle?.update(this.time);
     this.bolts.draw(); this.sparks.update(dt); this.flashes.update(dt);
     this.dust.mesh.visible = this.view === 'chase';
     if (this.player) this.dust.update(this.camera.position, this.player.vel);
@@ -253,11 +261,8 @@ export class World {
     this.post.render(this.scene, this.camera, this.player?.isPlayer && !this.player.dead && this.view === 'chase' ? clamp(0.9 - this.player.hpRate * 2.4, 0, 0.8) * (0.75 + Math.sin(this.time * 5) * 0.25) : 0);
   }
 
-  // 1秒より短い間隔で呼ばれる。重いときは画面の細かさを下げる
-  watchPace(ms) {
-    this.pace = this.pace * 0.97 + Math.min(ms, 120) * 0.03;
-    if (this.pace > 27 && this.scaleDown > 0.55) { this.scaleDown *= 0.85; this.pace = 20; this.resize(this.w, this.h); }
-  }
+  // 1コマごとに呼ばれる。重ければ粗く、余力があれば細かくする（pace.js）
+  watchPace(ms) { if (this.pace.tick(ms)) this.resize(this.w, this.h); }
 
   // 造船所で選んだ船を、港の前に浮かべて見せる。null で片づける
   showShip(hull) {
