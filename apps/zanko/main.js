@@ -1,0 +1,418 @@
+// 残光航路：全体の進行（題・飛行・跳躍・入港・物語の段取り・保存）。
+import * as THREE from './three.module.min.js';
+import { SYSTEMS, GOODS, PILOTS, HULLS, TRADE, MODULES, hops } from './data.js';
+import * as S from './state.js';
+import { World } from './space.js';
+import { Mission } from './mission.js';
+import { CHAPTERS, OPENING, ENDING, MURMURS } from './story.js';
+import * as I from './input.js';
+import * as H from './hud.js';
+import * as T from './talk.js';
+import * as D from './dock.js';
+import * as A from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const num = (n) => Math.round(n).toLocaleString('ja-JP');
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+let s = S.readSave();
+const saved = Boolean(s);
+if (!s) s = S.newGame();
+T.setWiped(() => s.flags.record === 'open');
+
+let mode = 'title';         // title / space / jump / dock / scene / down
+let paused = false, held = false, world, mission = null, carry = null, hits = [], sites = [], nearKind = null, route = null, murmurAt = 60, spoken = [], saveT = 0, customs = null, blocked = 0, raiders = null;
+const lightly = () => s.opts.light ?? I.touch;
+
+const game = {
+  get s() { return s; }, get world() { return world; }, get mission() { return mission; },
+  toast: T.toast, save, goal, talkHere, openMap, openMenu, leave: () => leave(),
+  openBase() { S.openBase(s); T.toast('揺籃が、あなたの港になった', 'good'); },
+  join(id) {
+    if (s.pilots[id]) return;
+    s.pilots[id] = { xp: 500 };
+    // 自分の船に乗ってやって来る
+    const ship = S.makeShip(s.nextUid, id === 'lise' ? 'shirasagi' : 'hayate'); s.nextUid += 1;
+    Object.assign(ship.fit, { gun: 'pulse3', shield: 'shield3', engine: 'engine3', plate: 'plate3' }); ship.name = id === 'lise' ? 'リーゼの白い機体' : 'イリヤのハヤテ'; ship.pilot = id; s.ships.push(ship);
+    S.setRole(s, ship, 'wing'); T.toast(`${PILOTS[id].name}が仲間になった`, 'good');
+  },
+  async ending() {
+    s.flags.arrived = true; s.base.pop = Math.max(s.base.pop, 9040); save();
+    D.close(); A.setHush(true); await T.pages(ENDING, { last: true }); A.setHush(false);
+    T.toast('物語は終わり、航路はつづく', 'good');
+  },
+};
+
+function save() { if (mode === 'title') return; s.savedAt = Date.now(); if (world?.player && mode === 'space') S.activeShip(s).hp = Math.max(0.05, world.player.hpRate); S.store(s); }
+
+// ─────────────────────────────── 物語
+
+const stageNow = () => CHAPTERS[s.story.ch]?.stages[s.story.stage];
+const tally = () => ({ baseLevel: S.baseLevel(s), wings: S.wings(s).length, guards: s.ships.filter((o) => o.role === 'guard' && o.pilot).length });
+function goal() {
+  const chapter = CHAPTERS[s.story.ch], stage = stageNow(); if (!stage) return null;
+  const need = stage.need?.(s, tally()) || '';
+  return { no: chapter.no, title: chapter.title, text: need || stage.goal, hint: stage.hint, need, type: stage.type, system: need ? null : stage.at, here: !need && stage.type === 'dock' && s.place.docked && s.place.system === stage.at, stage };
+}
+function advance() {
+  s.story.stage += 1; s.story.phase = 0;
+  if (s.story.stage >= CHAPTERS[s.story.ch].stages.length) { s.story.ch += 1; s.story.stage = 0; }
+  save();
+}
+async function openChapter() { if (s.story.stage) return; const c = CHAPTERS[s.story.ch]; T.chapterCard(c.no, c.title); await sleep(2700); }
+
+async function talkHere() {
+  const g = goal(); if (!g?.here || mode !== 'dock') return;
+  mode = 'scene'; D.close(); await openChapter();
+  await T.scene(g.stage.talk(s), s.flags, pay);
+  if (g.stage.reward) pay(g.stage.reward.money);
+  await g.stage.then?.(s, game);
+  advance(); mode = 'dock'; D.open();
+  const next = goal(); if (next) T.toast(next.text);
+}
+
+const missionUi = {
+  say: (who, text, tip) => T.comm(who, text, tip), objective: (text) => { $('objective').dataset.mission = text; paintObjective(); }, quiet: (on) => { A.setHush(on); document.body.classList.toggle('quiet', on); },
+  pay, sound: (name) => A.cue(name), hold: (on) => { held = on; if (world.player) world.player.proof = on; document.body.classList.toggle('held', on); },
+  choice: (list, done) => { paused = true; I.release(); T.choice(list, (i) => { paused = false; done(i); }); },
+};
+async function startMission(stage) {
+  world.stopCruise(); route = null;
+  mission = new Mission(world, s, missionUi, I.touch); const mine = mission;
+  if (!s.story.stage) { const c = CHAPTERS[s.story.ch]; T.chapterCard(c.no, c.title); }
+  missionUi.objective(stage.goal);
+  const result = await mission.run(stage.run);
+  if (mission === mine) mission = null;
+  $('objective').dataset.mission = '';
+  if (result !== 'done') return;
+  advance(); A.cue('ring');
+  const next = goal(); if (next) { T.toast(next.text); } paintObjective();
+}
+function pay(n) { s.money += n; A.cue('coin'); T.toast(`+${num(n)}`, 'good'); }
+
+// ─────────────────────────────── 宇宙へ出る・門をくぐる・港に入る
+
+const mates = (role) => s.ships.filter((o) => o.role === role && o.pilot && o.uid !== s.active);
+function enterSpace(from, near = null) {
+  const id = s.place.system; s.place.docked = false;
+  if (world.id !== id || !world.station) world.enter(id, s); else world.clear();
+  world.wars = new Set(['pirate|you', 'pirate|gov', 'pirate|league', 'pirate|civil', 'pirate|ally', 'feral|you', 'feral|ally']); world.calm = false; world.encounterT = 20 + Math.random() * 20;
+  const ship = S.activeShip(s);
+  const player = world.launch(ship, { from, wings: mates('wing').slice(0, S.wingMax(s)), guards: id === 'yuran' ? mates('guard') : [] });
+  if (carry) { player.hp = Math.min(player.maxHp, carry.hp); player.sh = Math.min(player.maxSh, carry.sh); player.missiles = carry.missiles; carry = null; }
+  if (near) { const head = near.clone().sub(world.station.pos).normalize(); player.pos.copy(near).addScaledVector(head, 950); player.look(head.negate()); world.crafts.forEach((c) => { if (c.ai === 'wing') c.pos.copy(player.pos).add(world.slotOf(c.slot)); }); world.cam.pos.copy(player.pos).addScaledVector(head, -40); }
+  world.cradle?.set(s.base?.mods || {}, s.base?.pop || 0);
+  hits = []; customs = null; raiders = null; held = false; paused = false; mode = 'space';
+  if (!s.visited.includes(id)) { s.visited.push(id); T.toast(`${SYSTEMS[id].name}　${SYSTEMS[id].line}`); }
+  placeJobs(); show('space'); D.close(); paintObjective(); save();
+}
+const show = (name) => { document.body.dataset.mode = name; };
+
+// 受けている賞金首を、この宙域のどこかに置く
+function placeJobs() {
+  sites = [];
+  for (const job of s.jobs.filter((j) => j.kind === 'bounty' && j.system === s.place.system)) {
+    let at; do { at = new THREE.Vector3((Math.random() - 0.5) * 6400, (Math.random() - 0.5) * 700, -500 - Math.random() * 3800); } while (at.distanceTo(world.station.pos) < 1700 || at.distanceTo(world.gate.pos) < 1700 || at.distanceTo(world.belt.pos) < 1300);
+    const pack = `job${job.id}`, bosses = [];
+    for (let i = 0; i < (job.twin ? 2 : 1); i += 1) { const c = world.spawn(job.model, { at: at.clone().add(new THREE.Vector3(i * 60, 0, 0)), level: job.level, name: job.twin ? ['ラウ', 'リウ'][i] : job.name, hull: 1.7, home: at }); Object.assign(c, { asleep: true, pack, job, boss: true, wake: 1000 }); bosses.push(c); }
+    for (const c of world.pack(Math.min(5, 1 + Math.floor(job.level / 2)), { at, level: Math.max(1, job.level - 1) })) Object.assign(c, { asleep: true, pack, home: at.clone(), wake: 900 });
+    sites.push({ job, pos: at, bosses });
+  }
+}
+
+async function jumpTo(id) {
+  if (mode !== 'space' || mission || id === s.place.system) return;
+  if (world.hostiles(900).length) { T.toast('敵が近くて、門を開けない', 'bad'); return; }
+  const cost = Math.min(s.money, hops(s.place.system, id) * TRADE.fuel);
+  endRaid(); mode = 'jump'; I.release(); route = null; D.clearPick(); T.closeComm();
+  const p = world.player; carry = { hp: p.hp, sh: p.sh, missiles: p.missiles }; S.activeShip(s).hp = p.hpRate;
+  A.cue('jump'); world.warpGoal = 1; await sleep(1500);
+  s.money -= cost; s.place.system = id; s.stats.jumps += 1;
+  mode = 'space'; enterSpace('gate'); mode = 'jump'; world.warp = 1; await sleep(500); world.warpGoal = 0; await sleep(300); mode = 'space';
+}
+
+function leave(then = null) {
+  D.close(); mode = 'jump'; fade(async () => { world.cam.turn = 0; enterSpace('station'); D.clearPick(); then?.(); });
+}
+async function fade(during) { $('fade').classList.add('on'); await sleep(420); await during(); await sleep(80); $('fade').classList.remove('on'); }
+
+function dock() {
+  if (mode !== 'space' || mission) return;
+  endRaid(); const ship = S.activeShip(s); ship.hp = Math.max(0.05, world.player.hpRate); carry = null; I.release(); T.closeComm(); route = null; mode = 'jump'; A.cue('charge');
+  fade(async () => { arrive(); });
+}
+function arrive() {
+  s.place.docked = true; world.clear(); world.view = 'dock'; world.cradle?.set(s.base?.mods || {}, s.base?.pop || 0); show('dock'); H.clear(); shiftView();
+  S.remember(s, s.place.system);
+  for (const job of S.deliverJobs(s, s.place.system)) { T.toast(`配達おわり：${job.name} +${num(job.pay)}`, 'good'); A.cue('coin'); }
+  mode = 'dock'; save(); D.open(); const g = goal(); if (g?.here) talkHere();
+}
+// 港の画面に隠れないよう、景色を寄せる
+function shiftView() { const c = world.camera, w = innerWidth, h = innerHeight; if (world.view !== 'dock') { c.clearViewOffset(); return; } if (w > h && w > 820) c.setViewOffset(w, h, Math.min(620, w * 0.5) / 2, 0, w, h); else c.setViewOffset(w, h, 0, h * 0.37, w, h); }
+
+// ─────────────────────────────── 撃墜された
+
+function down(reason) {
+  if (mode === 'down') return;
+  const wasMission = Boolean(mission); mode = 'down'; I.release(); endRaid(); mission?.abort(); mission = null; T.closeComm();
+  setTimeout(() => {
+    if (wasMission) { panel(`<h2>${reason || 'カササギは、航行不能になった'}</h2><p>七号が、少し前の記録から針路を引きなおしている。</p><div class="row"><button type="button" class="main" data-id="again">もう一度</button><button type="button" data-id="port">港へ戻って立てなおす</button></div>`, (id) => { closePanel(); S.activeShip(s).hp = 1; carry = null; if (id === 'again') { const stage = stageNow(); fade(async () => enterSpace('station', stage.spot === 'launch' ? null : new THREE.Vector3(...stage.spot))); } else rescue(false); }, true); return; }
+    const cost = Math.min(4000, Math.round(s.money * 0.08)), lost = {};
+    for (const [good, n] of Object.entries(s.cargo)) if (GOODS[good]) { const k = Math.ceil(n / 2); S.takeCargo(s, good, k); lost[good] = k; }
+    s.money -= cost; s.stats.lost += 1;
+    panel(`<h2>撃墜された</h2><p>救難艇に拾われ、近くの港へ運ばれた。</p><p class="note">救難の費用 ${num(cost)}${Object.keys(lost).length ? `　失った荷 ${Object.entries(lost).map(([g, n]) => `${GOODS[g].name}${n}`).join('、')}` : ''}</p><div class="row"><button type="button" class="main" data-id="ok">港で目をさます</button></div>`, () => { closePanel(); S.activeShip(s).hp = 0.6; rescue(); }, true);
+  }, 1700);
+}
+function rescue() { if (s.place.system === 'mimi') { s.place.system = 'ordona'; } fade(async () => { if (world.id !== s.place.system) world.enter(s.place.system, s); arrive(); }); }
+
+// ─────────────────────────────── 揺籃への襲撃
+
+function beginRaid() {
+  const { base } = s; base.raid.here = true;
+  const many = Math.round(3 + base.raid.power * 0.9), level = Math.min(9, 2 + Math.round(base.raid.power * 0.55));
+  const at = world.station.pos.clone().add(new THREE.Vector3(500, 200, 1700));
+  raiders = world.pack(many, { at, level }); raiders.forEach((c) => { c.sight = 4000; }); T.comm('nana', `海賊の船団です。${many}隻。揺籃を守ってください。`); A.cue('alarm');
+}
+function endRaid() { if (!s.base?.raid?.here) return; const left = raiders ? raiders.filter((c) => !c.dead).length / raiders.length : 0; s.base.raid.power *= left; S.settleRaid(s, tell, left === 0 ? true : null); raiders = null; }
+const tell = (text, kind, event) => { T.toast(text, kind); if (event === 'raid') A.cue('alarm'); if (event === 'build') { A.cue('ring'); world.cradle?.set(s.base.mods, s.base.pop); } };
+
+// ─────────────────────────────── 宇宙で起きたことの知らせを受ける
+
+function hook() {
+  const loud = (at) => (at ? Math.min(1, 130 / (at.distanceTo(world.camera.position) + 60)) : 1);
+  world.hooks = {
+    sound: (name, extra) => (extra?.isVector3 ? A.cue(name, loud(extra)) : A.cue(name, 1, extra)),
+    say: (text) => T.toast(text),
+    hit: (kind) => { A.cue(kind); const from = world.player.by?.pos; if (from) { hits.push({ from: from.clone(), age: 0, shield: kind === 'shield' }); if (hits.length > 6) hits.shift(); } if (kind === 'hull' && navigator.vibrate) navigator.vibrate(25); },
+    proof: () => { if (performance.now() - blocked > 4000) { blocked = performance.now(); T.toast('防壁に守られていて、効かない'); } },
+    mined: (n) => { s.stats.mined += n; },
+    woke: (c) => { const boss = world.crafts.find((o) => o.pack === c.pack && o.boss); if (boss) { T.comm(null, pick(['懸賞金が目当てか。高くつくぜ。', 'また稼ぎにきたのが一人。墓場は広いよ。', '名前を読みあげる手間がはぶけたな。', '組合の犬か。首輪が似合ってる。']), null, { name: boss.name, face: 'doga' }); world.target = boss; } },
+    loot: (load) => {
+      if (load.money) { s.money += load.money; A.cue('coin'); T.toast(`+${num(load.money)}`, 'good'); return true; }
+      const n = S.addCargo(s, load.good, load.n); if (!n) { T.toast('船倉がいっぱい', 'bad'); return false; } A.cue('loot'); T.toast(`${GOODS[load.good].name} +${n}`); return true;
+    },
+    encounter,
+    dead: (c, by) => {
+      if (c.isPlayer) { down(); return; }
+      if (c.mate) { T.toast(`${c.name}が撃墜された。脱出は確認`, 'bad'); const fix = Math.min(s.money, Math.round(HULLS[c.ship.hull].price * 0.02)); s.money -= fix; return; }
+      const mine = by?.isPlayer || by?.mate; if (c.fixed) return;
+      if (mine || c.boss) {
+        s.stats.kills += 1;
+        if (c.side === 'pirate' || c.side === 'feral') { const n = Math.round((c.level || 1) * 45 * (0.7 + Math.random() * 0.7) * (c.size || 1)); world.crate(c.pos.clone(), { money: n }); if (Math.random() < 0.3) world.crate(c.pos.clone(), { good: pick(['metal', 'parts', 'wares', 'food', 'medicine']), n: 1 + Math.floor(Math.random() * 3) }); }
+      }
+      if (by?.mate) { s.pilots[by.pilot].xp += 5 * PILOTS[by.pilot].learn; if (Math.random() < 0.4 && !mission) T.comm(null, PILOTS[by.pilot].kill, null, PILOTS[by.pilot]); }
+      if (c.side === 'pirate') for (const job of s.jobs.filter((j) => j.kind === 'sweep' && j.system === s.place.system && mine)) { job.done += 1; if (job.done >= job.want) { S.finishJob(s, job); pay(job.pay); T.toast(`依頼おわり：${job.name}`, 'good'); s.money -= job.pay; } }
+      const site = sites.find((o) => o.bosses.includes(c));
+      if (site && site.bosses.every((b) => b.dead)) { sites = sites.filter((o) => o !== site); S.finishJob(s, site.job); A.cue('chapter'); T.toast(`${site.job.name}を討ちとった +${num(site.job.pay)}`, 'good'); save(); }
+      if (s.base?.raid?.here && raiders?.every((r) => r.dead)) endRaid();
+    },
+  };
+}
+
+// 道すがらの出来事：待ち伏せ・襲われている船・臨検
+function encounter() {
+  const { law, level } = world.system, p = world.player;
+  if (mission) return;
+  const banned = Object.keys(s.cargo).some((g) => GOODS[g]?.banned) && !p.stats.veil;
+  if (banned && Math.random() < law) { inspect(); return; }
+  const strength = Math.max(1, Math.round(level + Math.random() * 1.2 - 0.6 + Math.min(2, s.story.ch * 0.25) - (s.story.ch < 3 ? 0.6 : 0)));
+  if (Math.random() < 0.42) {
+    const ship = world.spawn('hauler', { at: p.pos.clone().addScaledVector(p.fwd, 1300).add(new THREE.Vector3(200, 60, 0)), side: 'civil', ai: 'travel', level: strength + 1 }); ship.course = world.station.pos.clone();
+    const pack = world.pack(2 + (strength > 3 ? 1 : 0), { at: ship.pos.clone().add(new THREE.Vector3(160, 40, 120)), level: strength }); pack.forEach((c) => { c.goalFixed = ship; });
+    T.comm(null, '襲われている！　だれでもいい、助けてくれ！', null, { name: '貨物船', face: 'scarf' });
+    const thank = setInterval(() => { if (mode !== 'space' || ship.dead) { clearInterval(thank); return; } if (pack.every((c) => c.dead)) { clearInterval(thank); const n = 250 + strength * 220; pay(n); T.comm(null, '恩に着る。少ないが、受け取ってくれ。', null, { name: '貨物船', face: 'scarf' }); } }, 1000);
+  } else { world.pack(2 + Math.floor(Math.random() * (strength > 2 ? 3 : 2)), { level: strength }); if (Math.random() < 0.6) T.comm('nana', pick(s.flags.record === 'open' ? ['敵性反応です。', '識別信号のない船、接近中。'] : ['お客様です。歓迎の準備を。', '海賊です。こちらの積荷に、ご興味がおありのようです。', '反応あり。友好的とは言いがたい角度です。'])); A.cue('alarm'); }
+}
+function inspect() {
+  const p = world.player; customs = Array.from({ length: 2 }, (_, i) => world.spawn('guard', { at: p.pos.clone().addScaledVector(p.fwd, 420).add(new THREE.Vector3(i * 70 - 35, 30, 0)), side: 'gov', ai: 'still', level: 4 }));
+  world.stopCruise(); paused = true; T.comm(null, '総督府の臨検だ。機関を止めて、船倉を開けろ。', null, { name: '巡察隊', face: 'officer' }); I.release();
+  T.choice(['禁制の荷を渡す（罰金つき）', '振りきって逃げる'], (i) => {
+    paused = false;
+    if (i === 0) { let fine = 0; for (const g of Object.keys(s.cargo)) if (GOODS[g]?.banned) { fine += s.cargo[g] * 30; S.takeCargo(s, g, s.cargo[g]); } s.money = Math.max(0, s.money - fine); T.toast(`荷を没収された。罰金 ${num(fine)}`, 'bad'); customs.forEach((c) => world.retreat(c)); } else { world.war('gov', 'you'); world.war('gov', 'ally'); customs.forEach((c) => { c.ai = 'fighter'; }); T.comm(null, '逃がすな！', null, { name: '巡察隊', face: 'officer' }); }
+  });
+}
+
+// ─────────────────────────────── 行き先
+
+function places() {
+  const list = [], g = goal(), { station, gate, belt } = world;
+  if (mission) return list;
+  if (g?.type === 'space' && g.system === s.place.system && g.stage.spot !== 'launch') list.push({ kind: 'story', label: '任務の現場', note: g.text, pos: new THREE.Vector3(...g.stage.spot), r: 0 });
+  for (const site of sites) list.push({ kind: 'job', label: site.job.name, note: '賞金首', pos: site.bosses.find((b) => !b.dead)?.pos || site.pos, r: 700 });
+  list.push({ kind: 'dock', label: station.name, note: g?.system === s.place.system && g.type === 'dock' ? g.text : '入港して、売り買いや修理をする', pos: station.pos, r: station.r });
+  list.push({ kind: 'belt', label: '小惑星帯', note: '岩を撃って、鉱石や鉄材を掘る', pos: belt.pos, r: 500 });
+  list.push({ kind: 'gate', label: '門', note: 'ほかの星系へ跳ぶ（星図を開く）', pos: gate.pos, r: gate.r });
+  return list;
+}
+function openNav() {
+  if (mode !== 'space' || paused) return;
+  if (mission) { T.toast('任務のとちゅう'); return; }
+  const list = places();
+  panel(`<h2>行き先</h2><ul class="nav">${list.map((o, i) => `<li><button type="button" data-id="${i}"><b>${o.label}</b><small>${o.note}</small><span>${(o.pos.distanceTo(world.player.pos) / 1000).toFixed(1)}km</span></button></li>`).join('')}</ul>`, (id) => { closePanel(); if (id === 'close') return; go(list[+id]); });
+}
+function go(o) {
+  if (!o) return;
+  if (o.kind === 'gate') { openMap(); return; }
+  if (o.pos.distanceTo(world.player.pos) < (o.r || 0) + 260) { if (o.kind === 'dock') dock(); return; }
+  world.startCruise({ pos: o.pos, r: o.r, name: o.label }, () => { if (o.kind === 'dock') T.toast('「入港」で港に入る'); });
+}
+function travelTo(id) {
+  if (s.place.docked) { leave(() => { route = id; }); return; }
+  route = id; if (world.cruise) world.stopCruise();
+}
+function followRoute() {
+  if (!route || mode !== 'space' || world.cruise || mission || world.player.age < 0.6) return;
+  const d = world.player.pos.distanceTo(world.gate.pos);
+  if (d < world.gate.r + 330) { jumpTo(route); return; }
+  if (world.hostiles(1400).length) { T.toast('敵を振りきってから、もう一度「星図」で選ぶ'); route = null; return; }
+  world.startCruise({ pos: world.gate.pos, r: world.gate.r, name: '門' });
+  if (!world.cruise) route = null;
+}
+
+// ─────────────────────────────── 小さな窓（行き先・星図・設定）
+
+let onPanel = null;
+function panel(html, act, locked = false) {
+  paused = mode !== 'dock'; I.release(); onPanel = act; const box = $('panel');
+  box.innerHTML = `<div class="sheet">${html}${locked ? '' : '<button type="button" class="x" data-id="close" aria-label="閉じる">×</button>'}</div>`; box.hidden = false; box.dataset.locked = locked ? '1' : ''; box.querySelector('button')?.focus({ preventScroll: true });
+}
+function closePanel() { $('panel').hidden = true; onPanel = null; paused = false; }
+$('panel').addEventListener('click', (e) => {
+  const star = e.target.closest('[data-star]'); if (star) { D.pickStar(star.dataset.star); A.cue('press'); openMap(); return; }
+  const jump = e.target.closest('[data-jump]'); if (jump && !jump.disabled) { closePanel(); travelTo(jump.dataset.jump); return; }
+  const hit = e.target.closest('[data-id]'); if (hit && !hit.disabled) { A.cue('press'); onPanel?.(hit.dataset.id); return; }
+  if (e.target.id === 'panel' && !$('panel').dataset.locked) closePanel();
+});
+$('panel').addEventListener('keydown', (e) => { if (e.code === 'Enter') e.target.closest('[data-star]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+function openMap() { if (mode !== 'dock' && mode !== 'space') return; if (mission) { T.toast('任務のとちゅう'); return; } panel(D.mapHtml(game, s.place.docked), (id) => { if (id === 'close') closePanel(); }); $('panel').firstElementChild.classList.add('wide'); }
+
+const GUIDE = () => (I.touch ? [['左半分をなぞる', '向きを変える'], ['自動射撃', '標的に船首が向くと撃つ。輪の印が先の位置'], ['加速・減速', '押しているあいだ。遅いほどよく曲がる'], ['弾', '標的へ追尾弾を撃つ'], ['標的', '敵を選びなおす'], ['行き先', '選ぶと自動で飛ぶ（巡航）'], ['僚機', '自由・攻撃・集合を切りかえる']] : [['マウス・矢印', '船首を向ける'], ['W S', '速さを上げる・下げる'], ['Shift・Ctrl(X)', '加速・減速（遅いほどよく曲がる）'], ['左クリック・スペース', '主砲。輪の印が先の位置'], ['右クリック・F', '追尾弾'], ['T・R', '標的を替える・いちばん近い敵'], ['N・C', '行き先を選ぶ・いちばん上の行き先へ飛ぶ'], ['M・E', '星図・入港'], ['G', '僚機への指示（自由・攻撃・集合）'], ['Esc', '設定']]);
+function openMenu(part = '') {
+  const o = s.opts, row = (id, name, on) => `<button type="button" data-id="${id}" aria-pressed="${Boolean(on)}"><span>${name}</span><i></i></button>`;
+  if (part === 'guide') { panel(`<h2>操作</h2><dl class="guide">${GUIDE().map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><div class="row"><button type="button" class="main" data-id="back">戻る</button></div>`, (id) => (id === 'back' ? openMenu() : closePanel())); return; }
+  if (part === 'fresh') { panel('<h2>はじめからやりなおす</h2><p>いまの記録は消える。</p><div class="row"><button type="button" data-id="yes">消して、はじめから</button><button type="button" class="main" data-id="back">やめる</button></div>', (id) => { if (id === 'yes') { const { opts } = s; s = S.newGame(); s.opts = opts; S.store(s); location.reload(); } else if (mode === 'title') closePanel(); else openMenu(); }); return; }
+  panel(`<h2>設定</h2><div class="switches">${row('sound', '音', A.isOn())}${row('autofire', '自動射撃', o.autofire ?? I.touch)}${row('assist', '狙いの補助', o.assist)}${row('invert', '上下の操作を逆に', o.invert)}${row('light', '軽い描画', lightly())}</div><div class="row"><button type="button" data-id="guide">操作の説明</button>${mission ? '<button type="button" data-id="retry">任務をやりなおす</button>' : ''}<button type="button" data-id="title">題へ戻る</button><button type="button" class="main" data-id="close">閉じる</button></div>`, (id) => {
+    if (id === 'close') { closePanel(); return; } if (id === 'guide') { openMenu('guide'); return; }
+    if (id === 'title') { save(); location.reload(); return; }
+    if (id === 'retry') { closePanel(); down('七号が、時計を巻きもどす'); return; }
+    if (id === 'sound') { A.setOn(!A.isOn()); A.wake(); } if (id === 'autofire') o.autofire = !(o.autofire ?? I.touch); if (id === 'assist') o.assist = !o.assist; if (id === 'invert') o.invert = !o.invert;
+    if (id === 'light') { o.light = !lightly(); world.light = o.light; world.resize(innerWidth, innerHeight); }
+    save(); openMenu();
+  });
+}
+
+// ─────────────────────────────── 操作
+
+function cycleTarget(nearest) {
+  const p = world.player; if (!p) return; const list = world.hostiles(3000).filter((c) => !c.proof).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos)); if (!list.length) { world.target = null; return; }
+  world.target = nearest ? list[0] : list[(list.indexOf(world.target) + 1) % list.length]; A.cue('press');
+}
+const ORDERS = { free: '自由', attack: '攻撃', form: '集合' };
+function nextOrder() { const keys = Object.keys(ORDERS); world.order = keys[(keys.indexOf(world.order) + 1) % 3]; T.toast(`僚機へ：${{ free: '近くの敵と自由に戦え', attack: '標的を一緒に撃て', form: '離れるな' }[world.order]}`); A.cue('comm'); }
+function onKey(code) {
+  A.wake();
+  if (code === 'Escape') { if (!$('panel').hidden) { if (!$('panel').dataset.locked) closePanel(); } else if (mode === 'space' || mode === 'dock') openMenu(); return; }
+  if (!$('panel').hidden) { if (code === 'KeyM' || code === 'KeyN') { if (!$('panel').dataset.locked) closePanel(); } return; }
+  if (mode === 'dock') { if (code === 'KeyM') openMap(); return; }
+  if (mode !== 'space' || paused) return;
+  const act = { KeyF: () => I.press('missile'), KeyT: () => cycleTarget(), KeyR: () => cycleTarget(true), KeyN: openNav, KeyC: () => (world.cruise ? I.press('cancel') : go(places()[0])), KeyM: openMap, KeyE: () => context(), KeyG: nextOrder }[code]; act?.();
+}
+function context() { if (nearKind === 'dock') dock(); else if (nearKind === 'gate') openMap(); }
+$('btn-context').onclick = context; $('btn-nav').onclick = openNav; $('btn-map').onclick = openMap; $('btn-menu').onclick = () => openMenu(); $('btn-target').onclick = () => cycleTarget(); $('btn-missile').onclick = () => I.press('missile'); $('btn-order').onclick = nextOrder; $('btn-cancel').onclick = () => { route = null; I.press('cancel'); };
+addEventListener('pointerdown', () => A.wake(), { capture: true });
+
+// ─────────────────────────────── 画面の表示
+
+function paintObjective() {
+  const g = goal(), box = $('objective'), text = box.dataset.mission || g?.text || ''; box.hidden = !text; if (!text) return;
+  const where = !box.dataset.mission && g.system && g.system !== s.place.system ? `${SYSTEMS[g.system].name}へ` : ''; const hint = !box.dataset.mission && g.hint && s.story.ch < 7 ? g.hint : '';
+  const html = `<small>第${CHAPTERS[s.story.ch].no}章 ${CHAPTERS[s.story.ch].title}${where ? `　${where}` : ''}</small>${text}${hint ? `<em>${hint}</em>` : ''}`; if (box.innerHTML !== html) box.innerHTML = html;
+}
+function marks() {
+  const list = [];
+  if (mission) { for (const m of mission.marks) { if (m.dead || m.safe) continue; list.push({ pos: m, label: m.name || mission.markLabel, craft: m.parts ? m : null, color: m.parts && !world.foe('you', m.side) ? '#a9f0b0' : undefined }); } return list; }
+  for (const o of places()) { if (o.kind === 'belt' && o.pos.distanceTo(world.player.pos) < 1500) continue; list.push({ pos: o.pos, label: o.label, color: o.kind === 'story' ? '#f0b95a' : o.kind === 'job' ? '#ff8a6a' : 'rgba(239,231,214,.75)' }); }
+  for (const c of world.crates) if (c.pos.distanceTo(world.player.pos) < 700) list.push({ pos: c.pos, label: c.load.money ? '金' : GOODS[c.load.good].name, color: '#a9f0b0' });
+  return list;
+}
+function paintHud(dt) {
+  const p = world.player; if (!p || p.dead) { H.clear(); return; }
+  if (held) { H.clear(); } else H.draw(world, marks(), { pointer: I.pointer(), hits, dt, sides: I.touch ? 150 : 56 }); hits = hits.filter((h) => h.age < 0.9);
+  const ds = p.pos.distanceTo(world.station.pos), dg = p.pos.distanceTo(world.gate.pos);
+  nearKind = mission || world.cruise?.going ? null : ds < world.station.r + 330 ? 'dock' : dg < world.gate.r + 260 ? 'gate' : null;
+  const b = $('btn-context'), label = nearKind === 'dock' ? '入港' : nearKind === 'gate' ? '門を開く' : ''; b.hidden = !label; if (b.firstChild.textContent !== label) b.firstChild.textContent = label;
+  $('btn-cancel').hidden = !world.cruise; if (world.cruise) $('cruise-name').textContent = route ? `${SYSTEMS[route].name}へ` : `${world.cruise.goal.name}へ`;
+  const money = num(s.money); if ($('money').textContent !== money) $('money').textContent = money;
+  $('load').textContent = `${S.cargoUsed(s)}/${p.stats.cargo}`; $('btn-order').hidden = !world.crafts.some((c) => c.mate && c.ai === 'wing'); $('order').textContent = ORDERS[world.order]; $('racks').textContent = p.missiles;
+}
+
+// ─────────────────────────────── 1コマごと
+
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const ms = now - last; last = now; if (document.hidden || window.zanko?.frozen) return; if (ms < 200) world.watchPace(ms); step(Math.min(0.05, ms / 1000));
+}
+const IDLE = { x: 0, y: 0, throttle: 0, still: true, brake: true };
+function step(dt) {
+  if (paused) { world.draw(0); return; }
+  if (mode === 'space' || mode === 'jump' || mode === 'down') {
+    const input = mode === 'space' && !held ? (window.zanko?.bot || I.read)(s.opts) : { ...IDLE, brake: held };
+    world.touch = I.touch; if (input.fire || input.missile || Math.abs(input.x) + Math.abs(input.y) > 0.5 || input.boost) { if (world.cruise && (I.touch ? input.boost : input.fire)) { input.cancel = true; route = null; } }
+    const dying = mode === 'down' ? 0.45 : 1; world.update(dt * dying, input);
+    if (mode === 'space') {
+      S.tick(s, dt, tell); mission?.update(dt); if (mission?.failed) { const why = mission.failed; down(why); }
+      if (!world.target) { const near = world.hostiles(1100).filter((c) => !c.proof); if (near.length) world.target = near.reduce((a, b) => (a.pos.distanceTo(world.player.pos) < b.pos.distanceTo(world.player.pos) ? a : b)); } else if (world.target.safe || world.target.dead) world.target = null;
+      story(); followRoute(); murmur(dt);
+      if (s.base?.raid && !s.base.raid.here && s.place.system === 'yuran' && !mission && world.player?.age > 3) beginRaid();
+      paintHud(dt); saveT += dt; if (saveT > 15) { saveT = 0; if (!mission) save(); paintObjective(); }
+      const fight = world.hostiles(1500).length > 0; document.body.classList.toggle('fight', fight); A.setMood(fight ? 'fight' : 'calm');
+      const p = world.player; if (p) A.drive(world.cruise?.going ? 1.7 : p.throttle * 0.6 + (p.boosting ? 0.9 : 0.15));
+    } else H.clear();
+    return;
+  }
+  if (mode === 'dock' || mode === 'scene') { S.tick(s, dt, tell); D.refresh(dt); A.setMood('dock'); A.drive(0); }
+  world.time += dt; for (const c of world.crafts) world.move(c, dt); world.draw(dt);
+}
+// 任務の現場に着いたら、物語をはじめる
+function story() {
+  if (mission || world.player?.dead || world.player.age < 1) return;
+  const g = goal(); if (!g || g.need || g.type !== 'space' || g.system !== s.place.system) return;
+  if (g.stage.spot !== 'launch' && world.player.pos.distanceTo(new THREE.Vector3(...g.stage.spot)) > 640) return;
+  if (g.stage.spot !== 'launch' && world.hostiles(1200).length) return;
+  startMission(g.stage);
+}
+function murmur(dt) {
+  if (!world.cruise?.going || mission) return; murmurAt -= dt * 6; if (murmurAt > 0) return; murmurAt = 260 + Math.random() * 200;
+  const all = s.flags.record === 'open' ? MURMURS.wiped : s.flags.dark ? MURMURS.dark : MURMURS.before, list = all.filter((m) => !spoken.includes(m)); if (!list.length) { spoken = []; return; } const line = pick(list); spoken.push(line); T.comm('nana', line);
+}
+
+// ─────────────────────────────── はじまり
+
+async function begin(fresh) {
+  A.wake(); $('title').hidden = true;
+  if (fresh) { const { opts } = s; s = S.newGame(); s.opts = opts; mode = 'scene'; world.view = 'title'; A.setHush(true); await T.pages(OPENING); A.setHush(false); fade(async () => { world.sky.near = 1; enterSpace('station'); }); return; }
+  if (s.base?.raid) s.base.raid.here = false;
+  const away = Math.min(3600, (Date.now() - (s.savedAt || Date.now())) / 1000), before = s.money;
+  if (away > 180 && (s.base || s.ships.some((o) => o.role === 'trade'))) { const at = s.base?.raidAt; if (s.base) { s.base.raidAt = Number.MAX_SAFE_INTEGER; } for (let t = 0; t < away * 0.5; t += 4) S.tick(s, 4, () => {}); if (s.base) s.base.raidAt = Math.max(at || 0, s.clock + 300); setTimeout(() => T.toast(`留守のあいだの稼ぎ ${s.money - before >= 0 ? '+' : ''}${num(s.money - before)}`, 'good'), 1200); }
+  fade(async () => { world.sky.near = 1; if (s.place.docked) { if (world.id !== s.place.system) world.enter(s.place.system, s); arrive(); } else { const ship = S.activeShip(s); carry = { hp: Math.max(0.2, ship.hp) * S.shipStats(ship).hull, sh: 999, missiles: S.shipStats(ship).missiles }; enterSpace('gate'); } });
+}
+
+function resize() { world.resize(innerWidth, innerHeight); H.resize(innerWidth, innerHeight); shiftView(); }
+function start() {
+  try { world = new World($('stage'), lightly()); } catch (error) { console.error(error); $('title-body').innerHTML = '<p>このブラウザでは3Dを表示できませんでした。別のブラウザで開いてみてください。</p>'; return; }
+  world.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  H.setup($('marks')); I.setup($('marks'), $('stick'), onKey); D.setup(game); hook(); document.body.classList.toggle('touch', I.touch);
+  resize(); addEventListener('resize', resize);
+  // 題の景色：帝星を背にしたカササギ
+  world.enter('yuran', s); world.launch(S.activeShip(s), { from: 'gate' }); world.player.look(new THREE.Vector3(-0.42, 0.36, -0.83)); world.player.pos.set(2600, 900, 3000); world.player.throttle = 0.5; world.player.speed = 0.01; world.view = 'title'; world.sky.near = 2.4; if (s.flags.dark) world.sky.setStar('dead'); show('title');
+  $('title-body').innerHTML = `${saved ? `<button type="button" class="main" data-go="on">つづきから<small>${CHAPTERS[s.story.ch] ? `第${CHAPTERS[s.story.ch].no}章 ${CHAPTERS[s.story.ch].title}` : '物語のあと'}　${SYSTEMS[s.place.system].name}</small></button><button type="button" data-go="fresh">はじめから</button>` : '<button type="button" class="main" data-go="new">はじめる</button>'}<div class="title-row"><button type="button" data-go="sound" aria-pressed="${A.isOn()}">音 ${A.isOn() ? '入' : '切'}</button><button type="button" data-go="guide">操作</button></div>`;
+  $('title-body').onclick = (e) => { const b = e.target.closest('[data-go]'); if (!b) return; const go2 = b.dataset.go; if (go2 === 'on') begin(false); if (go2 === 'new') begin(true); if (go2 === 'fresh') openMenu('fresh'); if (go2 === 'guide') openMenu('guide'); if (go2 === 'sound') { A.setOn(!A.isOn()); b.textContent = `音 ${A.isOn() ? '入' : '切'}`; b.setAttribute('aria-pressed', A.isOn()); } };
+  $('fade').classList.remove('on');
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); last = performance.now(); }); addEventListener('pagehide', save);
+  requestAnimationFrame(frame);
+  // アドレスの最後に #test を付けると、ブラウザのコンソールから中身を動かして確かめられる
+  if (location.hash === '#test') window.zanko = { game, world, S, D, I, step, bot: null, modules: MODULES, jumpTo, dock, leave, go, places, travelTo, arrive, get mode() { return mode; }, get mission() { return mission; }, set(fn) { fn(s); } };
+}
+start();

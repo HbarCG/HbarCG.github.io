@@ -1,0 +1,669 @@
+// 残光航路：宇宙の中で起きることすべて（飛行・戦い・味方と敵の動き・岩・荷・自動航行・カメラ）。
+// お金や物語のことは知らず、起きたことを hooks で知らせるだけ。
+import * as THREE from './three.module.min.js';
+import { SYSTEMS, CRAFT, PILOTS } from './data.js';
+import { shipStats, pilotSkill } from './state.js';
+import { craftModel, placeModel, Cradle, CRADLE_R, rockGeometry, ROCK_MATERIAL } from './models.js';
+import { Sky, Tunnel, AMANE, SOFT, sprite } from './sky.js';
+import { Bolts, Sparks, Flashes, Trail, Dust } from './effects.js';
+
+const V3 = THREE.Vector3;
+export const vec = (a) => (Array.isArray(a) ? new V3(...a) : a.clone());
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const scatter = (r) => new V3(Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5).normalize().multiplyScalar(r);
+const FORE = new V3(0, 0, -1);
+const t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler();
+
+// 大きな船は、いくつかの球の集まりとして当たりを調べる
+const SHAPES = {
+  cruiser: [[0, 0, -42, 9], [0, 0, -20, 12], [0, 4, 4, 18], [0, 10, 26, 24], [0, 0, 48, 18]],
+  hauler: [[0, 0, -12, 6], [0, 0, -3, 8], [0, 0, 6, 8], [0, 0, 14, 7]],
+  tower: [[0, 30, 0, 12], [0, 10, 0, 18], [0, -14, 0, 18]],
+  proxy: [[0, 0, -300, 14], [0, 0, -240, 18], [0, 0, -170, 24], [0, 0, -100, 30], [0, 0, -20, 38], [0, 10, 60, 46], [0, 40, 140, 66], [0, 40, 220, 66]],
+  ark: [[0, 0, -420, 84], ...[-330, -250, -170, -90, -10, 70, 150, 230, 310, 400].map((z) => [0, 0, z, 74])],
+};
+const PLACE_R = { harbor: 250, mine: 250, garden: 240, spire: 200, wrecks: 250, listening: 250, cradle: CRADLE_R + 35 };
+
+let serial = 1;
+
+class Craft {
+  constructor(world, model, side, name) {
+    this.id = serial; serial += 1;
+    this.world = world; this.model = model; this.side = side; this.name = name;
+    this.group = craftModel(model); this.parts = this.group.userData;
+    this.tilt = new THREE.Group(); this.tilt.add(...this.group.children); this.group.add(this.tilt);
+    this.pos = this.group.position; this.q = this.group.quaternion; this.vel = new V3(); this.fwd = new V3(0, 0, -1);
+    this.spin = { x: 0, y: 0 }; this.throttle = 0.6; this.boosting = false; this.fuel = 1;
+    this.cool = rand(0, 0.6); this.side2 = 0; this.hurtAt = -99; this.age = 0; this.ai = 'still'; this.mode = 'chase'; this.modeT = 0; this.seekT = rand(0, 0.6); this.skill = 1; this.level = 1; this.size = 1;
+    this.shape = SHAPES[model] || null;
+    this.flames = this.parts.engines.map(({ at, r, color }) => {
+      const mesh = new THREE.Mesh(FLAME, flameMaterial(color)); mesh.position.set(...at); mesh.scale.set(r * 0.85, r * 0.85, r * 4); this.tilt.add(mesh);
+      const halo = sprite(SOFT, color, r * 6, 0.7); halo.position.set(at[0], at[1], at[2] + r * 0.5); this.tilt.add(halo);
+      return { mesh, halo, r };
+    });
+    this.trails = [];
+    world.scene.add(this.group);
+  }
+  grow(scale) { this.tilt.scale.setScalar(scale); this.radius = (this.parts.radius * 0.62) * scale + 1.5; this.scale = scale; }
+  trail(width = 0.5) { const e = this.parts.engines; const list = e.length > 2 ? [e[0], e[1]] : e; this.trails = list.map((n) => ({ at: new V3(...n.at).multiplyScalar(this.scale || 1), line: new Trail(this.world.scene, n.color, width * n.r) })); }
+  look(dir) { q1.setFromRotationMatrix(m4.lookAt(ORIGIN, dir, Math.abs(t4.copy(dir).normalize().y) > 0.98 ? SIDE : UP)); this.q.copy(q1); this.fwd.copy(dir).normalize(); return this; }
+  point(local, out = new V3()) { return out.set(...local).multiplyScalar(this.scale || 1).applyQuaternion(this.q).add(this.pos); }
+  remove() { this.dead = true; this.world.scene.remove(this.group); this.trails.forEach((t) => t.line.drop()); this.trails = []; }
+  get hpRate() { return this.hp / this.maxHp; }
+}
+const ORIGIN = new V3(), UP = new V3(0, 1, 0), SIDE = new V3(1, 0, 0), m4 = new THREE.Matrix4();
+const FLAME = new THREE.ConeGeometry(1, 1, 14, 6, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+// 炎は、先へいくほど暗くして空に溶かす
+FLAME.setAttribute('color', new THREE.Float32BufferAttribute([...Array(FLAME.attributes.position.count).keys()].flatMap((i) => Array(3).fill(Math.max(0, 1 - FLAME.attributes.position.getZ(i)) ** 2)), 3));
+const flames = new Map();
+function flameMaterial(color) {
+  if (!flames.has(color)) flames.set(color, new THREE.MeshBasicMaterial({ color: new THREE.Color(color), vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  return flames.get(color);
+}
+
+export class World {
+  constructor(canvas, light) {
+    this.light = light;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.12;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(62, 1, 1, 42000);
+    this.sky = new Sky(this.renderer, this.scene, light);
+    this.tunnel = new Tunnel(this.scene);
+    this.bolts = new Bolts(this.scene); this.sparks = new Sparks(this.scene, light ? 1000 : 1800); this.flashes = new Flashes(this.scene); this.dust = new Dust(this.scene, light ? 150 : 260);
+    this.crafts = []; this.missiles = []; this.crates = []; this.rocks = []; this.places = new THREE.Group(); this.scene.add(this.places);
+    this.time = 0; this.shake = 0; this.cam = { pos: new V3(), look: new V3(), up: new V3(0, 1, 0), turn: 0 };
+    this.hooks = {}; this.wars = new Set(); this.order = 'free'; this.view = 'chase'; this.warp = 0; this.warpGoal = 0; this.calm = false; this.peace = 0;
+    this.ratio = 1; this.pace = 16; this.scaleDown = 1;
+  }
+
+  resize(w, h) {
+    this.w = w; this.h = h;
+    const ratio = Math.min(devicePixelRatio || 1, this.light ? 1.25 : 2) * this.scaleDown;
+    this.ratio = ratio; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.sparks.points.material.uniforms.zoom.value = (h * ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+  }
+
+  // ─────────────────────────────── 場所をつくる
+
+  clear() {
+    for (const c of this.crafts) c.remove();
+    for (const m of this.missiles) this.dropMissile(m);
+    for (const c of this.crates) this.scene.remove(c.mesh);
+    this.crafts = []; this.missiles = []; this.crates = []; this.bolts.clear();
+    this.player = null; this.target = null; this.cruise = null; this.sites = [];
+  }
+
+  enter(id, s) {
+    this.clear();
+    this.s = s; this.id = id; this.system = SYSTEMS[id];
+    this.places.children.forEach((child) => child.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }));
+    this.places.clear(); this.rocks = [];
+    this.sky.set(this.system);
+    const { station, gate } = this.system;
+    if (station.model === 'cradle') {
+      this.cradle = this.cradle || new Cradle();
+      this.stationGroup = this.cradle.group;
+    } else this.stationGroup = placeModel(station.model);
+    this.stationGroup.position.set(...station.pos);
+    this.station = { pos: this.stationGroup.position, r: PLACE_R[station.model], name: station.name, model: station.model };
+    this.gateGroup = placeModel('gate'); this.gateGroup.position.set(...gate); this.gate = { pos: this.gateGroup.position, r: 190, name: '門' };
+    this.places.add(this.stationGroup, this.gateGroup);
+    this.makeBelt();
+    this.wars = new Set(['pirate|you', 'pirate|gov', 'pirate|league', 'pirate|civil', 'pirate|ally', 'feral|you', 'feral|ally']);
+    this.encounterT = rand(18, 34); this.trafficT = 2; this.baseCool = 0; this.calm = false;
+    this.camera.clearViewOffset();
+  }
+
+  makeBelt() {
+    const { belt, rocks = 1 } = this.system;
+    this.belt = { pos: new V3(...belt), r: 1050, name: '小惑星帯' };
+    const many = Math.round((this.light ? 90 : 150) * rocks);
+    const kinds = 4, tone = new THREE.Color();
+    const sets = Array.from({ length: kinds }, (_, i) => { const mesh = new THREE.InstancedMesh(ROCKS[i] || (ROCKS[i] = rockGeometry(i * 7 + 2)), ROCK_MATERIAL, Math.ceil(many / kinds)); mesh.frustumCulled = false; this.places.add(mesh); return mesh; });
+    for (let i = 0; i < Math.ceil(many / kinds) * kinds; i += 1) {
+      const r = 7 + Math.random() ** 3 * 62;
+      const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * this.belt.r;
+      const pos = new V3(Math.cos(a) * d, rand(-1, 1) * 170, Math.sin(a) * d).add(this.belt.pos);
+      const rich = Math.random() < 0.22;
+      const mesh = sets[i % kinds], index = Math.floor(i / kinds);
+      const rock = { pos, r, hp: r * 5, max: r * 5, mesh, index, rich, q: new THREE.Quaternion().setFromEuler(e1.set(rand(0, 6), rand(0, 6), rand(0, 6))) };
+      mesh.setMatrixAt(index, m4.compose(pos, rock.q, t1.setScalar(r)));
+      mesh.setColorAt(index, tone.set(rich ? '#b98d52' : pick(['#7d766c', '#6a645d', '#8a7f72', '#5d5a58'])));
+      this.rocks.push(rock);
+    }
+  }
+
+  // 自分の船と、僚機・守備の船を置く
+  launch(ship, { from = 'station', wings = [], guards = [] } = {}) {
+    const st = shipStats(ship);
+    const p = new Craft(this, ship.hull, 'you', ship.name);
+    Object.assign(p, { stats: st, maxHp: st.hull, hp: Math.max(1, st.hull * ship.hp), maxSh: st.shield, sh: st.shield, regen: st.regen, speed: st.speed, turn: st.turn, accel: st.accel, gun: st.gun, guns: st.guns, missiles: st.missiles, isPlayer: true, boostMax: st.boost, size: st.size, turretCount: st.turrets, ship });
+    p.grow(1); p.trail(0.45);
+    const spot = from === 'gate' ? this.gate : this.station;
+    const head = from === 'gate' ? t1.subVectors(this.station.pos, this.gate.pos).normalize().clone() : t1.subVectors(this.gate.pos, this.station.pos).setY(0).normalize().clone();
+    p.pos.copy(spot.pos).addScaledVector(head, from === 'gate' ? 60 : spot.r + 130); p.look(head); p.vel.copy(head).multiplyScalar(p.speed);
+    this.player = p; this.crafts.push(p); this.throttle = 0.75;
+    wings.forEach((w, i) => this.addMate(w, i, 'wing'));
+    guards.forEach((w, i) => this.addMate(w, i, 'guard'));
+    this.cam.pos.copy(p.pos).addScaledVector(head, -40).y += 12; this.cam.look.copy(p.pos).addScaledVector(head, 60); this.view = 'chase';
+    return p;
+  }
+  addMate(ship, i, ai) {
+    const st = shipStats(ship), skill = pilotSkill(this.s, ship.pilot);
+    const c = new Craft(this, ship.hull, 'ally', PILOTS[ship.pilot].name);
+    Object.assign(c, { stats: st, maxHp: st.hull * 1.3, hp: st.hull * 1.3, maxSh: st.shield, sh: st.shield, regen: st.regen, speed: st.speed * 1.05, turn: st.turn, accel: st.accel, gun: { ...st.gun, dmg: st.gun.dmg * 0.62 }, guns: st.guns, size: st.size, ai, pilot: ship.pilot, ship, skill: 0.5 + skill.fight * 0.11, slot: i, mate: true, turretCount: st.turrets });
+    c.grow(1); c.trail(0.7);
+    if (ai === 'guard') { c.home = this.station.pos.clone().add(scatter(this.station.r + 300)); c.pos.copy(c.home); c.look(scatter(1)); } else { c.pos.copy(this.player.pos).add(this.slotOf(i)); c.q.copy(this.player.q); }
+    this.crafts.push(c);
+    return c;
+  }
+  slotOf(i) { const s = i % 2 ? -1 : 1, n = Math.floor(i / 2) + 1; return t3.set(s * (26 * n + 8), 5 * n, 24 * n).applyQuaternion(this.player.q).clone(); }
+
+  // 敵・味方・民間の船を出す
+  spawn(kind, { at, level = this.system.level, side = 'pirate', name, ai = 'fighter', look, home, scale, mount, hull = 1 } = {}) {
+    const d = CRAFT[kind];
+    const c = new Craft(this, d.model, side, name || d.name);
+    const up = 1 + (level - 1) * d.grow;
+    Object.assign(c, { kind, level, maxHp: d.hull * up * hull, maxSh: d.shield * up * hull, regen: d.shield * up * 0.07, speed: d.speed * (1 + level * 0.008), turn: d.turn, accel: d.capital ? 0.3 : 1.1, guns: 2, size: d.size, capital: !!d.capital, skill: 0.42 + level * 0.05, ai: d.capital ? 'capital' : ai, turretCount: d.capital ? c.parts.turrets.length : 0, level0: level });
+    c.hp = c.maxHp; c.sh = c.maxSh;
+    c.gun = { dmg: d.dmg + d.dmgUp * (level - 1), rate: d.rate, speed: d.capital ? 520 : 560, color: d.color };
+    c.grow(scale || (d.capital || kind === 'hauler' ? 1 : 1.35));
+    if (!d.capital) c.trail(0.8);
+    c.pos.copy(vec(at)); c.home = home ? vec(home) : c.pos.clone(); c.look(look ? vec(look) : t1.subVectors(this.player ? this.player.pos : this.station.pos, c.pos).normalize().clone());
+    this.crafts.push(c);
+    return c;
+  }
+  // 大きな艦に取りつけた、狙える部分
+  attach(parent, kind, local, { name, hp, r, side = parent.side, color = '#ffd070' }) {
+    const c = new Craft(this, 'crate', side, name);
+    c.tilt.clear();
+    const core = kind === 'core';
+    const mesh = new THREE.Mesh(core ? new THREE.IcosahedronGeometry(r, 4) : new THREE.CylinderGeometry(r * 0.55, r * 0.8, r * 1.6, 8), core ? new THREE.MeshBasicMaterial({ color: '#fff0c4' }) : new THREE.MeshStandardMaterial({ color: '#7d879a', metalness: 0.5, roughness: 0.4, emissive: color, emissiveIntensity: 0.5 }));
+    c.tilt.add(mesh, sprite(SOFT, color, r * (core ? 11 : 5), core ? 0.9 : 0.6));
+    Object.assign(c, { ai: 'mount', parent, local, maxHp: hp, hp, maxSh: 0, sh: 0, regen: 0, radius: r * 1.15, capital: true, speed: 0, size: r / 2, fixed: true });
+    c.scale = 1; parent.point(local, c.pos);
+    this.crafts.push(c);
+    return c;
+  }
+
+  // ─────────────────────────────── 敵か味方か
+
+  foe(a, b) { return a !== b && (this.wars.has(`${a}|${b}`) || this.wars.has(`${b}|${a}`)); }
+  war(a, b, on = true) { for (const key of [`${a}|${b}`, `${b}|${a}`]) { if (on) this.wars.add(key); else this.wars.delete(key); } }
+  foesNear(from, side, range) { let best = null, near = range; for (const c of this.crafts) { if (c.dead || c.hidden || c.safe || c.proof || !this.foe(side, c.side)) continue; const d = c.pos.distanceTo(from) - c.radius; if (d < near) { near = d; best = c; } } return best; }
+  hostiles(range = 1700) { return this.player ? this.crafts.filter((c) => !c.dead && !c.hidden && !c.safe && !c.asleep && this.foe('you', c.side) && c.pos.distanceTo(this.player.pos) < range + c.radius) : []; }
+
+  // ─────────────────────────────── 毎回の更新
+
+  update(dt, input) {
+    this.time += dt;
+    if (this.player && !this.player.dead) this.fly(this.player, dt, input);
+    for (const c of this.crafts) { if (c.dead || c.isPlayer) continue; c.age += dt; this.think(c, dt); }
+    for (const c of this.crafts) if (!c.dead) this.move(c, dt);
+    this.crafts = this.crafts.filter((c) => !c.dead);
+    this.stepBolts(dt); this.stepMissiles(dt); this.stepCrates(dt);
+    if (this.cradle && this.id === 'yuran') this.baseGuns(dt);
+    if (this.player && !this.player.dead && this.view === 'chase') this.director(dt);
+    this.draw(dt);
+  }
+
+  draw(dt) {
+    this.moveCamera(dt);
+    this.sky.update(this.camera, this.time, dt, this.ratio * Math.max(0.8, this.h / 900));
+    this.cradle?.update(this.time);
+    this.bolts.draw(); this.sparks.update(dt); this.flashes.update(dt);
+    this.dust.mesh.visible = this.view === 'chase';
+    if (this.player) this.dust.update(this.camera.position, this.player.vel);
+    this.warp += clamp(this.warpGoal - this.warp, -dt * 1.6, dt * 1.6);
+    this.tunnel.update(this.camera, this.time, this.warp);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  // 1秒より短い間隔で呼ばれる。重いときは画面の細かさを下げる
+  watchPace(ms) {
+    this.pace = this.pace * 0.97 + ms * 0.03;
+    if (this.pace > 30 && this.scaleDown > 0.55) { this.scaleDown *= 0.85; this.pace = 20; this.resize(this.w, this.h); }
+  }
+
+  // ── 自分の操縦
+
+  fly(p, dt, input) {
+    p.age += dt;
+    let x = input.x, y = input.y;
+    const auto = this.cruise;
+    if (auto) { this.stepCruise(p, dt, input); return; }
+    this.throttle = clamp(this.throttle + input.throttle * dt * 0.9, 0.1, 1);
+    const focus = this.assistPoint(p);
+    // 狙いの補助：標的の近くに船首があるときは、少し引き寄せる
+    if (this.s.opts.assist && focus && !input.still) {
+      const local = t1.copy(focus.at).sub(p.pos).applyQuaternion(q1.copy(p.q).invert()).normalize();
+      if (local.z < -0.9) { const pull = input.touch ? 1.5 : 0.7; x = clamp(x * 0.85 + local.x * pull, -1, 1); y = clamp(y * 0.85 + local.y * pull, -1, 1); }
+    }
+    p.throttle = input.brake ? 0.22 : this.throttle;
+    p.boosting = input.boost && p.fuel > 0 && !p.spent;
+    p.fuel = clamp(p.fuel + (p.boosting ? -dt / p.boostMax : dt / 7), 0, 1);
+    if (p.fuel <= 0) p.spent = true; else if (p.fuel > 0.25 || !input.boost) p.spent = false;
+    // 遅いほうが、よく曲がる
+    const nimble = p.boosting ? 0.62 : 1.12 - p.throttle * 0.24;
+    this.steer(p, x * nimble, y * nimble, dt, 7);
+    p.cool -= dt;
+    const auto2 = input.autofire && focus && focus.near;
+    if ((input.fire || auto2) && p.cool <= 0 && p.heat !== 2) {
+      const volley = Math.min(2, p.guns);
+      for (let i = 0; i < volley; i += 1) this.shoot(p, focus && focus.near ? focus.at : null, 0.004);
+      p.cool = (1 / p.gun.rate) * (volley / p.guns) * 1;
+      this.hooks.sound?.('shot', p.gun.tier || 1);
+    }
+    if (input.missile) this.launchMissile(p);
+    if (p.turretCount) this.turrets(p, dt, 820, p.gun.dmg * 0.5);
+    if (p.stats.mend && this.time - p.hurtAt > 5) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * p.stats.mend * dt);
+    // ぶつかる：港・岩・大きな艦
+    this.bump(p, this.station.pos, this.station.r * (this.station.model === 'cradle' ? 1 : 0.62));
+    if (p.pos.distanceTo(this.belt.pos) < this.belt.r + 200) for (const rock of this.rocks) if (rock.hp > 0) this.bump(p, rock.pos, rock.r * 0.95);
+    for (const c of this.crafts) if (c !== p && !c.dead && c.shape) for (const [sx, sy, sz, r] of c.shape) this.bump(p, c.point([sx, sy, sz], t2), r);
+  }
+  bump(p, at, r) {
+    const d = t1.subVectors(p.pos, at), far = d.length(), reach = r + p.radius * 0.6;
+    if (far > reach) return;
+    d.divideScalar(far || 1); p.pos.copy(at).addScaledVector(d, reach);
+    const into = -p.vel.dot(d);
+    if (into > 0) { p.vel.addScaledVector(d, into * 1.4); if (into > 30 && this.time - (p.bumpAt || -9) > 0.7) { p.bumpAt = this.time; this.hurt(p, Math.min(into * 0.12, p.maxHp * 0.08), { at: p.pos.clone() }); this.shake = 0.8; this.hooks.sound?.('bump'); } }
+  }
+
+  steer(c, x, y, dt, snap = 5) {
+    const ease = 1 - Math.exp(-snap * dt);
+    c.spin.x += (x - c.spin.x) * ease; c.spin.y += (y - c.spin.y) * ease;
+    const yaw = -c.spin.x * c.turn * dt, pitch = c.spin.y * c.turn * dt;
+    // 上下の感覚を失わないよう、ゆっくり水平に戻す
+    t1.set(1, 0, 0).applyQuaternion(c.q); t2.set(0, 1, 0).applyQuaternion(c.q); t3.set(0, 0, -1).applyQuaternion(c.q);
+    const level = Math.atan2(t1.y, t2.y) * (1 - t3.y * t3.y) * 1.5 * dt;
+    c.q.multiply(q1.setFromEuler(e1.set(pitch, yaw, -level, 'YXZ'))).normalize();
+    c.fwd.copy(FORE).applyQuaternion(c.q);
+    const bank = clamp(-c.spin.x * 0.95, -1, 1);
+    c.tilt.rotation.z += (bank - c.tilt.rotation.z) * (1 - Math.exp(-5 * dt)); c.tilt.rotation.x = c.spin.y * 0.12;
+  }
+  // 行きたい向きへ舵を切る。返すのは、向きとのずれ（ラジアン）
+  turnTo(c, dir, dt) {
+    const local = t4.copy(dir).normalize().applyQuaternion(q1.copy(c.q).invert());
+    const flatTurn = Math.atan2(local.x, -local.z), lift = Math.atan2(local.y, Math.hypot(local.x, local.z));
+    const off = Math.acos(clamp(-local.z, -1, 1));
+    this.steer(c, clamp(flatTurn * 2.6, -1, 1), clamp(lift * 2.6, -1, 1), dt, c.capital ? 1 : 5);
+    return off;
+  }
+
+  move(c, dt) {
+    if (c.ai === 'mount') { c.parent.point(c.local, c.pos); if (c.parent.dead) c.remove(); return; }
+    const top = c.speed * c.throttle * (c.boosting ? 2.15 : 1) * (c.limp ? 0.5 : 1);
+    if (!(c.isPlayer && this.cruise?.going)) { t1.copy(c.fwd).multiplyScalar(top); c.vel.lerp(t1, 1 - Math.exp(-2.4 * (c.accel || 1) * dt)); }
+    c.pos.addScaledVector(c.vel, dt);
+    if (this.time - c.hurtAt > 3.6 && c.sh < c.maxSh) c.sh = Math.min(c.maxSh, c.sh + c.regen * dt);
+    const power = clamp(c.throttle * 0.6 + (c.boosting ? 0.9 : 0) + (c.isPlayer && this.cruise?.going ? 1.4 : 0), 0.1, 2);
+    for (const f of c.flames) { const flick = 0.9 + Math.random() * 0.2; f.mesh.scale.z = f.r * (1.2 + power * (c.capital ? 3 : 5.4)) * flick; f.halo.scale.setScalar(f.r * (3 + power * 3) * flick); }
+    for (const t of c.trails) t.line.update(t4.copy(t.at).applyQuaternion(c.q).add(c.pos), this.camera.position, dt, c.isPlayer ? Math.min(0.4, power * 0.22) : Math.min(1, power * 0.7));
+    if (c.capital && c.hpRate < 0.5 && Math.random() < dt * 5) { const [sx, sy, sz, r] = pick(c.shape || [[0, 0, 0, c.radius * 0.6]]); this.flashes.add(c.point([sx + rand(-r, r), sy + rand(-r, r), sz], t2), '#ff9a50', 2, r * 0.6, 0.5); this.sparks.burst(t2, 6, { colors: EMBER, speed: 30, size: 2, life: 1 }); }
+    else if (!c.capital && c.hpRate < 0.35 && Math.random() < dt * 20) this.sparks.one(c.pos.x, c.pos.y, c.pos.z, rand(-6, 6), rand(-6, 6), rand(-6, 6), pick(EMBER), 2.4, 0.8);
+  }
+
+  // ── 狙いと射撃
+
+  // 動く相手の、弾が届くころの位置
+  lead(from, target, speed) {
+    const d = target.pos.distanceTo(from), t = d / speed;
+    return new V3().copy(target.pos).addScaledVector(target.parent ? target.parent.vel : target.vel, t);
+  }
+  assistPoint(p) {
+    const cone = (this.touch ? 0.15 : 0.1) * (p.stats.aim || 1);
+    let best = null, least = 9;
+    const check = (c) => {
+      const d = c.pos.distanceTo(p.pos); if (d > 1000 + c.radius) return;
+      const at = this.lead(p.pos, c, p.gun.speed); const off = t1.subVectors(at, p.pos).angleTo(p.fwd);
+      const loose = cone + Math.atan(c.radius * 0.5 / d); const score = off - (c === this.target ? 0.08 : 0);
+      if (off < 0.5 && score < least) { least = score; best = { at, near: off < loose && d < 950 + c.radius, craft: c, off }; }
+    };
+    for (const c of this.crafts) if (!c.dead && !c.hidden && !c.safe && !c.proof && this.foe('you', c.side)) check(c);
+    this.focus = best;
+    return best;
+  }
+  shoot(c, aim, spread, from = null, dmg = c.gun.dmg, speed = c.gun.speed) {
+    const at = new V3();
+    if (from) c.point(from, at); else { const guns = c.parts.guns; if (guns.length) c.point(guns[c.side2 % guns.length], at); else at.copy(c.pos); c.side2 += 1; }
+    const dir = aim ? t1.subVectors(aim, at).normalize() : t1.copy(c.fwd).multiplyScalar(700).add(c.pos).sub(at).normalize();
+    dir.x += rand(-spread, spread); dir.y += rand(-spread, spread); dir.z += rand(-spread, spread); dir.normalize();
+    const big = clamp(dmg / 14, 0.6, 2.4);
+    this.bolts.add({ pos: at, prev: at.clone(), vel: dir.clone().multiplyScalar(speed), age: 0, life: 1020 / speed * (c.capital ? 1.3 : 1), dmg, vsShield: c.gun.vsShield || 1, vsHull: c.gun.vsHull || 1, side: c.side, by: c, color: c.gun.color, thick: 0.26 * big ** 0.5, long: clamp(speed / 60, 9, 24) });
+    if (c.isPlayer || at.distanceTo(this.camera.position) < 500) this.flashes.add(at, c.gun.color, 2, 4.5 * big ** 0.4, 0.07);
+  }
+  turrets(c, dt, range, dmg) {
+    c.turretT = c.turretT || [];
+    const list = c.parts.turrets;
+    for (let i = 0; i < Math.min(c.turretCount, list.length); i += 1) {
+      c.turretT[i] = (c.turretT[i] ?? rand(0, 2)) - dt;
+      if (c.turretT[i] > 0) continue;
+      const at = c.point(list[i], new V3()); const foe = this.foesNear(at, c.side, range);
+      c.turretT[i] = foe ? (1 / Math.max(0.3, c.isPlayer || c.mate ? 1.6 : c.gun.rate)) * rand(0.7, 1.3) : 0.6;
+      if (foe) this.shoot(c, this.lead(at, foe, c.gun.speed), c.mate || c.isPlayer ? 0.018 : 0.032, list[i], dmg, c.gun.speed);
+    }
+  }
+
+  stepBolts(dt) {
+    const near = this.rocks.length && this.player && this.player.pos.distanceTo(this.belt.pos) < this.belt.r + 1200;
+    const keep = [];
+    for (const b of this.bolts.list) {
+      b.age += dt; b.prev.copy(b.pos); b.pos.addScaledVector(b.vel, dt);
+      if (b.age > b.life) continue;
+      let hit = null, best = 2;
+      const seg = t1.subVectors(b.pos, b.prev), len2 = seg.lengthSq();
+      const test = (center, r, thing) => { const t = clamp(t2.subVectors(center, b.prev).dot(seg) / len2, 0, 1); if (t < best && t3.copy(b.prev).addScaledVector(seg, t).distanceToSquared(center) < r * r) { best = t; hit = thing; } };
+      for (const c of this.crafts) {
+        if (c.dead || c.hidden || c === b.by || !this.foe(b.side, c.side)) continue;
+        if (c.pos.distanceToSquared(b.pos) > (c.parts.radius * 1.3 + 60) ** 2 && !c.fixed) continue;
+        if (c.shape) for (const [x, y, z, r] of c.shape) test(c.point([x, y, z], t4), r, c);
+        else test(c.pos, c.radius + (b.side === 'you' ? 2.2 : 0), c);
+      }
+      if (this.station.model === 'cradle') test(this.station.pos, this.station.r - 10, 'wall');
+      if (near) for (const rock of this.rocks) if (rock.hp > 0 && Math.abs(rock.pos.x - b.pos.x) < 110 && Math.abs(rock.pos.z - b.pos.z) < 110) test(rock.pos, rock.r, rock);
+      if (!hit) { keep.push(b); continue; }
+      const at = new V3().copy(b.prev).addScaledVector(seg, best);
+      if (hit === 'wall') this.sparks.burst(at, 4, { colors: EMBER, speed: 20, size: 1.5, life: 0.4 });
+      else if (hit instanceof Craft) this.hurt(hit, b.dmg, { at, by: b.by, vsShield: b.vsShield, vsHull: b.vsHull });
+      else this.breakRock(hit, b.dmg, at, b.by);
+    }
+    this.bolts.list = keep;
+  }
+
+  breakRock(rock, dmg, at, by) {
+    rock.hp -= dmg; this.sparks.burst(at, 5, { colors: ['#ffcf8a', '#a08a70'], speed: 26, size: 1.6, life: 0.5 });
+    if (rock.hp > 0) return;
+    rock.mesh.setMatrixAt(rock.index, m4.makeScale(0, 0, 0)); rock.mesh.instanceMatrix.needsUpdate = true;
+    this.sparks.burst(rock.pos, 40, { colors: ['#d8b48a', '#8a7358', '#ffcf8a'], speed: 20 + rock.r, size: rock.r * 0.3, life: 1.3 }); this.flashes.add(rock.pos, '#ffcf9a', rock.r, rock.r * 3.4, 0.5); this.hooks.sound?.('crack', rock.pos);
+    if (!by?.isPlayer && !by?.mate) return;
+    const n = Math.max(1, Math.round(rock.r / 13 + (rock.rich ? 2 : 0)));
+    for (let i = 0; i < Math.min(4, n); i += 1) this.crate(rock.pos.clone().add(scatter(rock.r * 0.5)), { good: rock.rich && Math.random() < 0.55 ? 'metal' : 'ore', n: Math.ceil(n / Math.min(4, n)) });
+    this.hooks.mined?.(n);
+  }
+
+  hurt(c, dmg, { at, by, vsShield = 1, vsHull = 1 } = {}) {
+    if (c.dead) return;
+    if (c.proof) { this.flashes.add(at || c.pos, '#fff2c8', 3, 12, 0.2); if (by?.isPlayer) this.hooks.proof?.(c); return; }
+    c.hurtAt = this.time; c.by = by || c.by;
+    if (by?.isPlayer) this.hooks.sound?.('tick');
+    if (c.isPlayer || c.mate) dmg *= c.ease || 1;
+    if (c.sh > 0) {
+      const taken = Math.min(c.sh, dmg * vsShield); c.sh -= taken; dmg -= taken / vsShield;
+      if (at) this.flashes.add(at, '#8cc8ff', c.capital ? 4 : 3, c.capital ? 18 : 9, 0.22, { power: 0.8 });
+      if (c.isPlayer) { this.hooks.hit?.('shield'); this.shake = Math.max(this.shake, 0.18); if (c.sh <= 0) this.hooks.sound?.('down'); }
+      if (c.sh <= 0 && !c.capital) this.flashes.add(c.pos, '#8cc8ff', 6, 34, 0.35, { ring: true });
+    }
+    if (dmg <= 0) return;
+    c.hp -= dmg * vsHull * (c.soft || 1);
+    if (at) { this.flashes.add(at, '#ffb870', 2, 8, 0.16); this.sparks.burst(at, 5, { colors: EMBER, speed: 34, size: 1.3, life: 0.5, drift: t4.copy(c.vel) }); }
+    if (c.isPlayer) { this.hooks.hit?.('hull'); this.shake = Math.max(this.shake, 0.5); }
+    if (c.floor && c.hp <= c.maxHp * c.floor) { c.hp = c.maxHp * c.floor; if (!c.yielded) { c.yielded = true; this.hooks.yield?.(c); } return; }
+    if (c.hp <= 0) this.destroy(c, by);
+  }
+
+  destroy(c, by) {
+    if (c.dead) return;
+    const s = c.capital ? Math.max(3, c.size * 0.9) : c.size + 0.3;
+    this.boom(c.pos, s, c.vel);
+    if (c.shape && c.capital) for (let i = 0; i < c.shape.length; i += 1) { const [x, y, z, r] = c.shape[i]; const at = c.point([x, y, z], new V3()); setTimeout(() => this.boom(at, r / 7), i * 130); }
+    c.remove();
+    if (this.target === c) this.target = null;
+    this.hooks.sound?.(s > 2.5 ? 'bigboom' : 'boom', c.pos);
+    this.hooks.dead?.(c, by);
+  }
+  boom(at, s, drift) {
+    this.flashes.add(at, '#fff0cf', 8 * s, 42 * s, 0.35); this.flashes.add(at, '#ff8a3c', 12 * s, 58 * s, 0.9, { power: 0.8 }); this.flashes.add(at, '#ffc890', 4 * s, 95 * s, 0.75, { ring: true, power: 0.6 });
+    this.sparks.burst(at, Math.min(150, 34 + s * 24), { colors: EMBER, speed: 46 * s ** 0.5, size: 3.2 * s ** 0.6, life: 1.5, drift: drift ? t4.copy(drift).multiplyScalar(0.5) : null });
+    const d = at.distanceTo(this.camera.position); this.shake = Math.max(this.shake, clamp((s * 90) / (d + 40), 0, 1.6));
+  }
+
+  // ── ミサイル
+
+  launchMissile(p) {
+    const l = p.stats.launcher;
+    if (!l?.dmg || p.missiles <= 0 || this.time - (p.rackAt || -9) < 0.6) return;
+    const goal = this.target && !this.target.proof && this.foe('you', this.target.side) ? this.target : this.focus?.craft;
+    if (!goal || goal.pos.distanceTo(p.pos) > 2000) { this.hooks.say?.('標的がいない'); return; }
+    p.rackAt = this.time;
+    const n = Math.min(l.salvo, p.missiles); p.missiles -= n;
+    for (let i = 0; i < n; i += 1) this.throwMissile(p, goal, l, (i - (n - 1) / 2) * 2.4);
+    this.hooks.sound?.('missile');
+  }
+  throwMissile(c, goal, l, offset = 0) {
+    const mesh = craftModel('missile'); mesh.scale.setScalar(l.dmg > 200 ? 2.2 : 1.1);
+    const pos = c.point([offset, -2, -2], new V3()); mesh.position.copy(pos); mesh.quaternion.copy(c.q);
+    const m = { mesh, pos: mesh.position, dir: c.fwd.clone().add(scatter(0.12)).normalize(), speed: c.vel.length() + 60, max: l.speed, turn: l.turn, goal, dmg: l.dmg, side: c.side, by: c, age: 0, trail: new Trail(this.scene, '#ffd9a8', 0.5), halo: sprite(SOFT, '#ffcf9a', 5) };
+    mesh.add(m.halo); this.scene.add(mesh); this.missiles.push(m);
+  }
+  dropMissile(m) { this.scene.remove(m.mesh); m.trail.drop(); m.gone = true; }
+  stepMissiles(dt) {
+    for (const m of this.missiles) {
+      m.age += dt; m.speed = Math.min(m.max, m.speed + 260 * dt);
+      if (m.goal.dead) m.goal = this.foesNear(m.pos, m.side, 700) || m.goal;
+      if (!m.goal.dead && m.age > 0.25) { const want = t1.subVectors(this.lead(m.pos, m.goal, m.speed), m.pos).normalize(); const off = m.dir.angleTo(want); m.dir.lerp(want, off < 1e-3 ? 1 : Math.min(1, (m.turn * dt) / off)).normalize(); }
+      m.pos.addScaledVector(m.dir, m.speed * dt); m.mesh.quaternion.setFromUnitVectors(FORE, m.dir); m.trail.update(m.pos, this.camera.position, dt, 1);
+      let hit = null;
+      for (const c of this.crafts) { if (c.dead || c.hidden || !this.foe(m.side, c.side)) continue; if (c.shape ? c.shape.some(([x, y, z, r]) => c.point([x, y, z], t4).distanceTo(m.pos) < r + 3) : c.pos.distanceTo(m.pos) < c.radius + 7) { hit = c; break; } }
+      if (hit) { this.hurt(hit, m.dmg, { at: m.pos.clone(), by: m.by }); this.boom(m.pos, 0.55); this.hooks.sound?.('boom', m.pos); }
+      if (hit || m.age > 9) this.dropMissile(m);
+    }
+    this.missiles = this.missiles.filter((m) => !m.gone);
+  }
+
+  // ── 漂う荷
+
+  crate(pos, load) {
+    const mesh = craftModel('crate'); mesh.scale.setScalar(load.good === 'ore' || load.good === 'metal' ? 0.8 : 1.3); mesh.position.copy(pos); mesh.add(sprite(SOFT, load.money ? '#ffe08a' : '#8affc8', 9, 0.5)); this.scene.add(mesh);
+    this.crates.push({ mesh, pos: mesh.position, vel: scatter(rand(4, 12)), load, age: 0, spin: scatter(1) });
+  }
+  stepCrates(dt) {
+    const p = this.player;
+    this.crates = this.crates.filter((c) => {
+      c.age += dt; c.vel.multiplyScalar(Math.exp(-0.5 * dt)); c.mesh.rotation.x += c.spin.x * dt; c.mesh.rotation.y += c.spin.z * dt;
+      if (p && !p.dead) {
+        const d = c.pos.distanceTo(p.pos), reach = 130 * p.stats.loot;
+        if (d < reach && !c.full) c.vel.lerp(t1.subVectors(p.pos, c.pos).normalize().multiplyScalar(110 + p.vel.length()), 1 - Math.exp(-4 * dt));
+        if (d < p.radius + 9) { if (this.hooks.loot?.(c.load) !== false) { this.scene.remove(c.mesh); return false; } c.full = true; }
+      }
+      c.pos.addScaledVector(c.vel, dt);
+      if (c.age > 150) { this.scene.remove(c.mesh); return false; }
+      return true;
+    });
+  }
+
+  // ─────────────────────────────── 自分以外の船の考え方
+
+  think(c, dt) {
+    if (c.ai === 'mount' || c.ai === 'still') { c.throttle = 0; return; }
+    if (c.ai === 'capital') {
+      if (c.course) { const d = t1.subVectors(c.course, c.pos); c.throttle = d.length() > 120 ? 1 : 0; if (d.length() > 120 && c.turn) this.turnTo(c, d.clone(), dt); } else c.throttle = 0;
+      if (c.turretCount && !c.quiet) this.turrets(c, dt, c.model === 'proxy' ? 1500 : 1050, c.gun.dmg);
+      return;
+    }
+    if (c.ai === 'travel') return this.travel(c, dt);
+    if (c.asleep) { if (this.player && c.pos.distanceTo(this.player.pos) < (c.wake || 1100) || c.hurtAt > 0) { c.asleep = false; for (const o of this.crafts) if (o.pack === c.pack) o.asleep = false; this.hooks.woke?.(c); } else return this.roam(c, dt); }
+    if (c.ai === 'leave') { c.throttle = 1; c.boosting = true; this.turnTo(c, c.exit, dt); if (this.player && c.pos.distanceTo(this.player.pos) > 2200) c.remove(); return; }
+    c.seekT -= dt;
+    if (c.seekT <= 0 || !c.goal || c.goal.dead || c.goal.safe) { c.seekT = rand(0.7, 1.4); c.goal = this.choose(c); }
+    if (!c.goal) return c.ai === 'wing' ? this.keepSlot(c, dt) : this.roam(c, dt);
+    this.attack(c, c.goal, dt);
+    if (c.mate && c.turretCount) this.turrets(c, dt, 700, c.gun.dmg * 0.5);
+  }
+  choose(c) {
+    const p = this.player;
+    if (c.ai === 'wing') {
+      if (!p || p.dead || this.cruise) return null;
+      if (this.order === 'form') { const near = this.foesNear(c.pos, c.side, 260); return near; }
+      if (this.target && !this.target.dead && !this.target.proof && this.foe('ally', this.target.side) && this.target.pos.distanceTo(p.pos) < 1800) return this.target;
+      if (this.order === 'attack') return null;
+      return this.foesNear(p.pos, c.side, 1300);
+    }
+    if (c.goalFixed && !c.goalFixed.dead) return c.goalFixed;
+    let best = null, least = c.sight || 1900;
+    for (const o of this.crafts) { if (o.dead || o.hidden || o.safe || o.proof || !this.foe(c.side, o.side)) continue; let d = o.pos.distanceTo(c.pos) - o.radius; if (o.isPlayer) d *= 0.8; d += (o.chased || 0) * 220 - (c.by === o ? 250 : 0) + rand(0, 160); if (d < least) { least = d; best = o; } }
+    return best;
+  }
+  attack(c, goal, dt) {
+    const d = c.pos.distanceTo(goal.pos) - goal.radius;
+    c.modeT -= dt;
+    goal.chasers = goal.chasers || new Set(); goal.chasers.add(c); goal.chased = goal.chasers.size;
+    for (const o of goal.chasers) if (o.dead || o.goal !== goal) goal.chasers.delete(o);
+    if (c.mode === 'peel') {
+      c.throttle = 1; c.boosting = c.skill > 0.6 && c.hpRate < 0.6; this.turnTo(c, this.around(c, c.away), dt);
+      if (c.modeT <= 0) { c.mode = 'chase'; c.modeT = rand(4, 8); }
+      return;
+    }
+    const close = goal.capital || goal.shape ? 190 : 70 + c.size * 14;
+    if (d < close || (c.modeT <= 0 && d < 420) || (this.time - c.hurtAt < 0.2 && Math.random() < dt * 1.4 * c.skill)) {
+      c.mode = 'peel'; c.modeT = rand(1.3, 2.8) + (goal.shape ? 1.4 : 0); c.away = scatter(1).add(t1.copy(c.fwd).multiplyScalar(0.7)).addScaledVector(t2.subVectors(c.pos, goal.pos).normalize(), goal.shape ? 1.2 : 0.3).normalize();
+      return;
+    }
+    const crowd = goal.isPlayer ? [...goal.chasers].filter((o) => o.mode === 'chase').indexOf(c) >= 3 : false;
+    const aim = this.lead(c.pos, goal, c.gun.speed);
+    const want = t1.subVectors(aim, c.pos);
+    if (crowd) want.add(t2.set(want.z, 60, -want.x).multiplyScalar(1.4));
+    c.throttle = d > 420 ? 1 : d > 180 ? 0.82 : 0.6; c.boosting = d > 900 && c.fuel > 0;
+    const off = this.turnTo(c, this.around(c, want.clone(), goal), dt);
+    c.cool -= dt;
+    if (off < 0.11 && d < 720 && c.cool <= 0 && !crowd && c.gun.dmg) {
+      const loose = Math.max(0.006, 0.05 - c.skill * 0.045) * (1 + Math.max(0, (goal.chased || 1) - 2) * 0.3);
+      const volley = Math.min(2, c.guns || 1);
+      for (let i = 0; i < volley; i += 1) this.shoot(c, aim, loose);
+      c.burst = (c.burst || 0) + 1; c.cool = (volley / (c.gun.rate * (c.mate ? c.guns : 1))) * 1; if (c.burst > 6) { c.burst = 0; c.cool += rand(0.5, 1.3); }
+      this.hooks.sound?.('far', c.pos);
+    }
+  }
+  // 港や大きな艦を避けた向き
+  around(c, dir, goal = null) {
+    const d = dir.normalize();
+    const avoid = (at, r) => { const to = t2.subVectors(at, c.pos), far = to.length(); if (far > r + 380) return; const along = to.dot(d); if (along < 0 && far > r + 30) return; const miss = t3.copy(c.pos).addScaledVector(d, Math.max(0, along)).sub(at); if (miss.length() < r + 50) d.add(miss.normalize().multiplyScalar(far < r + 90 ? 3 : 1.1)).normalize(); };
+    avoid(this.station.pos, this.station.r);
+    const aim = goal && goal.pos.distanceTo(c.pos) > 210 + goal.radius ? goal.parent || goal : null;   // 狙っている相手は、近づくまで避けない
+    for (const o of this.crafts) if (o.shape && o !== c && o !== aim && !o.dead && o.model !== 'hauler') for (let i = 0; i < o.shape.length; i += 2) avoid(o.point(o.shape[i], new V3()), o.shape[i][3]);
+    return d;
+  }
+  roam(c, dt) {
+    c.boosting = false; c.throttle = 0.5;
+    if (!c.wander || c.pos.distanceTo(c.wander) < 90 || c.age > (c.wanderT || 0)) { c.wander = (c.home || c.pos).clone().add(scatter(rand(120, 420))); c.wanderT = c.age + 12; }
+    this.turnTo(c, this.around(c, t1.subVectors(c.wander, c.pos).clone()), dt);
+  }
+  keepSlot(c, dt) {
+    const p = this.player; if (!p) return;
+    const spot = this.slotOf(c.slot).add(p.pos), to = t1.subVectors(spot, c.pos), d = to.length();
+    if (this.cruise?.going || d > 2600) { c.pos.lerp(spot, 1 - Math.exp(-4 * dt)); c.q.slerp(p.q, 1 - Math.exp(-4 * dt)); c.fwd.copy(FORE).applyQuaternion(c.q); c.vel.copy(p.vel); c.throttle = 1; c.boosting = true; return; }
+    if (d < 34) { c.q.slerp(p.q, 1 - Math.exp(-2.5 * dt)); c.fwd.copy(FORE).applyQuaternion(c.q); c.throttle = clamp(p.vel.length() / c.speed + d * 0.004, 0.1, 1.4); c.boosting = false; c.pos.lerp(spot, 1 - Math.exp(-0.8 * dt)); c.tilt.rotation.z += (p.tilt.rotation.z - c.tilt.rotation.z) * dt * 3; return; }
+    c.throttle = clamp(d / 160, 0.5, 1.2); c.boosting = d > 260; this.turnTo(c, to.clone().addScaledVector(p.vel, 0.6), dt);
+  }
+  travel(c, dt) {
+    const d = c.pos.distanceTo(c.course);
+    c.throttle = 1; c.boosting = this.time - c.hurtAt < 4; this.turnTo(c, this.around(c, t1.subVectors(c.course, c.pos).clone()), dt);
+    if (d < (c.arrive || 380)) { if (c.stay) { c.ai = 'still'; c.arrived = true; } else c.remove(); }
+  }
+  retreat(c) { c.ai = 'leave'; c.safe = true; c.exit = t1.subVectors(c.pos, this.player.pos).normalize().add(scatter(0.4)).clone(); }
+
+  // ─────────────────────────────── 自動航行（巡航）
+
+  // goal は { pos, r, name }。行き先の手前 r + 余白 で止まる
+  startCruise(goal, done = null) {
+    if (!this.player || this.player.dead) return;
+    const near = this.hostiles(1400);
+    if (near.length) { this.hooks.say?.('敵が近くて、巡航に入れない'); return; }
+    this.cruise = { goal, done, charge: 1.1, going: false, speed: this.player.speed };
+    this.hooks.sound?.('charge');
+  }
+  stopCruise(why) { if (!this.cruise) return; this.cruise = null; this.player.vel.copy(this.player.fwd).multiplyScalar(this.player.speed); if (why) this.hooks.say?.(why); }
+  stepCruise(p, dt, input) {
+    const c = this.cruise, to = t1.subVectors(c.goal.pos, p.pos), far = to.length(), stop = (c.goal.r || 0) + 190;
+    const off = this.turnTo(p, this.around(p, to.clone()), dt);
+    p.throttle = 1; p.boosting = false; p.fuel = Math.min(1, p.fuel + dt / 7);
+    if (!c.going) { c.charge -= dt; if (c.charge <= 0 && off < 0.25) { c.going = true; this.hooks.sound?.('cruise'); } else if (far < stop) c.charge = 0; }
+    if (c.going) { const goal = clamp((far - stop) * 1.5, p.speed, 1250); c.speed += clamp(goal - c.speed, -3200 * dt, 620 * dt); p.vel.copy(p.fwd).multiplyScalar(c.speed); }
+    if (this.hostiles(1300).length) { this.stopCruise('敵がいる。巡航を解除した'); return; }
+    if (input.cancel) { this.stopCruise('巡航を解除した'); return; }
+    if (far < stop + 30) { const { done } = c; this.stopCruise(); done?.(); }
+  }
+
+  // ─────────────────────────────── 道すがらの出来事
+
+  director(dt) {
+    if (this.calm) return;
+    const { law, pirates, level } = this.system;
+    const p = this.player;
+    this.trafficT -= dt;
+    if (this.trafficT <= 0) {
+      this.trafficT = rand(16, 34);
+      if (this.id !== 'mimi' && this.crafts.filter((c) => c.ai === 'travel').length < 4) {
+        const out = Math.random() < 0.5, a = out ? this.station : this.gate, b = out ? this.gate : this.station;
+        const kind = Math.random() < 0.6 ? 'hauler' : Math.random() < law ? 'guard' : 'league';
+        const start = a.pos.clone().lerp(b.pos, rand(0.1, 0.5)).add(scatter(260)).add(t1.set(0, 130, 0));
+        const c = this.spawn(kind, { at: start, side: kind === 'guard' ? 'gov' : kind === 'hauler' ? 'civil' : 'league', ai: 'travel', level, look: t1.subVectors(b.pos, start).clone() });
+        c.course = b.pos.clone().add(scatter(200));
+      }
+    }
+    this.encounterT -= dt;
+    if (this.encounterT > 0 || this.hostiles(3000).length) return;
+    this.encounterT = rand(50, 105) / (0.45 + pirates);
+    if (p.pos.distanceTo(this.station.pos) < 900 || Math.random() > pirates + 0.25) return;
+    this.hooks.encounter?.();
+  }
+  // 海賊の小さな群れを、自分のまわりに出す
+  pack(n, { level = this.system.level, at, range = 1500, kinds = ['scrap', 'scrap', 'saw'] } = {}) {
+    const center = at ? vec(at) : this.player.pos.clone().add(t1.copy(this.player.fwd).multiplyScalar(range * 0.7)).add(scatter(range * 0.6));
+    const id = serial;
+    return Array.from({ length: n }, () => { const c = this.spawn(pick(level > 3 ? [...kinds, 'saw', 'brute'] : kinds), { at: center.clone().add(scatter(rand(40, 150))), level }); c.pack = id; return c; });
+  }
+
+  // 揺籃の砲台
+  baseGuns(dt) {
+    const n = (this.s?.base?.mods.guns || 0) * 3; if (!n) return;
+    this.baseCool -= dt; if (this.baseCool > 0) return;
+    this.baseCool = 1.1 / n;
+    const foe = this.foesNear(this.station.pos, 'ally', 1700); if (!foe) return;
+    const dir = t1.subVectors(foe.pos, this.station.pos).normalize().add(scatter(0.9)).normalize();
+    const at = this.station.pos.clone().addScaledVector(dir, this.station.r + 30), aim = this.lead(at, foe, 800);
+    this.bolts.add({ pos: at, prev: at.clone(), vel: aim.sub(at).normalize().add(scatter(0.03)).multiplyScalar(800), age: 0, life: 2, dmg: 15, vsShield: 1, vsHull: 1, side: 'ally', by: null, color: '#ffe6a0', thick: 0.45, long: 20 });
+  }
+
+  // ─────────────────────────────── カメラ
+
+  moveCamera(dt) {
+    const cam = this.camera, c = this.cam, p = this.player;
+    this.shake = Math.max(0, this.shake - dt * 2.4);
+    let fov = 62;
+    if (this.view === 'chase' && p) {
+      const k = p.size ** 0.85, tall = this.w < this.h ? 1.25 : 1;
+      const back = (23 + (p.boosting ? 5 : 0)) * k * tall, fast = this.cruise?.going ? clamp(this.cruise.speed / 1250, 0, 1) : 0;
+      t1.set(0, 6.6 * k, back).applyQuaternion(p.q).add(p.pos);
+      t2.set(0, 1, 0).applyQuaternion(p.q);
+      const ease = 1 - Math.exp(-(fast > 0.1 ? 40 : 9) * dt);
+      c.pos.addScaledVector(p.vel, dt).lerp(t1, ease); c.up.lerp(t2, 1 - Math.exp(-6 * dt)).normalize();
+      c.look.copy(p.pos).addScaledVector(p.fwd, 90 * k).addScaledVector(t2, 2.5 * k);
+      cam.position.copy(c.pos); cam.up.copy(c.up); cam.lookAt(c.look);
+      fov = (this.w < this.h ? 74 : 62) + (p.boosting ? 9 : 0) + fast * 22;
+    } else if (this.view === 'dock') {
+      c.turn += dt * 0.035; const r = this.station.r * (this.station.model === 'cradle' ? 2.7 : 2.9);
+      cam.position.set(Math.sin(c.turn) * r, r * 0.22 + Math.sin(c.turn * 0.7) * r * 0.1, Math.cos(c.turn) * r).add(this.station.pos); cam.up.set(0, 1, 0); cam.lookAt(this.station.pos); fov = this.w < this.h ? 62 : 50;
+    } else if (this.view === 'title') {
+      c.turn += dt * 0.03; const wide = this.w > this.h;
+      if (p) { t1.copy(AMANE).multiplyScalar(-1); t3.crossVectors(AMANE, UP).normalize(); cam.position.copy(p.pos).addScaledVector(t1, 25).addScaledVector(t3, 15 + Math.sin(c.turn) * 3); cam.position.y += -1 + Math.sin(c.turn * 0.8) * 1.5; cam.up.set(0, 1, 0); cam.lookAt(t1.copy(cam.position).addScaledVector(AMANE, 60).addScaledVector(t3, wide ? 2 : -7).add(t2.set(0, wide ? -6 : -9, 0))); }
+      fov = wide ? 50 : 66;
+    } else if (this.view === 'star') {
+      // 帝星を見上げる
+      if (p) { t1.copy(AMANE).multiplyScalar(-34).add(p.pos); t1.y += 1; cam.position.lerp(t1, 1 - Math.exp(-1.5 * dt)); c.look.lerp(t2.copy(AMANE).multiplyScalar(400).add(cam.position), 1 - Math.exp(-2 * dt)); cam.up.set(0, 1, 0); cam.lookAt(c.look); }
+      fov = 55;
+    } else if (this.view === 'watch' && this.watch) {
+      t1.copy(this.watch.from); cam.position.lerp(t1, 1 - Math.exp(-1.2 * dt)); c.look.lerp(this.watch.at.pos || this.watch.at, 1 - Math.exp(-2.4 * dt)); cam.up.set(0, 1, 0); cam.lookAt(c.look); fov = this.w < this.h ? 74 : 56;
+    }
+    if (this.shake > 0.01 && !this.still) { const s = this.shake * 0.02; cam.rotateX(rand(-s, s)); cam.rotateY(rand(-s, s)); }
+    const next = cam.fov + (fov + this.warp * 30 - cam.fov) * (1 - Math.exp(-4 * dt));
+    if (Math.abs(next - cam.fov) > 0.01) { cam.fov = next; cam.updateProjectionMatrix(); }
+  }
+  // 画面に出す位置（-1〜1）。z が1より大きいと、うしろにある
+  project(at, out = new V3()) { out.copy(at).project(this.camera); out.behind = t1.subVectors(at, this.camera.position).dot(t2.set(0, 0, -1).applyQuaternion(this.camera.quaternion)) < 0; return out; }
+}
+const ROCKS = [], EMBER = ['#ffd59a', '#ff9a4c', '#ff6a2c'];

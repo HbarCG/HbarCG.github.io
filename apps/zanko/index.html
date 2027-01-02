@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>残光航路（試作版） | HbarCG</title>
+  <meta name="description" content="辺境の星々を飛ぶ、宇宙船の3DアクションRPG。貿易と賞金首で稼いで船を鍛え、仲間の船に商いや戦いをまかせ、造りかけの人工惑星を育てる。全十章の物語つき。スマホとPCのブラウザで遊べる試作版。">
+  <link rel="canonical" href="https://hbarcg.github.io/apps/zanko/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HbarCG">
+  <meta property="og:title" content="残光航路（試作版）">
+  <meta property="og:description" content="辺境の星々を飛ぶ、宇宙船の3DアクションRPG。貿易・賞金首・船団・人工惑星の発展と、全十章の物語。">
+  <meta property="og:url" content="https://hbarcg.github.io/apps/zanko/">
+  <meta property="og:image" content="https://hbarcg.github.io/brand/og-image.png">
+  <meta property="og:locale" content="ja_JP">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0b0a0e">
+  <link rel="stylesheet" href="/apps/zanko/style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c3945604e04946f68c8212fdc5cfbfeb"}'></script>
+  <script type="module" src="/apps/zanko/main.js"></script>
+</head>
+<body data-mode="title">
+  <canvas id="stage" aria-label="ゲーム画面"></canvas>
+  <canvas id="marks" aria-hidden="true"></canvas>
+
+  <!-- 飛んでいるあいだの表示 -->
+  <div id="hud">
+    <p id="objective" hidden></p>
+    <div id="top-right">
+      <p class="wallet"><b id="money">0</b><small>積荷 <span id="load"></span></small></p>
+      <button type="button" id="btn-map">星図<kbd>M</kbd></button>
+      <button type="button" id="btn-menu" aria-label="設定">設定</button>
+    </div>
+    <div id="center-low">
+      <button type="button" id="btn-context" class="main" hidden><span></span><kbd>E</kbd></button>
+      <button type="button" id="btn-cancel" hidden><span>巡航中　<b id="cruise-name"></b></span><small>押すと止まる</small></button>
+    </div>
+    <div id="left-tools">
+      <button type="button" id="btn-nav">行き先<kbd>N</kbd></button>
+      <button type="button" id="btn-order" hidden>僚機 <span id="order">自由</span><kbd>G</kbd></button>
+    </div>
+    <div id="pad">
+      <button type="button" id="btn-target">標的</button>
+      <button type="button" id="btn-missile">弾<small id="racks"></small></button>
+      <button type="button" data-hold="brake">減速</button>
+      <button type="button" data-hold="boost">加速</button>
+      <button type="button" data-hold="fire">主砲</button>
+    </div>
+    <div id="stick" aria-hidden="true"><i></i></div>
+  </div>
+  <div id="comm" role="status" hidden></div>
+
+  <!-- 港・会話・窓 -->
+  <section id="dock" aria-label="港" hidden></section>
+  <div id="talk" role="dialog" aria-live="polite" hidden></div>
+  <div id="panel" role="dialog" aria-modal="true" hidden></div>
+  <div id="chapter" aria-hidden="true" hidden></div>
+  <div id="pages" role="dialog" aria-live="polite" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="fade" class="on"></div>
+
+  <!-- はじめの画面 -->
+  <main id="title">
+    <p class="back"><a href="/apps/">← Apps</a></p>
+    <h1>残光航路</h1>
+    <div id="title-body"><p>星図をひろげています…</p></div>
+    <noscript><style>#fade { display: none; }</style><p>このゲームを遊ぶには JavaScript が必要です。</p></noscript>
+  </main>
+</body>
+</html>

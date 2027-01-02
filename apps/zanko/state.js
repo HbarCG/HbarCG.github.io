@@ -1,0 +1,551 @@
+// 残光航路：記録と計算（商い・船の性能・船団・揺籃）。画面のことは知らない。
+import { SYSTEMS, GOODS, MARKETS, TRADE, HULLS, TUNING, GEAR, STARTER_FIT, SHOP_TIER, PILOTS, MODULES, BASE, ROLES, TARGETS, RANKS, bountyPay, rankOf, tuneCost, hops } from './data.js';
+
+const KEY = 'zanko-save';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const pick = (list, r = Math.random) => list[Math.floor(r() * list.length)];
+
+// ─────────────────────────────── 記録
+
+export function newGame() {
+  return {
+    v: 1, money: 1200, clock: 0, place: { system: 'halba', docked: false },
+    ships: [makeShip(1, 'kasasagi')], active: 1, nextUid: 2, stash: [], cargo: {},
+    market: {}, seen: {}, visited: ['halba'], open: ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'],
+    pilots: {}, guild: 0, boards: {}, jobs: [], nextJob: 1,
+    base: null, story: { ch: 0, stage: 0 }, flags: {}, log: [],
+    stats: { kills: 0, bounties: 0, trades: 0, profit: 0, mined: 0, fleet: 0, jumps: 0, lost: 0 },
+    opts: { invert: false, autofire: null, light: null, assist: true },
+  };
+}
+export function makeShip(uid, hull) {
+  return { uid, hull, name: HULLS[hull].name, fit: { ...STARTER_FIT }, tune: { body: 0, drive: 0, hold: 0 }, hp: 1, pilot: null, role: 'idle', job: null };
+}
+export function readSave() {
+  let text = null;
+  try { text = localStorage.getItem(KEY); } catch { return null; }
+  if (!text) return null;
+  try {
+    const fresh = newGame();
+    const data = JSON.parse(text);
+    if (!Array.isArray(data.ships) || !data.ships.length) throw new Error('壊れた記録');
+    return { ...fresh, ...data, stats: { ...fresh.stats, ...data.stats }, opts: { ...fresh.opts, ...data.opts } };
+  } catch {
+    // 読めない記録は、消さずに別の名前で残してから、新しく始める
+    try { localStorage.setItem(`${KEY}-broken`, text); localStorage.removeItem(KEY); } catch { /* 残せないとき */ }
+    return null;
+  }
+}
+export function store(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 保存できなくても遊べる */ } }
+
+export function note(s, text, kind = '') {
+  s.log.unshift({ text, kind, at: Math.round(s.clock) });
+  s.log.length = Math.min(s.log.length, 40);
+}
+
+// ─────────────────────────────── 船の性能
+
+export const activeShip = (s) => s.ships.find((ship) => ship.uid === s.active);
+export const shipBy = (s, uid) => s.ships.find((ship) => ship.uid === uid);
+
+export function shipStats(ship) {
+  const hull = HULLS[ship.hull];
+  const g = (slot) => GEAR[ship.fit[slot]] || {};
+  const gun = g('gun'), launcher = g('launcher'), shield = g('shield'), engine = g('engine'), plate = g('plate'), device = g('device');
+  const body = 1 + ship.tune.body * TUNING.body.step;
+  const drive = 1 + ship.tune.drive * TUNING.drive.step;
+  const hold = 1 + ship.tune.hold * TUNING.hold.step;
+  return {
+    hull: Math.round(hull.hull * body + (plate.hull || 0) * (0.7 + hull.size * 0.3)),
+    shield: Math.round((shield.power || 0) * hull.shield),
+    regen: (shield.regen || 0) * hull.shield,
+    speed: hull.speed * (engine.mult || 1) * drive * (1 - (plate.heavy || 0)),
+    accel: hull.accel, turn: hull.turn * (0.6 + 0.4 * (engine.mult || 1)) * drive * (1 - (plate.heavy || 0)),
+    boost: engine.boost || 4,
+    cargo: Math.round(hull.cargo * hold * (1 + (device.cargo || 0))),
+    guns: hull.guns, gun, launcher, missiles: Math.round((launcher.count || 0) * hull.rack), turrets: hull.turrets,
+    size: hull.size, mend: device.mend || 0, loot: device.loot || 1, aim: device.aim || 1, veil: !!device.veil,
+    dps: Math.round(gun.dmg * gun.rate * hull.guns * 0.5 * 2),
+  };
+}
+
+// ─────────────────────────────── 荷と市場
+
+export const cargoUsed = (s) => Object.values(s.cargo).reduce((a, b) => a + b, 0);
+export const cargoRoom = (s) => shipStats(activeShip(s)).cargo - cargoUsed(s);
+
+const depthOf = (s, place, good) => GOODS[good].depth * (place === 'yuran' ? 0.6 + 0.35 * (s.base?.mods.port || 0) : 1);
+const pressure = (s, place, good) => s.market[place]?.[good] || 0;
+function push(s, place, good, amount) {
+  s.market[place] = s.market[place] || {};
+  s.market[place][good] = clamp(pressure(s, place, good) + amount, -0.95, 1.1);
+}
+const levelAt = (place, good, p) => GOODS[good].base * MARKETS[place][good] * (1 + TRADE.swing * p);
+
+// 1個あたりの買い値と売り値。扱っていない荷は null
+export function quote(s, place, good) {
+  if (!MARKETS[place]?.[good]) return null;
+  const mid = levelAt(place, good, pressure(s, place, good));
+  return { buy: Math.max(1, Math.round(mid)), sell: Math.max(1, Math.round(mid * TRADE.sellShare)), mood: pressure(s, place, good) };
+}
+// n個をまとめて売り買いしたときの合計。売り買いするほど値が動くので、1個ずつ足す
+export function bill(s, place, good, n, sell = false) {
+  let p = pressure(s, place, good);
+  const step = (sell ? -1 : 1) / depthOf(s, place, good);
+  let total = 0;
+  for (let i = 0; i < n; i += 1) {
+    total += levelAt(place, good, p) * (sell ? TRADE.sellShare : 1);
+    p = clamp(p + step, -0.95, 1.1);
+  }
+  return Math.max(n, Math.round(total));
+}
+export function buyGoods(s, place, good, n) {
+  const cost = bill(s, place, good, n);
+  if (n <= 0 || cost > s.money || n > cargoRoom(s)) return false;
+  s.money -= cost;
+  s.cargo[good] = (s.cargo[good] || 0) + n;
+  s.paid = s.paid || {};
+  s.paid[good] = (s.paid[good] || 0) + cost;
+  push(s, place, good, n / depthOf(s, place, good));
+  remember(s, place);
+  return cost;
+}
+export function sellGoods(s, place, good, n) {
+  const have = s.cargo[good] || 0;
+  if (n <= 0 || n > have) return false;
+  const gain = bill(s, place, good, n, true);
+  const spent = Math.round(((s.paid?.[good] || 0) * n) / have);
+  s.money += gain;
+  takeCargo(s, good, n);
+  push(s, place, good, -n / depthOf(s, place, good));
+  s.stats.trades += 1;
+  s.stats.profit += gain - spent;
+  remember(s, place);
+  return { gain, profit: gain - spent };
+}
+// 積荷を減らす（売る・納める・失う）。仕入れ値の記録も同じ割合で減らす
+export function takeCargo(s, good, n) {
+  const have = s.cargo[good] || 0;
+  const used = Math.min(have, n);
+  if (s.paid?.[good]) s.paid[good] = Math.round(s.paid[good] * (1 - used / have));
+  if (have - used > 0) s.cargo[good] = have - used;
+  else { delete s.cargo[good]; if (s.paid) delete s.paid[good]; }
+  return used;
+}
+export function addCargo(s, good, n) {
+  const put = Math.min(n, cargoRoom(s));
+  if (put > 0) s.cargo[good] = (s.cargo[good] || 0) + put;
+  return Math.max(0, put);
+}
+// 立ち寄った港の値段を覚える。ほかの港で売り先を考える手がかりになる
+export function remember(s, place) {
+  s.seen[place] = {};
+  for (const good of Object.keys(MARKETS[place] || {})) s.seen[place][good] = quote(s, place, good).sell;
+}
+// 覚えているなかで、いちばん高く売れる港
+export function bestSale(s, good, except) {
+  let best = null;
+  for (const [place, prices] of Object.entries(s.seen)) {
+    if (place === except || !prices[good]) continue;
+    if (!best || prices[good] > best.price) best = { place, price: prices[good] };
+  }
+  return best;
+}
+
+// ─────────────────────────────── 造船所
+
+export const shopTier = (s, place) => (place === 'yuran' ? 1 + (s.base?.mods.lab || 0) : SHOP_TIER[place] || 1);
+export const shopGear = (s, place) => Object.entries(GEAR).filter(([, gear]) => gear.tier <= shopTier(s, place)).map(([id]) => id);
+export function shopHulls(s, place) {
+  return Object.keys(HULLS).filter((id) => {
+    const hull = HULLS[id];
+    if (hull.sold && !hull.sold.includes(place)) return false;
+    return !(hull.yard && (s.base?.mods.yard || 0) < hull.yard);
+  });
+}
+// 付けかえ。外した装備は倉庫へ。倉庫にあるものは、ただで付けられる
+export function fitGear(s, ship, id, slot = GEAR[id]?.slot) {
+  const old = ship.fit[slot];
+  if (old === id) return false;
+  const owned = id ? s.stash.indexOf(id) : 0;
+  if (id && owned < 0) {
+    if (s.money < GEAR[id].price) return false;
+    s.money -= GEAR[id].price;
+  } else if (id) s.stash.splice(owned, 1);
+  ship.fit[slot] = id || null;
+  if (ship.uid === s.active && cargoRoom(s) < 0) {       // 棚を外すと荷があふれる
+    ship.fit[slot] = old;
+    if (id && owned < 0) s.money += GEAR[id].price; else if (id) s.stash.push(id);
+    return false;
+  }
+  if (old) s.stash.push(old);
+  return true;
+}
+export const resale = (id) => Math.round(GEAR[id].price * 0.5);
+export function sellGear(s, id) {
+  const at = s.stash.indexOf(id);
+  if (at < 0) return false;
+  s.stash.splice(at, 1);
+  s.money += resale(id);
+  return true;
+}
+export const tunePrice = (s, ship, track) => Math.round(tuneCost(ship.hull, ship.tune[track]) * (1 - 0.06 * (s.base?.mods.works || 0)));
+export function tuneShip(s, ship, track) {
+  const cost = tunePrice(s, ship, track);
+  if (ship.tune[track] >= 5 || s.money < cost) return false;
+  s.money -= cost;
+  ship.tune[track] += 1;
+  return true;
+}
+export const repairCost = (ship) => Math.round((1 - ship.hp) * (150 + HULLS[ship.hull].price * 0.02));
+export function buyShip(s, hull) {
+  if (s.money < HULLS[hull].price) return null;
+  s.money -= HULLS[hull].price;
+  const ship = makeShip(s.nextUid, hull);
+  s.nextUid += 1;
+  s.ships.push(ship);
+  return ship;
+}
+export const shipResale = (ship) => Math.round(HULLS[ship.hull].price * 0.5 + Object.values(ship.fit).reduce((sum, id) => sum + (id ? resale(id) : 0), 0));
+export function sellShip(s, ship) {
+  if (ship.uid === s.active || ship.pilot || s.ships.length < 2) return false;
+  s.money += shipResale(ship);
+  s.ships = s.ships.filter((other) => other !== ship);
+  return true;
+}
+// 乗りかえ。積荷が入りきらない船には移れない
+export function boardShip(s, ship) {
+  if (cargoUsed(s) > shipStats(ship).cargo) return false;
+  const mine = activeShip(s);
+  if (ship.pilot) { mine.pilot = ship.pilot; mine.role = ship.role === 'guard' || ship.role === 'wing' ? ship.role : 'idle'; ship.pilot = null; }
+  ship.role = 'idle';
+  settleJob(s, ship);
+  s.active = ship.uid;
+  return true;
+}
+
+// ─────────────────────────────── 乗り手と船団
+
+export const pilotLevel = (p) => Math.min(10, 1 + Math.floor(Math.sqrt(p.xp / 60)));
+export function pilotSkill(s, id) {
+  const base = PILOTS[id];
+  const up = (pilotLevel(s.pilots[id]) - 1) * 0.35 * base.learn;
+  return { fight: base.fight + up, trade: base.trade + up, fly: base.fly + up, level: pilotLevel(s.pilots[id]) };
+}
+export function hire(s, id) {
+  if (s.pilots[id] || s.money < PILOTS[id].fee) return false;
+  s.money -= PILOTS[id].fee;
+  s.pilots[id] = { xp: 0 };
+  return true;
+}
+export const shipOf = (s, pilot) => s.ships.find((ship) => ship.pilot === pilot);
+export const wingMax = (s) => 2 + Math.floor((s.base?.mods.yard || 0) / 2) + (rankOf(s.guild) >= 3 ? 1 : 0);
+export const wings = (s) => s.ships.filter((ship) => ship.role === 'wing' && ship.pilot && ship.uid !== s.active);
+
+export function assign(s, ship, pilot) {
+  settleJob(s, ship);
+  const other = pilot && shipOf(s, pilot);
+  if (other) { settleJob(s, other); other.pilot = null; other.role = 'idle'; }
+  ship.pilot = pilot || null;
+  ship.role = 'idle';
+}
+export function setRole(s, ship, role) {
+  if (!ship.pilot || ship.uid === s.active) return '乗り手がいない';
+  if (role === 'wing' && ship.role !== 'wing' && wings(s).length >= wingMax(s)) return `僚機は${wingMax(s)}隻まで`;
+  if ((role === 'guard' || role === 'supply') && !s.base) return '揺籃を手に入れてから';
+  settleJob(s, ship);
+  ship.role = role;
+  return '';
+}
+// 航海の途中で呼び戻したとき、積んでいた荷の代金を戻す
+function settleJob(s, ship) {
+  if (ship.job?.cost) s.money += ship.job.cost;
+  ship.job = null;
+}
+
+// 交易にまかせた船が、次に運ぶ荷と港を決める。商いの腕が低いほど、見こみちがいをする
+export function planTrade(s, ship) {
+  const stats = shipStats(ship);
+  const skill = pilotSkill(s, ship.pilot);
+  const ports = Object.keys(MARKETS).filter((id) => s.visited.includes(id) && (id !== 'yuran' || s.base));
+  let best = null;
+  for (const from of ports) {
+    for (const to of ports) {
+      if (from === to) continue;
+      const time = (50 + hops(from, to) * 58) * (110 / (60 + stats.speed * 0.6)) * (1.15 - skill.fly * 0.03);
+      for (const good of Object.keys(MARKETS[from])) {
+        if (!MARKETS[to][good] || (GOODS[good].banned && ship.pilot !== 'orga')) continue;
+        let n = Math.min(stats.cargo, Math.floor(depthOf(s, to, good) * 0.5));
+        while (n > 0 && bill(s, from, good, n) > s.money * 0.6) n = Math.floor(n * 0.6);
+        if (n < 1) continue;
+        const cost = bill(s, from, good, n);
+        const gain = bill(s, to, good, n, true) - cost;
+        const guess = (gain / time) * (1 + (Math.random() - 0.5) * Math.max(0, 1.1 - skill.trade * 0.18));
+        if (gain > 0 && (!best || guess > best.guess)) best = { guess, from, to, good, n, cost, time, left: time };
+      }
+    }
+  }
+  return best;
+}
+function planSupply(s, ship) {
+  const stats = shipStats(ship);
+  const needs = Object.entries(baseNeeds(s)).sort((a, b) => b[1] - a[1]);
+  for (const [good, want] of needs) {
+    const ports = Object.keys(MARKETS).filter((id) => id !== 'yuran' && s.visited.includes(id) && MARKETS[id][good]);
+    if (!ports.length || want <= 0) continue;
+    const from = ports.reduce((a, b) => (quote(s, a, good).buy <= quote(s, b, good).buy ? a : b));
+    let n = Math.min(stats.cargo, want);
+    while (n > 0 && bill(s, from, good, n) > s.money * 0.7) n = Math.floor(n * 0.6);
+    if (n < 1) continue;
+    const time = (22 + hops(from, 'yuran') * 28) * (110 / (60 + stats.speed * 0.6));
+    return { supply: true, from, to: 'yuran', good, n, cost: bill(s, from, good, n), time, left: time };
+  }
+  return null;
+}
+const danger = (from, to) => (SYSTEMS[from].pirates + SYSTEMS[to].pirates) / 2;
+
+function fleetTick(s, dt, news) {
+  for (const ship of s.ships) {
+    if (!ship.pilot || ship.uid === s.active) continue;
+    if (ship.role !== 'trade' && ship.role !== 'supply') continue;
+    if (!ship.job) {
+      ship.rest = (ship.rest ?? 4) - dt;
+      if (ship.rest > 0) continue;
+      ship.rest = 6;
+      const job = ship.role === 'supply' ? planSupply(s, ship) : planTrade(s, ship);
+      if (!job) continue;
+      s.money -= job.cost;
+      push(s, job.from, job.good, job.n / depthOf(s, job.from, job.good));
+      ship.job = job;
+      continue;
+    }
+    ship.job.left -= dt;
+    if (ship.job.left > 0) continue;
+    const job = ship.job;
+    const pilot = PILOTS[ship.pilot];
+    const skill = pilotSkill(s, ship.pilot);
+    const stats = shipStats(ship);
+    ship.job = null;
+    s.pilots[ship.pilot].xp += 7 * pilot.learn;
+    // 途中で襲われることがある。腕と船が良いほど、無事に着く
+    const strength = skill.fight * 0.5 + skill.fly * 0.5 + stats.dps / 90 + (stats.shield + stats.hull) / 260;
+    if (Math.random() < danger(job.from, job.to) * 0.55 / (1 + strength * 0.55)) {
+      const lost = Math.ceil(job.n * (0.3 + Math.random() * 0.5));
+      job.n -= lost;
+      const fix = Math.round(120 + HULLS[ship.hull].price * 0.008);
+      s.money -= Math.min(s.money, fix);
+      news(`${pilot.name}の${ship.name}が襲われた。${GOODS[job.good].name}を${lost}個失い、修理に${fix}かかった。`, 'bad');
+    }
+    if (job.supply) {
+      storeIn(s, job.good, job.n);
+      if (job.n) news(`${pilot.name}が、揺籃に${GOODS[job.good].name}を${job.n}個とどけた。`, 'good');
+      continue;
+    }
+    const gain = job.n ? bill(s, job.to, job.good, job.n, true) : 0;
+    push(s, job.to, job.good, -job.n / depthOf(s, job.to, job.good));
+    const profit = gain - job.cost;
+    const wage = Math.max(0, Math.round(profit * 0.25));
+    s.money += gain - wage;
+    s.stats.fleet += profit - wage;
+    news(`${pilot.name}が、${SYSTEMS[job.to].name}で${GOODS[job.good].name}を売った。${profit - wage >= 0 ? '+' : ''}${profit - wage}`, profit >= 0 ? 'good' : 'bad');
+  }
+}
+
+// ─────────────────────────────── 揺籃
+
+export function openBase(s) {
+  if (s.base) return;
+  s.base = { mods: Object.fromEntries(Object.keys(MODULES).map((id) => [id, 0])), store: { metal: 10, water: 10 }, pop: 12, build: null, raidAt: s.clock + 700, raid: null, acc: 0 };
+  if (!s.open.includes('yuran')) s.open.push('yuran');
+}
+export const baseLevel = (s) => (s.base ? Object.values(s.base.mods).reduce((a, b) => a + b, 0) : 0);
+export const powerUsed = (s) => baseLevel(s) - s.base.mods.reactor;
+export const powerMax = (s) => BASE.power[s.base.mods.reactor];
+export const storeMax = (s) => BASE.storePer + 120 * s.base.mods.port;
+export const homesFor = (s) => Math.min(BASE.homes[s.base.mods.housing], BASE.fields[s.base.mods.farm]);
+
+export function moduleCost(s, id) {
+  const level = s.base.mods[id];
+  const up = BASE.costUp ** level;
+  const cost = {};
+  for (const [key, value] of Object.entries(MODULES[id].cost)) cost[key] = key === 'money' ? Math.round((value * up) / 100) * 100 : Math.round(value * up ** 0.85);
+  return { cost, time: Math.round(MODULES[id].time * BASE.timeUp ** level) };
+}
+// 建てられない理由。建てられるときは空文字
+export function buildBlock(s, id) {
+  const base = s.base;
+  if (base.mods[id] >= BASE.maxLevel) return '完成';
+  if (base.build) return '工事中';
+  if (id !== 'reactor' && powerUsed(s) >= powerMax(s)) return '動力が足りない';
+  const { cost } = moduleCost(s, id);
+  for (const [key, need] of Object.entries(cost)) {
+    if (key === 'money' ? s.money < need : (base.store[key] || 0) < need) return key === 'money' ? 'お金が足りない' : '資材が足りない';
+  }
+  return '';
+}
+export function startBuild(s, id) {
+  if (buildBlock(s, id)) return false;
+  const { cost, time } = moduleCost(s, id);
+  for (const [key, need] of Object.entries(cost)) {
+    if (key === 'money') s.money -= need;
+    else s.base.store[key] -= need;
+  }
+  s.base.build = { id, left: time, time };
+  return true;
+}
+export function storeIn(s, good, n) {
+  const room = storeMax(s) - (s.base.store[good] || 0);
+  const put = Math.max(0, Math.min(n, room));
+  s.base.store[good] = (s.base.store[good] || 0) + put;
+  return put;
+}
+// 補給の船が買うもの。めざす工事があればその不足分、なければ次の段にいちばん近い区画の分
+export function baseNeeds(s) {
+  const base = s.base;
+  const open = Object.keys(MODULES).filter((id) => base.mods[id] < BASE.maxLevel && base.build?.id !== id);
+  const goal = base.goal && open.includes(base.goal) ? base.goal : open.sort((a, b) => base.mods[a] - base.mods[b])[0];
+  const needs = {};
+  if (goal) for (const [key, need] of Object.entries(moduleCost(s, goal).cost)) if (key !== 'money') needs[key] = need - (base.store[key] || 0);
+  return needs;
+}
+export function defence(s) {
+  const guard = s.ships.filter((ship) => ship.role === 'guard' && ship.pilot && ship.uid !== s.active)
+    .reduce((sum, ship) => sum + 0.8 + pilotSkill(s, ship.pilot).fight * 0.35 + shipStats(ship).dps / 160, 0);
+  return s.base.mods.guns * 1.6 + guard;
+}
+export const income = (s) => (s.base.pop * BASE.income + s.base.mods.port * 0.9) * (s.flags.arrived && s.flags.sein === 'saved' ? 1.15 : 1);
+
+function baseTick(s, dt, news) {
+  const base = s.base;
+  if (base.build) {
+    base.build.left -= dt;
+    if (base.build.left <= 0) {
+      const { id } = base.build;
+      base.mods[id] += 1;
+      base.build = null;
+      if (base.goal === id) base.goal = null;
+      news(`揺籃：${MODULES[id].name}が${base.mods[id]}段になった。`, 'good', 'build');
+    }
+  }
+  const room = homesFor(s) * (s.flags.arrived ? 1 : BASE.settlers);
+  const goal = s.flags.arrived ? room : Math.max(12, room);
+  base.pop += (goal - base.pop) * Math.min(1, dt / 170);
+  base.acc += income(s) * dt;
+  if (base.acc >= 1) { const coin = Math.floor(base.acc); s.money += coin; base.acc -= coin; }
+  // 農園は食料を、工廠は部品を作る
+  base.food = (base.food || 0) + base.mods.farm * 0.05 * dt;
+  if (base.food >= 1) { storeIn(s, 'food', 1); base.food -= 1; }
+  if (base.mods.works) {
+    base.made = (base.made || 0) + base.mods.works * 0.035 * dt;
+    if (base.made >= 1) { base.made -= 1; if ((base.store.metal || 0) >= 1 && (base.store.parts || 0) < storeMax(s)) { base.store.metal -= 1; storeIn(s, 'parts', 1); } }
+  }
+  // 襲撃：知らせが来てから150秒のあいだに駆けつけるか、砲台と守備の船にまかせる
+  if (base.raid) {
+    if (base.raid.here) return;
+    base.raid.left -= dt;
+    if (base.raid.left <= 0) settleRaid(s, news);
+  } else if (baseLevel(s) >= 4 && s.clock >= base.raidAt) {
+    base.raid = { left: 150, power: 1.5 + Math.min(9, baseLevel(s) * 0.28) + Math.random() * 1.5 };
+    news('揺籃から急報：海賊の船団が近づいている。', 'bad', 'raid');
+  }
+}
+export function settleRaid(s, news, won = null) {
+  const base = s.base;
+  const held = won ?? defence(s) * (0.8 + Math.random() * 0.5) >= base.raid.power;
+  if (held) {
+    const prize = Math.round(base.raid.power * 260);
+    s.money += prize;
+    news(`揺籃は襲撃を退けた。残骸を売って +${prize}`, 'good');
+  } else {
+    const lost = Math.min(s.money, Math.round(s.money * 0.08));
+    s.money -= lost;
+    for (const key of Object.keys(base.store)) base.store[key] = Math.floor(base.store[key] * 0.7);
+    news(`揺籃が荒らされた。資材の3割と、${lost}を失った。砲台か、守備の船がほしい。`, 'bad');
+  }
+  base.raid = null;
+  base.raidAt = s.clock + BASE.raidEvery[0] + Math.random() * (BASE.raidEvery[1] - BASE.raidEvery[0]);
+}
+
+// ─────────────────────────────── 依頼（組合の掲示板）
+
+export function board(s, place) {
+  const old = s.boards[place];
+  if (old && old.until > s.clock) return old.list;
+  const top = RANKS[rankOf(s.guild)].level;
+  const list = [];
+  const places = s.open.filter((id) => id !== 'mimi' && (id !== 'yuran' || s.base));
+  // 弱い相手の依頼で、危険すぎる宙域へ行かせない
+  const haunt = (level) => pick(places.filter((id) => SYSTEMS[id].pirates > 0.2 && SYSTEMS[id].level <= level + 1));
+  const busy = new Set(s.jobs.map((job) => job.name));
+  const wanted = TARGETS.filter((target) => target.level <= top && !busy.has(target.name) && !(s.caught || []).includes(target.name)).sort(() => Math.random() - 0.5).slice(0, 2);
+  for (const target of wanted) {
+    const system = haunt(target.level);
+    list.push({ id: s.nextJob++, kind: 'bounty', name: target.name, text: target.text, model: target.model, twin: !!target.twin, level: target.level, system, pay: bountyPay(target.level) * 1.35 | 0, unique: true });
+  }
+  // 名簿の賞金首が足りないときは、名もない海賊の依頼で埋める
+  while (list.length < 3) {
+    const level = Math.max(1, Math.min(top, 1 + Math.floor(Math.random() * top)));
+    const system = haunt(level);
+    list.push({ id: s.nextJob++, kind: 'bounty', name: nameless(), text: pick(CRIMES), model: pick(level > 5 ? ['brute', 'guard', 'ace'] : ['scrap', 'saw', 'brute']), level, system, pay: bountyPay(level) });
+  }
+  const sweep = haunt(top - 1);
+  const many = 4 + Math.floor(Math.random() * 4);
+  list.push({ id: s.nextJob++, kind: 'sweep', name: `${SYSTEMS[sweep].name}の海賊を${many}隻`, text: '航路の安全のため。だれの船でもかまわない。', system: sweep, want: many, done: 0, level: SYSTEMS[sweep].level, pay: Math.round(many * (230 + SYSTEMS[sweep].level * 130) / 50) * 50 });
+  const to = pick(places.filter((id) => id !== place && id !== 'kurose'));
+  const size = 6 + Math.floor(Math.random() * 14);
+  const good = pick(['medicine', 'parts', 'wares', 'food']);
+  if (to) list.push({ id: s.nextJob++, kind: 'deliver', name: `${SYSTEMS[to].station.name}へ${GOODS[good].name}${size}個`, text: pick(['前金なし。遅れても、しかられはしない。', '差出人の名前は書かないでほしい、とのこと。', '待っている人がいる、とだけ書いてある。']), good, system: to, n: size, level: 1, pay: Math.round((400 + size * 26 + hops(place, to) * 420) / 50) * 50 });
+  s.boards[place] = { until: s.clock + 420, list };
+  return list;
+}
+const CRIMES = ['灯りを消して近づき、荷だけを抜く。', '港の使用料を、三年はらっていない。', '救難艇を撃った。', '偽の座標を売って、遭難した船を漁る。', '賭けに負けて、相手の船ごと撃った。'];
+const nameless = () => `${pick(['鉄くずの', '片目の', '早撃ち', '泣き虫', '鼠の', '三番目の', '笑わない', '寝不足の', '錆色の', '逆さの'])}${pick(['ハック', 'ゾイ', 'トーレ', 'ミゲラ', 'ドン', 'キリ', 'バラン', 'ウーゴ', 'セツ', 'ラダ'])}`;
+
+export function acceptJob(s, place, id) {
+  const list = s.boards[place]?.list || [];
+  const job = list.find((entry) => entry.id === id);
+  if (!job) return '依頼はもうない';
+  if (s.jobs.length >= 4) return '依頼は4つまで';
+  if (job.kind === 'deliver') {
+    if (cargoRoom(s) < job.n) return `船倉に${job.n}個ぶんの空きがいる`;
+    s.cargo[`box${job.id}`] = job.n;
+  }
+  s.boards[place].list = list.filter((entry) => entry !== job);
+  s.jobs.push(job);
+  return '';
+}
+export function dropJob(s, id) {
+  s.jobs = s.jobs.filter((job) => job.id !== id);
+  delete s.cargo[`box${id}`];
+}
+export function finishJob(s, job) {
+  s.money += job.pay;
+  s.guild += job.kind === 'deliver' ? 1 : Math.ceil(job.level / 2);
+  if (job.kind === 'bounty') { s.stats.bounties += 1; if (job.unique) s.caught = [...(s.caught || []), job.name]; }
+  dropJob(s, job.id);
+}
+// 港に着いたとき、届け先なら荷を渡す
+export function deliverJobs(s, place) {
+  const done = s.jobs.filter((job) => job.kind === 'deliver' && job.system === place);
+  done.forEach((job) => finishJob(s, job));
+  return done;
+}
+
+// ─────────────────────────────── 時間
+
+export function tick(s, dt, news = () => {}) {
+  s.clock += dt;
+  const tell = (text, kind, event) => { note(s, text, kind); news(text, kind, event); };
+  // 市場は、ゆっくり元の値段に戻りながら、ときどき揺れる
+  s.sway = (s.sway ?? 20) - dt;
+  const ease = Math.exp(-dt / TRADE.settle);
+  for (const goods of Object.values(s.market)) for (const good of Object.keys(goods)) goods[good] *= ease;
+  if (s.sway <= 0) {
+    s.sway = 45 + Math.random() * 60;
+    const place = pick(Object.keys(MARKETS));
+    push(s, place, pick(Object.keys(MARKETS[place])), (Math.random() - 0.45) * 0.9);
+  }
+  fleetTick(s, dt, tell);
+  if (s.base) baseTick(s, dt, tell);
+}
+export { ROLES };
