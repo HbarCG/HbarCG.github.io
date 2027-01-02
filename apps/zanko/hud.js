@@ -114,19 +114,22 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
 
   // 照準：船首のむく先。まわりの目盛りは、左が防壁、右が船体、下が加速の残り
   const nose = place(world.aimPoint(p).clone()), deg = Math.PI / 180;
-  if (!world.cruise) {
+  const away = world.glancing, bare = away && !world.hostiles(1500).length;   // 見回しているあいだは照準を消し、平和なら計器も消す
+  if (!world.cruise && !away) {
     c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); for (const a of [90, 210, 330]) { const k = Math.cos(a * deg), s = Math.sin(a * deg); c.moveTo(nose.x + k * 6, nose.y + s * 6); c.lineTo(nose.x + k * 15, nose.y + s * 15); } c.stroke(); c.fillStyle = INK; c.beginPath(); c.arc(nose.x, nose.y, 1.4, 0, 7); c.fill();
     if (pointer) { const r = Math.min(W, H) * 0.42, x = cx + pointer.x * r, y = cy - pointer.y * r; c.strokeStyle = CYAN; c.globalAlpha = 0.7; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 5, 0, 7); c.stroke(); c.globalAlpha = 0.25; line(nose.x, nose.y, x, y); c.globalAlpha = 1; }
   }
   const R = Math.min(126, Math.min(W, H) * 0.29), shield = p.maxSh ? p.sh / p.maxSh : 0, hull = p.hpRate > 0.5 ? INK : p.hpRate > 0.25 ? AMBER : RED;
+  if (!bare) {
   gauge(cx, cy, R, 142 * deg, 218 * deg, shield, shield > 0.25 ? CYAN : RED); gauge(cx, cy, R, 38 * deg, -38 * deg, p.hpRate, hull); gauge(cx, cy, R, 106 * deg, 74 * deg, p.fuel, p.spent ? RED : AMBER, { cells: 16, long: 5 });
   c.strokeStyle = CYAN; c.globalAlpha = 0.35; c.lineWidth = 1; for (const [a, b] of [[140, 220], [-40, 40]]) { c.beginPath(); c.arc(cx, cy, R + 12, a * deg, b * deg); c.stroke(); } c.globalAlpha = 1;
   const gx = R * 0.8 + 12, gy = cy + R * 0.66 + 14;
   text(`${Math.round(p.sh)}`, cx - gx, gy, { color: CYAN, size: 15 }); text(`${Math.ceil(p.hp)}`, cx + gx, gy, { color: hull, size: 15 });
   if (p.stats.launcher?.dmg && !touch) text(`MSL ${p.missiles}`, cx, cy + R + 26, { size: 11, color: p.missiles ? AMBER : PALE });
+  }
 
   // 強い一撃の予告：縮む赤い輪。かわした直後は、主砲が強い印
-  if (world.charge) { const k = Math.max(0, world.charge.t / 1.05), s = place(world.charge.by.pos); c.strokeStyle = RED; c.lineWidth = 3; c.globalAlpha = 0.95 - k * 0.4; c.beginPath(); c.arc(cx, cy, 24 + k * R, 0, 7); c.stroke(); c.globalAlpha = 1; if (!inside(s)) edge(s, RED, 'EVADE', 10); text('EVADE', cx, cy - R - 20, { color: RED, size: 16 }); } else if (p.over > 0) { text(p.over > 2.8 ? 'PERFECT' : 'OVERDRIVE', cx, cy - R - 20, { color: AMBER, size: 15 }); c.strokeStyle = AMBER; c.lineWidth = 3; c.beginPath(); c.arc(nose.x, nose.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.over / 4); c.stroke(); }
+  if (world.charge) { const k = Math.max(0, world.charge.t / 1.05), s = place(world.charge.by.pos); c.strokeStyle = RED; c.lineWidth = 3; c.globalAlpha = 0.95 - k * 0.4; c.beginPath(); c.arc(cx, cy, 24 + k * R, 0, 7); c.stroke(); c.globalAlpha = 1; if (!inside(s)) edge(s, RED, 'EVADE', 10); text('EVADE', cx, cy - R - 20, { color: RED, size: 16 }); } else if (p.over > 0) { text(p.over > 2.8 ? 'PERFECT' : 'OVERDRIVE', cx, cy - R - 20, { color: AMBER, size: 15 }); c.strokeStyle = AMBER; c.lineWidth = 3; c.beginPath(); if (!away) c.arc(nose.x, nose.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.over / 4); c.stroke(); }
 
   // 攻撃を受けた向き
   for (const h of hits) { h.age += dt; const s = place(h.from); let dx = s.x - cx, dy = s.y - cy; if (s.behind) { dx = -dx; dy = -dy; } const a = Math.atan2(dy, dx); c.globalAlpha = Math.max(0, 1 - h.age / 0.9); c.strokeStyle = h.shield ? CYAN : RED; c.lineWidth = 6; c.beginPath(); c.arc(cx, cy, R + 21, a - 0.2, a + 0.2); c.stroke(); c.globalAlpha = 1; }

@@ -452,7 +452,7 @@ export const CHAPTERS = [
   { no: 10, en: 'ARRIVAL', title: '到着', stages: [
     { type: 'space', at: 'yuran', spot: [200, 120, -900], goal: 'クレイドルで、箱舟を迎える', run: async (m) => {
       const { world: w } = m;
-      w.calm = true; m.quiet(true);
+      w.calm = true; m.quiet('reunion');
       const from = m.v(2300, 260, -700);
       const arks = [0, 1, 2].map((i) => { const c = m.spawn('ark', 1, { at: from.clone().add(m.v(i * 620, i % 2 ? 190 : -40, i * 560)), side: 'civil', level: 1, name: `箱舟${['一', '二', '三'][i]}番船`, look: m.v(-1, -0.05, -0.55) })[0]; c.course = w.station.pos.clone().add(m.v(900 + i * 500, 250, 800 + i * 420)); return c; });
       m.retinue = arks;

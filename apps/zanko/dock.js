@@ -259,31 +259,31 @@ const ACTIONS = {
   take: (id) => { const why = S.acceptJob(game.s, game.s.place.system, +id); if (why) game.toast(why, 'bad'); else cue('ring'); },
   drop: (id) => S.dropJob(game.s, +id),
   yard: (id) => { yard = id; $('dock-body').scrollTop = 0; }, maker: (id) => { maker = id; picked = null; }, look: (id) => { picked = id; }, lotship: (id) => { lot = id; },
-  lot: (id) => { const { s } = game, gear = F.buyLot(s, s.place.system, id); if (!gear) return; if (S.fitGear(s, S.shipBy(s, shipId), gear)) { cue('loot'); game.toast(`${gearName(gear)}を付けた`); } else game.toast('積荷があふれるので付けられない。倉庫に入れた', 'bad'); },
+  lot: (id) => { const { s } = game, gear = F.buyLot(s, s.place.system, id); if (!gear) return; if (S.fitGear(s, S.shipBy(s, shipId), gear)) { cue('fit'); game.toast(`${gearName(gear)}を付けた`); } else game.toast('積荷があふれるので付けられない。倉庫に入れた', 'bad'); },
   info: () => { wordy = !wordy; },
   intel: () => { const { s } = game, lead = F.buyIntel(s, s.place.system); if (lead) { cue('ring'); game.toast(`${SYSTEMS[lead.place].en}　${F.leadHint(lead)}`, 'good'); } },
-  swap: (id) => { const ship = S.shipBy(game.s, +id); if (S.swapFit(game.s, ship)) { cue('loot'); game.toast(`${ship.name}と装備を入れかえた`); } else game.toast('積荷があふれるので、替えられない', 'bad'); }, ship: (id) => { shipId = +id; }, slot: (id) => { slot = id; },
-  fix: () => { const ship = S.shipBy(game.s, shipId), cost = S.repairCost(ship); if (game.s.money >= cost) { game.s.money -= cost; ship.hp = 1; cue('loot'); } },
-  board: (id) => { if (S.boardShip(game.s, S.shipBy(game.s, +id))) { cue('ring'); game.toast(`${S.activeShip(game.s).name}に乗りかえた`); } else game.toast('積荷が入りきらない。先に売るか、下ろす', 'bad'); },
+  swap: (id) => { const ship = S.shipBy(game.s, +id); if (S.swapFit(game.s, ship)) { cue('fit'); game.toast(`${ship.name}と装備を入れかえた`); } else game.toast('積荷があふれるので、替えられない', 'bad'); }, ship: (id) => { shipId = +id; }, slot: (id) => { slot = id; },
+  fix: () => { const ship = S.shipBy(game.s, shipId), cost = S.repairCost(ship); if (game.s.money >= cost) { game.s.money -= cost; ship.hp = 1; cue('repair'); } },
+  board: (id) => { if (S.boardShip(game.s, S.shipBy(game.s, +id))) { cue('board'); game.toast(`${S.activeShip(game.s).name}に乗りかえた`); } else game.toast('積荷が入りきらない。先に売るか、下ろす', 'bad'); },
   sellship: (id) => { if (S.sellShip(game.s, S.shipBy(game.s, +id))) { shipId = game.s.active; cue('coin'); } },
-  buyship: (id) => { const ship = F.buyHull(game.s, game.s.place.system, id); if (ship) { shipId = ship.uid; yard = 'gear'; $('dock-body').scrollTop = 0; cue('ring'); game.toast(`${HULLS[ship.hull].en} を買った`, 'good'); } },
+  buyship: (id) => { const ship = F.buyHull(game.s, game.s.place.system, id); if (ship) { shipId = ship.uid; yard = 'gear'; $('dock-body').scrollTop = 0; cue('board'); game.toast(`${HULLS[ship.hull].en} を買った`, 'good'); } },
   supply: (id) => { const n = S.supplyPlan(game.s, id); if (n) cue('loot'); },
-  craft: (id) => { const o = F.buildPlan(game.s, id); if (!o) return; cue('chapter'); game.toast(`${planName(id)} が完成した`, 'good'); if (o.ship) { shipId = o.ship.uid; yard = 'gear'; $('dock-body').scrollTop = 0; } },
-  tune: (id) => { if (S.tuneShip(game.s, S.shipBy(game.s, shipId), id)) cue('ring'); },
-  fit: (id) => { if (S.fitGear(game.s, S.shipBy(game.s, shipId), id)) cue('loot'); else game.toast('積荷があふれるので、替えられない', 'bad'); },
-  move: (id) => { const from = S.shipBy(game.s, +id); if (S.moveGear(game.s, S.shipBy(game.s, shipId), from, slot)) cue('loot'); else game.toast('積荷があふれるので、替えられない', 'bad'); },
-  strip: (id) => { if (S.canStrip(id) && S.fitGear(game.s, S.shipBy(game.s, shipId), null, id)) cue('loot'); else game.toast('積荷があふれるので、外せない', 'bad'); },
+  craft: (id) => { const o = F.buildPlan(game.s, id); if (!o) return; cue('made'); game.toast(`${planName(id)} が完成した`, 'good'); if (o.ship) { shipId = o.ship.uid; yard = 'gear'; $('dock-body').scrollTop = 0; } },
+  tune: (id) => { if (S.tuneShip(game.s, S.shipBy(game.s, shipId), id)) cue('upgrade'); },
+  fit: (id) => { if (S.fitGear(game.s, S.shipBy(game.s, shipId), id)) cue('fit'); else game.toast('積荷があふれるので、替えられない', 'bad'); },
+  move: (id) => { const from = S.shipBy(game.s, +id); if (S.moveGear(game.s, S.shipBy(game.s, shipId), from, slot)) cue('fit'); else game.toast('積荷があふれるので、替えられない', 'bad'); },
+  strip: (id) => { if (S.canStrip(id) && S.fitGear(game.s, S.shipBy(game.s, shipId), null, id)) cue('fit'); else game.toast('積荷があふれるので、外せない', 'bad'); },
   sellgear: (id) => { if (S.sellGear(game.s, id)) cue('coin'); },
   gift: (id) => { if (S.giveGift(game.s, id)) { cue('ring'); game.toast(`${PEOPLES[id].en}　+`, 'good'); } },
   hire: (id) => { if (S.hire(game.s, id)) { cue('ring'); game.toast(`${PILOTS[id].name}「${PILOTS[id].join}」`, 'good'); } },
   store: (g) => { const put = S.storeIn(game.s, g, game.s.cargo[g] || 0); S.takeCargo(game.s, g, put); cue('loot'); if (!put) game.toast('資材庫がいっぱい', 'bad'); },
   unstore: (g) => { const n = S.addCargo(game.s, g, Math.floor(game.s.base.store[g])); game.s.base.store[g] -= n; if (n) cue('loot'); else game.toast('船倉がいっぱい', 'bad'); },
-  build: (id) => { if (S.startBuild(game.s, id)) { cue('ring'); game.toast(`${MODULES[id].name}の工事をはじめた`, 'good'); } },
+  build: (id) => { if (S.startBuild(game.s, id)) { cue('upgrade'); game.toast(`${MODULES[id].name}の工事をはじめた`, 'good'); } },
   story: () => { game.talkHere(); return 'keep'; }, map: () => { game.openMap(); return 'keep'; }, menu: () => { game.openMenu(); return 'keep'; }, leave: () => { game.leave(); return 'keep'; },
 };
 function onClick(e) {
   const hit = e.target.closest('[data-do]'); if (!hit || hit.disabled) return;
-  const [name, arg] = hit.dataset.do.split(':'); cue('press');
+  const [name, arg] = hit.dataset.do.split(':'); cue(['tab', 'yard'].includes(name) ? 'tab' : 'press');
   if (ACTIONS[name]?.(arg) === 'keep') return;
   game.save(); if (isOpen()) render();
 }

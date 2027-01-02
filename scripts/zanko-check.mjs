@@ -5,6 +5,9 @@ import * as S from '../apps/zanko/state.js';
 import * as F from '../apps/zanko/finds.js';
 import * as G from '../apps/zanko/growth.js';
 import { WORLD_PORTS } from '../apps/zanko/ports.js';
+import { SONGS, needs } from '../apps/zanko/score.js';
+import { CUES, INSTRUMENTS, DRUMS } from '../apps/zanko/timbre.js';
+import { readFileSync } from 'node:fs';
 
 const PORTS = ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'];
 let bad = 0;
@@ -230,6 +233,18 @@ console.log('■ ライセンスと設計図');
   }
   // ふつうに信号を拾っていくと、ひとつめの設計図がそろうまで
   { let sum = 0, all = 0; for (let k = 0; k < 40; k += 1) { const t = S.newGame(); t.seed = k * 77 + 1; t.story.ch = 3; t.license = 500; let n = 0; while (n < 400 && !Object.keys(G.PLANS).some((id) => G.planDone(t, id))) { t.clock += F.DRIFT; for (const o of F.signalsOf(t, 'ordona')) if (o.kind !== 'trader' && n < 400) { F.collect(t, 'ordona', o); n += 1; if (Object.keys(G.PLANS).some((id) => G.planDone(t, id))) break; } } sum += n; all = Math.max(all, n); } console.log(`  ひとつめの設計図がそろうまで、信号 平均${(sum / 40).toFixed(1)}個（いちばん長くて${all}個）`); check(sum / 40 < 14, '設計図がそろうまで、長すぎる'); }
+}
+
+// 9. 音：曲の拍と楽器、鳴らしている音の名前
+for (const id of Object.keys(CLUSTERS)) {
+  const song = SONGS[id]; if (!song) { check(false, `星団 ${id} の曲がない`); continue; }
+  check(song.groups.reduce((a, b) => a + b) === song.beats * 4, `曲 ${id}：拍の区切りが合わない`);
+  song.parts.forEach((p, n) => { check(p.chords.length === 8 && p.tune.length === 8, `曲 ${id}-${n}：8小節でない`); p.tune.forEach((bar, i) => check(Math.abs(bar.reduce((a, o) => a + o.l, 0) - song.beats) < 1e-9, `曲 ${id}-${n}：${i + 1}小節めの拍が合わない`)); });
+  for (const mood of ['calm', 'dock', 'fight', 'tale', 'reunion', 'ending']) { const list = needs(song, mood); check(list.tones.every((k) => INSTRUMENTS[k]) && list.drums.every((k) => DRUMS[k]), `曲 ${id}（${mood}）：ない楽器を使っている`); }
+}
+for (const file of ['main', 'dock', 'talk', 'contact', 'space', 'story', 'audio']) {
+  const code = readFileSync(new URL(`../apps/zanko/${file}.js`, import.meta.url), 'utf8');
+  for (const [, inside] of code.matchAll(/(?:\bcue|\.sound\??\.?)\(((?:[^()]|\([^()]*\))*)\)/g)) for (const [, name] of inside.matchAll(/(?<!=== )'([a-z][a-z-]*)'/g)) if (!['shot', 'tab', 'yard', 'tick'].includes(name)) check(CUES[name], `${file}.js：ない音「${name}」を鳴らしている`);
 }
 
 console.log(bad ? `問題が ${bad} 件` : '問題はありません');

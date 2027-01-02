@@ -16,7 +16,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const scatter = (r) => new V3(Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5).normalize().multiplyScalar(r);
 const FORE = new V3(0, 0, -1);
-const t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler();
+const t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler();
 
 // 大きな船は、いくつかの球の集まりとして当たりを調べる
 const SHAPES = {
@@ -299,7 +299,7 @@ export class World {
       const volley = Math.min(2, p.guns);
       for (let i = 0; i < volley; i += 1) this.volley(p, focus?.near ? focus.at : rock ? rock.pos : null, 0.004);   // ぴったり合っていないときは、船首の向きへまっすぐ飛ぶ
       p.cool = (1 / p.gun.rate) * (volley / p.guns);
-      this.hooks.sound?.('shot', p.gun.tier || 1);
+      this.hooks.sound?.('shot', p.gun);
     }
     if (input.missile) this.launchMissile(p);
     if (p.turretCount) this.turrets(p, dt, 820, p.gun.dmg * 0.5);
@@ -506,7 +506,7 @@ export class World {
     if (by?.over > 0) dmg *= 1.6;
     if (c.charge && dmg > c.maxHp * 0.16) this.calmDown(c);  // ためている相手に強く当てると、止められる
     c.hurtAt = this.time; c.by = by || c.by; if (c.isPlayer && by) this.struckAt = this.time;
-    if (by?.isPlayer) this.hooks.sound?.('tick');
+    if (by?.isPlayer) this.hooks.sound?.(c.sh > 0 ? 'tick-shield' : 'tick-hull', c.pos);
     if (c.isPlayer || c.mate) dmg *= c.ease || 1;
     // 重砲の船は、正面から受ける弾に強い
     if (c.stats?.line === 'gun' && from && t1.copy(from).normalize().dot(c.fwd) < -0.5) dmg *= TRAIT.gun.front;
@@ -543,7 +543,7 @@ export class World {
     // 迎撃の船は、敵を落とすと勢いづく
     const ace = by?.wasp ? null : by;
     if (ace?.stats?.line === 'fight' && !ace.dead) { ace.fuel = Math.min(1, ace.fuel + TRAIT.fight.fuel); ace.spent = false; ace.sh = Math.min(ace.maxSh, ace.sh + ace.maxSh * TRAIT.fight.shield); if (ace.isPlayer) this.shells.add(ace, ace.pos, ace.radius * 1.5, { full: true, color: '#7dffd0' }); }
-    this.hooks.sound?.(s > 2.5 ? 'bigboom' : 'boom', c.pos);
+    this.hooks.sound?.(s > 2.5 ? 'bigboom' : s < 0.9 ? 'boomsmall' : 'boom', c.pos);
     if (!c.wasp) this.hooks.dead?.(c, by?.wasp ? this.player : by);
   }
   boom(at, s, drift) {
@@ -581,7 +581,7 @@ export class World {
       m.pos.addScaledVector(m.dir, m.speed * dt); m.mesh.quaternion.setFromUnitVectors(FORE, m.dir); m.trail.update(m.pos, this.camera.position, dt, 1);
       let hit = null;
       for (const c of this.crafts) { if (c.dead || c.hidden || !this.foe(m.side, c.side)) continue; if (c.shape ? c.shape.some(([x, y, z, r]) => c.point([x, y, z], t4).distanceTo(m.pos) < r + 3) : c.pos.distanceTo(m.pos) < c.radius + 7) { hit = c; break; } }
-      if (hit) { this.hurt(hit, m.dmg, { at: m.pos.clone(), by: m.by, slow: m.slow }); if (m.splash) for (const o of this.crafts) if (o !== hit && !o.dead && !o.hidden && this.foe(m.side, o.side) && o.pos.distanceTo(m.pos) < m.splash + o.radius) this.hurt(o, m.dmg * 0.6, { at: o.pos.clone(), by: m.by }); this.boom(m.pos, m.splash ? m.splash / 45 : 0.5); this.hooks.sound?.('boom', m.pos); }
+      if (hit) { this.hurt(hit, m.dmg, { at: m.pos.clone(), by: m.by, slow: m.slow }); if (m.splash) for (const o of this.crafts) if (o !== hit && !o.dead && !o.hidden && this.foe(m.side, o.side) && o.pos.distanceTo(m.pos) < m.splash + o.radius) this.hurt(o, m.dmg * 0.6, { at: o.pos.clone(), by: m.by }); this.boom(m.pos, m.splash ? m.splash / 45 : 0.5); this.hooks.sound?.(m.splash ? 'boom' : 'boomsmall', m.pos); }
       if (hit || m.age > 9) this.dropMissile(m);
     }
     this.missiles = this.missiles.filter((m) => !m.gone);
@@ -685,7 +685,7 @@ export class World {
       const volley = Math.min(2, c.guns || 1);
       for (let i = 0; i < volley; i += 1) this.volley(c, aim, loose);
       c.burst = (c.burst || 0) + 1; c.cool = (volley / (c.gun.rate * (c.mate ? c.guns : 1))) * 1; if (c.burst > 6) { c.burst = 0; c.cool += rand(0.5, 1.3); }
-      this.hooks.sound?.('far', c.pos);
+      this.hooks.sound?.(c.gun.dmg > 26 || c.capital ? 'far-heavy' : 'far-light', c.pos);
     }
   }
   // 港や大きな艦を避けた向き
@@ -729,7 +729,7 @@ export class World {
     this.cruise = { goal, done, charge: 1.1, going: false, speed: this.player.speed };
     this.hooks.sound?.('charge');
   }
-  stopCruise(why) { if (!this.cruise) return; this.cruise = null; this.player.vel.copy(this.player.fwd).multiplyScalar(this.player.speed); if (why) this.hooks.say?.(why); }
+  stopCruise(why) { if (!this.cruise) return; if (this.cruise.going) this.hooks.sound?.('cruiseoff'); this.cruise = null; this.player.vel.copy(this.player.fwd).multiplyScalar(this.player.speed); if (why) this.hooks.say?.(why); }
   stepCruise(p, dt, input) {
     const c = this.cruise, to = t1.subVectors(c.goal.pos, p.pos), far = to.length(), stop = (c.goal.r || 0) + 190;
     const off = this.turnTo(p, this.around(p, to.clone()), dt);
@@ -794,6 +794,16 @@ export class World {
 
   // ─────────────────────────────── カメラ
 
+  // 見回す：船を中心に、カメラをぐるりと回す。離すと、近いほうから正面へ戻る
+  glance(p, c, back, k, dt) {
+    const g = this.gaze, cam = this.camera, turn = c.gaze || (c.gaze = { x: 0, y: 0, mix: 0 }), ease = 1 - Math.exp(-(g?.on ? 18 : 7) * dt);
+    if (!g?.on) { turn.x = Math.atan2(Math.sin(turn.x), Math.cos(turn.x)); }
+    turn.x += ((g?.on ? g.x : 0) - turn.x) * ease; turn.y += ((g?.on ? g.y : 0) - turn.y) * ease; turn.mix = Math.hypot(turn.x, turn.y) < 0.004 && !g?.on ? 0 : 1;
+    this.glancing = Boolean(g?.on) || Math.hypot(turn.x, turn.y) > 0.06; if (!turn.mix) return;
+    // いまのカメラの位置と向きを、船の中心のまわりに回す
+    const up = t2.set(0, 1, 0).applyQuaternion(p.q), side = t3.set(1, 0, 0).applyQuaternion(p.q); q1.setFromAxisAngle(up, turn.x).multiply(q2.setFromAxisAngle(side, turn.y));
+    cam.position.sub(p.pos).applyQuaternion(q1).add(p.pos); cam.quaternion.premultiply(q1);
+  }
   moveCamera(dt) {
     const cam = this.camera, c = this.cam, p = this.player;
     this.shake = Math.max(0, this.shake - dt * 2.4);
@@ -807,6 +817,7 @@ export class World {
       c.pos.addScaledVector(p.vel, dt).lerp(t1, ease); c.up.lerp(t2, 1 - Math.exp(-6 * dt)).normalize();
       c.look.copy(this.aimPoint(p));   // 照準の点をまっすぐ見る。だから照準は、いつも画面の真ん中にある
       cam.position.copy(c.pos); cam.up.copy(c.up); cam.lookAt(c.look);
+      this.glance(p, c, back, k, dt);
       fov = (this.w < this.h ? 74 : 62) + (p.boosting ? 9 : 0) + fast * 22;
     } else if (this.view === 'dock') {
       c.turn += dt * 0.035; const r = this.station.r * (this.station.model === 'cradle' ? 2.7 : 2.9);

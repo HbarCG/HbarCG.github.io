@@ -14,7 +14,7 @@ let hide = null;
 export function comm(who, text, tip, person = PEOPLE[who]) {
   const box = $('comm');
   box.innerHTML = `${face(person.face, wiped())}<div><b>${person.name}</b><p>${esc(text)}</p>${tip ? `<small>${esc(tip)}</small>` : ''}</div>`;
-  box.hidden = false; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); cue('comm');
+  box.hidden = false; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); cue(person === PEOPLE.nana ? 'seven' : 'radio');
   clearTimeout(hide); const time = 1.5 + text.length * 0.085 + (tip ? 1.6 : 0); hide = setTimeout(() => { box.hidden = true; }, time * 1000 + 2600);
   return time;
 }
@@ -31,7 +31,7 @@ export function scene(lines, flags, pay) {
       const line = queue.shift();
       if (!line) { box.hidden = true; box.onclick = null; removeEventListener('keydown', key); done(); return; }
       if (line.choose) { ask(line.choose); return; }
-      const [who, text] = line, person = PEOPLE[who]; full = text; cue('press');
+      const [who, text] = line, person = PEOPLE[who]; full = text; cue('page');
       box.className = person ? '' : 'plain';
       box.innerHTML = `<button type="button" class="skip" data-skip>とばす</button><div class="talk-body">${person ? face(person.face, wiped()) : ''}<div>${person ? `<p class="who"><b>${person.name}</b></p>` : ''}<p id="talk-text"></p></div></div><span class="more" aria-hidden="true"></span>`;
       box.setAttribute('aria-label', `${person ? `${person.name}。` : ''}${text}`);
@@ -76,7 +76,7 @@ export function chapterCard(no, title) { const box = $('chapter'); box.innerHTML
 
 let toastTimer = null; const waiting = [];
 export function toast(text, kind = '') {
-  waiting.push([text, kind]); if (toastTimer) return;
+  if (kind === 'bad') cue('no'); waiting.push([text, kind]); if (toastTimer) return;
   const show = () => { const next = waiting.shift(); const box = $('toast'); if (!next) { box.hidden = true; toastTimer = null; return; } box.textContent = next[0]; box.className = next[1]; box.hidden = false; toastTimer = setTimeout(show, waiting.length > 2 ? 1100 : 2600); };
   show();
 }

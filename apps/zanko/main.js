@@ -42,7 +42,7 @@ const game = {
   },
   async ending() {
     s.flags.arrived = true; s.base.pop = Math.max(s.base.pop, 9040); save();
-    D.close(); A.setHush(true); await T.pages(ENDING, { last: true }); A.setHush(false);
+    D.close(); A.setScene('ending'); await T.pages(ENDING, { last: true }); A.setScene(null);
     T.toast('物語は終わり、航路はつづく', 'good');
   },
 };
@@ -75,7 +75,7 @@ async function talkHere() {
 }
 
 const missionUi = {
-  say: (who, text, tip) => T.comm(who, text, tip), objective: (text) => { $('objective').dataset.mission = text; paintObjective(); }, quiet: (on) => { A.setHush(on); document.body.classList.toggle('quiet', on); },
+  say: (who, text, tip) => T.comm(who, text, tip), objective: (text) => { $('objective').dataset.mission = text; paintObjective(); }, quiet: (on) => { A.setHush(on === true); A.setScene(typeof on === 'string' ? on : null); document.body.classList.toggle('quiet', Boolean(on)); },   // 音楽を消すか、物語の曲に変える
   pay, sound: (name) => A.cue(name), hold: (on) => { held = on; if (world.player) world.player.proof = on; document.body.classList.toggle('held', on); },
   choice: (list, done) => { paused = true; I.release(); T.choice(list, (i) => { paused = false; done(i); }); },
 };
@@ -143,7 +143,7 @@ function stepFinds(dt) {
     const d = o.pos.distanceTo(p.pos), { kind, guard } = o.signal;
     // 自動航行で通りすぎるだけなら、気づかれない
     if (!o.known && (o.wanted || !world.cruise) && d < (o.wanted ? 1100 : 560)) {
-      o.known = true; A.cue('ring'); T.toast(F.KINDS[kind].en, 'good');
+      o.known = true; A.cue('signal'); T.toast(F.KINDS[kind].en, 'good');
       if (guard) { o.guards = world.pack(guard, { at: o.pos.clone().add(new THREE.Vector3(90, 50, 60)), level: Math.min(S.foeCap(s) + 1, Math.max(1, Math.round(world.system.level - 0.4 + (o.signal.lead ? 0.7 : 0)))) }); T.comm(null, pick(['そいつは、おれたちが先に見つけた。', '餌に食いついたぞ。囲め！', 'さわるな。まだ数えてないんだ。']), null, { name: '見張りの海賊', face: 'doga' }); A.cue('alarm'); } else if (kind === 'trader') T.comm(null, pick(['いい品があるよ。出どころは聞かないでおくれ。', '港より高い。そのかわり、港にはない。', '遠くから運んできたんだ。見るだけでもどうだい。']), null, { name: '流しの商人', face: 'braid' });
     }
     // 見張りを片づけたら、めざしていた信号へ、もう一度自動で飛ぶ
@@ -153,17 +153,17 @@ function stepFinds(dt) {
   }
 }
 function takeFind(o) {
-  const got = F.collect(s, s.place.system, o.signal); world.dropFind(o); A.cue('loot'); save();
+  const got = F.collect(s, s.place.system, o.signal); world.dropFind(o); A.cue('scoop'); save();
   const lines = got.map((g) => (g.ship ? D.shipRow(g.ship) : g.gear ? D.gearRow(g.gear) : g.plan ? D.planFound(g.plan) : g.lead ? `<li class="line lead"><div><b>FLIGHT LOG</b><small>航海の記録。${SYSTEMS[g.lead.place].name}に、${F.leadHint(g.lead)}があるらしい</small></div></li>` : `<li class="line"><div><b>${g.money ? `現金　${num(g.money)}` : `${GOODS[g.good].name}　×${g.n}`}</b></div></li>`));
   const name = got.find((g) => g.ship || g.gear || g.plan);
   if (world.hostiles(1500).length) { T.toast(name ? name.plan ? D.shardLine(name.plan) : `${name.ship ? name.ship.name : D.gearName(name.gear)}を手に入れた` : '積荷を回収した', 'good'); return; }
-  A.cue('ring');
+  A.cue(name?.plan ? 'plan' : 'ring');
   panel(`<h2>${F.KINDS[o.signal.kind].en}</h2><ul class="list gear found">${lines.join('') || '<li class="empty">空っぽだった</li>'}</ul>${name ? `<p class="note">${name.plan ? (name.plan.n >= name.plan.of ? 'そろった。SHIPYARD の BUILD で造れる' : 'かけらを集めると、港で造れる') : name.ship ? '港の SHIPYARD で乗りかえられる' : '港の SHIPYARD で付けられる'}</p>` : ''}<div class="row"><button type="button" class="main" data-id="close">受け取る</button></div>`, closePanel);
 }
 function openTrader(o) {
   const stock = F.traderStock(s, o.signal);
   panel(`<h2>FREE TRADER<small class="coin">${num(s.money)}</small></h2><ul class="list gear found">${stock.map((g) => D.gearRow(g.id, S.gearBlock(s, g.id) ? D.lock(S.gearBlock(s, g.id)) : `<button type="button" data-id="buy:${g.id}" aria-label="買う ${num(g.price)}" ${s.money < g.price ? 'disabled' : ''}><span class="coin">${num(g.price)}</span></button>`, S.activeShip(s).fit[D.slotOf(g.id)])).join('') || '<li class="empty">売り切れ</li>'}</ul>`, (id) => {
-    if (!id.startsWith('buy:')) { closePanel(); return; } if (F.buyTrade(s, o.signal, id.slice(4))) { A.cue('coin'); save(); } openTrader(o);
+    if (!id.startsWith('buy:')) { closePanel(); return; } if (F.buyTrade(s, o.signal, id.slice(4))) { A.cue('loot'); save(); } openTrader(o);
   });
 }
 
@@ -178,13 +178,13 @@ async function jumpTo(id) {
 }
 
 function leave(then = null) {
-  D.close(); mode = 'jump'; fade(async () => { world.cam.turn = 0; enterSpace('station'); D.clearPick(); then?.(); });
+  D.close(); mode = 'jump'; A.cue('undock'); fade(async () => { world.cam.turn = 0; enterSpace('station'); D.clearPick(); then?.(); });
 }
 async function fade(during) { $('fade').classList.add('on'); await sleep(420); await during(); await sleep(80); $('fade').classList.remove('on'); }
 
 function dock() {
   if (mode !== 'space' || mission) return;
-  endRaid(); const ship = S.activeShip(s); ship.hp = Math.max(0.05, world.player.hpRate); carry = null; I.release(); T.closeComm(); route = null; mode = 'jump'; A.cue('charge');
+  endRaid(); const ship = S.activeShip(s); ship.hp = Math.max(0.05, world.player.hpRate); carry = null; I.release(); T.closeComm(); route = null; mode = 'jump'; A.cue('dockin');
   fade(async () => { arrive(); });
 }
 function arrive() {
@@ -194,7 +194,12 @@ function arrive() {
   mode = 'dock'; save(); D.open(); const g = goal(); if (g?.here) talkHere();
 }
 // 港の画面に隠れないよう、景色を寄せる
-function shiftView() { const c = world.camera, w = innerWidth, h = innerHeight; if (world.view !== 'dock' && world.view !== 'hangar') { c.clearViewOffset(); return; } if (w > h) c.setViewOffset(w, h, (w > 820 && h > 480 ? Math.min(620, w * 0.5) : w * 0.58) / 2, 0, w, h); else c.setViewOffset(w, h, 0, h * (world.view === 'hangar' ? 0.34 : 0.37), w, h); }
+// 毎コマ、いまの景色に合っているかを見る（出港したときに港の寄せが残ると、照準が真ん中からずれるため）
+function shiftView() {
+  const c = world.camera, w = innerWidth, h = innerHeight, port = world.view === 'dock' || world.view === 'hangar';
+  const x = !port || w <= h ? 0 : (w > 820 && h > 480 ? Math.min(620, w * 0.5) : w * 0.58) / 2, y = !port || w > h ? 0 : h * (world.view === 'hangar' ? 0.34 : 0.37), now = c.view?.enabled ? c.view : null;
+  if (!port) { if (now) c.clearViewOffset(); } else if (!now || now.offsetX !== x || now.offsetY !== y || now.fullWidth !== w || now.fullHeight !== h) c.setViewOffset(w, h, x, y, w, h);
+}
 
 // ─────────────────────────────── 撃墜された
 
@@ -220,14 +225,16 @@ function beginRaid() {
   raiders = world.pack(many, { at, level }); raiders.forEach((c) => { c.sight = 4000; }); T.comm('nana', `海賊の船団です。${many}隻。クレイドルを守ってください。`); A.cue('alarm');
 }
 function endRaid() { if (!s.base?.raid?.here) return; const left = raiders ? raiders.filter((c) => !c.dead).length / raiders.length : 0; s.base.raid.power *= left; S.settleRaid(s, tell, left === 0 ? true : null); raiders = null; }
-const tell = (text, kind, event) => { T.toast(text, kind); if (event === 'raid') A.cue('alarm'); if (event === 'build') { A.cue('ring'); world.cradle?.set(s.base.mods, s.base.pop); } };
+const tell = (text, kind, event) => { T.toast(text, kind); if (event === 'raid') A.cue('alarm'); if (event === 'build') { A.cue('upgrade'); world.cradle?.set(s.base.mods, s.base.pop); } };
 
 // ─────────────────────────────── 宇宙で起きたことの知らせを受ける
 
 function hook() {
-  const loud = (at) => (at ? Math.min(1, 130 / (at.distanceTo(world.camera.position) + 60)) : 1);
+  // 音の置き場所：近いほど大きく、画面の左右に合わせ、遠いほどこもる
+  const ear = new THREE.Vector3(), where = (at) => { const far = at.distanceTo(world.camera.position), side = ear.subVectors(at, world.camera.position).normalize().dot(ear2.set(1, 0, 0).applyQuaternion(world.camera.quaternion)); return [Math.min(1, 150 / (far + 60)), { pan: side * 0.8 * Math.min(1, far / 40), dull: Math.min(1, far / 1500) }]; }, ear2 = new THREE.Vector3();
+  flyBy = (c) => A.cue('flyby', Math.min(1, c.size * 0.7), { ...where(c.pos)[1], dull: 0, rate: 1.1 / Math.max(0.7, c.size) ** 0.4 });
   world.hooks = {
-    sound: (name, extra) => (extra?.isVector3 ? A.cue(name, loud(extra)) : A.cue(name, 1, extra)),
+    sound: (name, extra) => { if (name === 'shot') A.cue(`gun-${A.voiceOf(extra)}`, extra.rate > 9 ? 0.8 : 1, { rate: (1.05 - (extra.tier || 1) * 0.03) * (0.97 + Math.random() * 0.06) }); else if (!extra?.isVector3) A.cue(name); else { const [loud, how] = where(extra); A.cue(name, name.startsWith('tick') ? 0.5 + loud * 0.5 : loud, how); } },
     say: (text) => T.toast(text),
     hit: (kind) => { A.cue(kind); const from = world.player.by?.pos; if (from) { hits.push({ from: from.clone(), age: 0, shield: kind === 'shield' }); if (hits.length > 6) hits.shift(); } if (kind === 'hull' && navigator.vibrate) navigator.vibrate(25); },
     proof: () => { if (performance.now() - blocked > 4000) { blocked = performance.now(); T.toast('防壁に守られていて、効かない'); } },
@@ -235,14 +242,14 @@ function hook() {
     woke: (c) => { const boss = world.crafts.find((o) => o.pack === c.pack && o.boss); if (boss) { T.comm(null, pick(['懸賞金が目当てか。高くつくぜ。', 'また稼ぎにきたのが一人。墓場は広いよ。', '名前を読みあげる手間がはぶけたな。', '組合の犬か。首輪が似合ってる。']), null, { name: boss.name, face: 'doga' }); world.target = boss; } },
     loot: (load) => {
       if (load.money) { s.money += load.money; A.cue('coin'); T.toast(`+${num(load.money)}`, 'good'); return true; }
-      const n = S.addCargo(s, load.good, load.n); if (!n) { T.toast('船倉がいっぱい', 'bad'); return false; } A.cue('loot'); T.toast(`${GOODS[load.good].name} +${n}`); return true;
+      const n = S.addCargo(s, load.good, load.n); if (!n) { T.toast('船倉がいっぱい', 'bad'); return false; } A.cue('scoop'); T.toast(`${GOODS[load.good].name} +${n}`); return true;
     },
-    perfect: () => A.cue('ring'),
+    perfect: () => A.cue('perfect'),
     warn: () => { A.cue('warn'); if ((s.flags.warned || 0) < 3) { s.flags.warned = (s.flags.warned || 0) + 1; T.toast(`赤い線が見えたら ${I.touch ? 'BOOST' : 'SHIFT'} で回避`); } },
     encounter, spill: (c) => C.spill(c),
     dead: (c, by) => {
       if (c.isPlayer) { down(); return; }
-      if (c.wasp) return;
+      if (c.wasp) return; if (by?.isPlayer) A.cue('kill');
       if (c.mate) { T.toast(`${c.name}が撃墜された。脱出は確認`, 'bad'); const fix = Math.min(s.money, Math.round(HULLS[c.ship.hull].price * 0.02)); s.money -= fix; return; }
       const mine = by?.isPlayer || by?.mate; if (c.fixed) return;
       if (mine || c.boss) {
@@ -253,7 +260,7 @@ function hook() {
       if (by?.mate && by.pilot) { s.pilots[by.pilot].xp += 5 * PILOTS[by.pilot].learn; if (Math.random() < 0.4 && !mission) T.comm(null, PILOTS[by.pilot].kill, null, PILOTS[by.pilot]); }
       for (const job of s.jobs.filter((j) => j.kind === 'sweep' && (j.side || 'pirate') === c.side && !c.meek && j.system === s.place.system && mine)) { job.done += 1; if (job.done >= job.want) { S.finishJob(s, job); pay(job.pay); T.toast(`依頼おわり：${job.name}`, 'good'); s.money -= job.pay; } }
       const site = sites.find((o) => o.bosses.includes(c));
-      if (site && site.bosses.every((b) => b.dead)) { sites = sites.filter((o) => o !== site); S.finishJob(s, site.job); A.cue('chapter'); T.toast(`${site.job.name}を討ちとった +${num(site.job.pay)}`, 'good'); const gear = F.bossGear(s, site.job.level); if (gear) T.toast(`船の残骸から、${D.gearName(gear)}を見つけた`, 'good'); const plan = F.bossPlan(s); if (plan) T.toast(D.shardLine(plan), 'good'); save(); }
+      if (site && site.bosses.every((b) => b.dead)) { sites = sites.filter((o) => o !== site); S.finishJob(s, site.job); A.cue('license'); T.toast(`${site.job.name}を討ちとった +${num(site.job.pay)}`, 'good'); const gear = F.bossGear(s, site.job.level); if (gear) T.toast(`船の残骸から、${D.gearName(gear)}を見つけた`, 'good'); const plan = F.bossPlan(s); if (plan) T.toast(D.shardLine(plan), 'good'); save(); }
       if (s.base?.raid?.here && raiders?.every((r) => r.dead)) endRaid();
     },
   };
@@ -343,10 +350,10 @@ function followRoute() {
 
 let onPanel = null;
 function panel(html, act, locked = false) {
-  paused = mode !== 'dock'; I.release(); onPanel = act; const box = $('panel');
+  if ($('panel').hidden) A.cue('open'); paused = mode !== 'dock'; I.release(); onPanel = act; const box = $('panel');
   box.innerHTML = `<div class="sheet">${html}${locked ? '' : '<button type="button" class="x" data-id="close" aria-label="閉じる">×</button>'}</div>`; box.hidden = false; box.dataset.locked = locked ? '1' : ''; (box.querySelector('[aria-current]') || box.querySelector('button'))?.focus({ preventScroll: true });
 }
-function closePanel() { $('panel').hidden = true; onPanel = null; paused = false; }
+function closePanel() { if (!$('panel').hidden) A.cue('close'); $('panel').hidden = true; onPanel = null; paused = false; }
 $('panel').addEventListener('click', (e) => {
   const star = e.target.closest('[data-star]'); if (star) { D.pickStar(star.dataset.star); A.cue('press'); if (mode === 'dock') openMap(); else openNav('star'); return; }
   const jump = e.target.closest('[data-jump]'); if (jump && !jump.disabled) { closePanel(); travelTo(jump.dataset.jump); return; }
@@ -356,17 +363,17 @@ $('panel').addEventListener('click', (e) => {
 $('panel').addEventListener('keydown', (e) => { if (e.code === 'Enter') e.target.closest('[data-star]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 function openMap() { if (mode === 'space') { openNav('star'); return; } if (mode !== 'dock') return; panel(`<h2>STAR MAP</h2>${D.mapHtml(game, true)}`, (id) => { if (id === 'close') closePanel(); }); $('panel').firstElementChild.classList.add('wide'); }
 
-const GUIDE = () => (I.touch ? [['なぞる', '向きを変える'], ['敵に触れる', '標的にする（主砲は自動）'], ['星人の船に触れる', 'ATTACK で襲う。荷が手に入り、仲は悪くなる'], ['BOOST', '加速。敵のそばでは、押した瞬間に回避'], ['赤い線', '強い一撃が来る。引きつけてかわすと反撃の好機'], ['MISSILE', '誘導弾'], ['NAV', '行き先を選ぶと、自動で飛ぶ'], ['SIGNAL', '船や装備が見つかる'], ['港の i', '説明を出す']] : [['マウス', '向きを変える'], ['左クリック', '主砲'], ['右クリック', '誘導弾'], ['W / Shift', '加速。敵のそばでは、押した瞬間に回避'], ['赤い線', '強い一撃が来る。引きつけてかわすと反撃の好機'], ['M', 'NAV。行き先を選ぶと、自動で飛ぶ'], ['E', '入港・門を開く'], ['SIGNAL', '船や装備が見つかる'], ['港の i', '説明を出す']]);
+const GUIDE = () => (I.touch ? [['なぞる', '向きを変える'], ['敵に触れる', '標的にする（主砲は自動）'], ['星人の船に触れる', 'ATTACK で襲う。荷が手に入り、仲は悪くなる'], ['BOOST', '加速。敵のそばでは、押した瞬間に回避'], ['赤い線', '強い一撃が来る。引きつけてかわすと反撃の好機'], ['MISSILE', '誘導弾'], ['目のボタン', '見回す。なぞると、視界だけが360度まわる'], ['NAV', '行き先を選ぶと、自動で飛ぶ'], ['SIGNAL', '船や装備が見つかる'], ['港の i', '説明を出す']] : [['マウス', '向きを変える'], ['左クリック', '主砲'], ['右クリック', '誘導弾'], ['W / Shift', '加速。敵のそばでは、押した瞬間に回避'], ['赤い線', '強い一撃が来る。引きつけてかわすと反撃の好機'], ['V', '見回す。マウスで、視界だけが360度まわる'], ['M', 'NAV。行き先を選ぶと、自動で飛ぶ'], ['E', '入港・門を開く'], ['SIGNAL', '船や装備が見つかる'], ['港の i', '説明を出す']]);
 const MORE = '矢印：向き　スペース：主砲　F：誘導弾　T：標的（敵がいなければ星人の船。E で襲う）　S：減速　G：僚機　Esc：設定';
 function openMenu(part = '') {
-  const o = s.opts, row = (id, name, on) => `<button type="button" data-id="${id}" aria-pressed="${Boolean(on)}"><span>${name}</span><i></i></button>`;
+  const o = s.opts, row = (id, name, on) => `<button type="button" data-id="${id}" aria-pressed="${Boolean(on)}"><span>${name}</span><i></i></button>`, mixer = (id, name) => `<button type="button" data-id="${id}" aria-label="${name} ${A.level(id)}"><span>${name}</span><em>${[1, 2, 3].map((n) => `<b${n <= A.level(id) ? ' class="on"' : ''}></b>`).join('')}</em></button>`;
   if (part === 'guide') { panel(`<h2>CONTROLS</h2><dl class="guide">${GUIDE().map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${I.touch ? '' : `<p class="note">${MORE}</p>`}<div class="row"><button type="button" class="main" data-id="back">戻る</button></div>`, (id) => (id === 'back' ? openMenu() : closePanel())); return; }
   if (part === 'fresh') { panel('<h2>はじめからやりなおす</h2><p>いまの記録は消える。</p><div class="row"><button type="button" data-id="yes">消して、はじめから</button><button type="button" class="main" data-id="back">やめる</button></div>', (id) => { if (id === 'yes') { const { opts } = s; s = S.newGame(); s.opts = opts; S.store(s); location.reload(); } else if (mode === 'title') closePanel(); else openMenu(); }); return; }
-  panel(`<h2>SETTINGS</h2><div class="switches">${row('sound', '音', A.isOn())}${row('autofire', '自動射撃', o.autofire ?? I.touch)}${row('easy', 'かんたん照準', o.easy)}${row('invert', '上下の操作を逆に', o.invert)}${row('light', '軽い描画', lightly())}</div><div class="row"><button type="button" data-id="guide">操作の説明</button>${mission ? '<button type="button" data-id="retry">任務をやりなおす</button>' : ''}<button type="button" data-id="title">題へ戻る</button><button type="button" class="main" data-id="close">閉じる</button></div>`, (id) => {
+  panel(`<h2>SETTINGS</h2><div class="switches">${mixer('music', '音楽')}${mixer('sfx', '効果音')}${row('autofire', '自動射撃', o.autofire ?? I.touch)}${row('easy', 'かんたん照準', o.easy)}${row('invert', '上下の操作を逆に', o.invert)}${row('light', '軽い描画', lightly())}</div><div class="row"><button type="button" data-id="guide">操作の説明</button>${mission ? '<button type="button" data-id="retry">任務をやりなおす</button>' : ''}<button type="button" data-id="title">題へ戻る</button><button type="button" class="main" data-id="close">閉じる</button></div>`, (id) => {
     if (id === 'close') { closePanel(); return; } if (id === 'guide') { openMenu('guide'); return; }
     if (id === 'title') { save(); location.reload(); return; }
     if (id === 'retry') { closePanel(); down('セブンが、時計を巻きもどす'); return; }
-    if (id === 'sound') { A.setOn(!A.isOn()); A.wake(); } if (id === 'autofire') o.autofire = !(o.autofire ?? I.touch); if (id === 'easy') o.easy = !o.easy; if (id === 'invert') o.invert = !o.invert;
+    if (id === 'music' || id === 'sfx') A.setLevel(id, (A.level(id) + 3) % 4); if (id === 'autofire') o.autofire = !(o.autofire ?? I.touch); if (id === 'easy') o.easy = !o.easy; if (id === 'invert') o.invert = !o.invert;
     if (id === 'light') { o.light = !lightly(); world.light = o.light; world.scaleDown = 1; world.resize(innerWidth, innerHeight); }
     save(); openMenu();
   });
@@ -379,7 +386,7 @@ function cycleTarget(nearest) {
   world.target = nearest ? list[0] : list[(list.indexOf(world.target) + 1) % list.length]; A.cue('press');
 }
 const ORDERS = { free: '自由', attack: '攻撃', form: '集合' };
-function giveOrder(id) { world.order = id; T.toast(`僚機へ：${{ free: '近くの敵と自由に戦え', attack: '標的を一緒に撃て', form: '離れるな' }[world.order]}`); A.cue('comm'); }
+function giveOrder(id) { world.order = id; T.toast(`僚機へ：${{ free: '近くの敵と自由に戦え', attack: '標的を一緒に撃て', form: '離れるな' }[world.order]}`); A.cue('radio'); }
 function nextOrder() { const keys = Object.keys(ORDERS); giveOrder(keys[(keys.indexOf(world.order) + 1) % 3]); }
 // 触れたところに近い敵を、標的にする
 function tapTarget(x, y) {
@@ -394,10 +401,10 @@ function onKey(code) {
   if (!$('panel').hidden) { if (code === 'KeyM' || code === 'KeyN') { if (!$('panel').dataset.locked) closePanel(); } return; }
   if (mode === 'dock') { if (code === 'KeyM') openMap(); return; }
   if (mode !== 'space' || paused) return;
-  const act = { KeyF: () => I.press('missile'), KeyT: () => cycleTarget(), KeyR: () => cycleTarget(true), KeyN: () => openNav('near'), KeyC: () => (world.cruise ? I.press('cancel') : go(places()[0])), KeyM: () => openNav(), KeyE: () => context(), KeyG: nextOrder }[code]; act?.();
+  const act = { KeyF: () => I.press('missile'), KeyT: () => cycleTarget(), KeyR: () => cycleTarget(true), KeyN: () => openNav('near'), KeyC: () => (world.cruise ? I.press('cancel') : go(places()[0])), KeyM: () => openNav(), KeyE: () => context(), KeyG: nextOrder, KeyV: () => I.setLook(!I.look.on) }[code]; act?.();
 }
 function context() { if (nearKind === 'attack') C.provoke(world.target); else if (nearKind === 'dock') dock(); else if (nearKind === 'gate') openNav('star'); else if (nearKind) openTrader(nearKind); }
-$('btn-context').onclick = context; $('btn-nav').onclick = () => openNav(); $('btn-menu').onclick = () => openMenu(); $('btn-missile').onclick = () => I.press('missile'); $('btn-cancel').onclick = () => { route = null; I.press('cancel'); };
+I.onLook(() => { const b = $('btn-look'); A.cue('tab'); b.classList.toggle('on', I.look.on); b.setAttribute('aria-pressed', I.look.on); }); $('btn-context').onclick = context; $('btn-nav').onclick = () => openNav(); $('btn-menu').onclick = () => openMenu(); $('btn-missile').onclick = () => I.press('missile'); $('btn-cancel').onclick = () => { route = null; I.press('cancel'); };
 addEventListener('pointerdown', () => A.wake(), { capture: true });
 
 // ─────────────────────────────── 画面の表示
@@ -437,12 +444,14 @@ function frame(now) {
 const IDLE = { x: 0, y: 0, throttle: 0, still: true, brake: true };
 // ライセンスが上がったら知らせる
 let level = 0, whose = null;
-function watchLicense() { const now = G.levelOf(s); if (whose === s && now > level) { A.cue('chapter'); T.toast(`LICENSE ${now}　新しい船と装備が解禁`, 'good'); } level = now; whose = s; }
+function watchLicense() { const now = G.levelOf(s); if (whose === s && now > level) { A.cue('license'); T.toast(`LICENSE ${now}　新しい船と装備が解禁`, 'good'); } level = now; whose = s; }
 function step(dt) {
+  shiftView();
   if (paused) { world.draw(0); return; }
   if (mode === 'space' || mode === 'dock') watchLicense();
   if (mode === 'space' || mode === 'jump' || mode === 'down') {
     const input = mode === 'space' && !held ? (window.zanko?.bot || I.read)(s.opts) : { ...IDLE, brake: held };
+    world.gaze = I.look; if (I.look.on && (mode !== 'space' || world.view !== 'chase' || held)) I.setLook(false);
     world.touch = I.touch; if (input.fire || input.missile || Math.abs(input.x) + Math.abs(input.y) > 0.5 || input.boost) { if (world.cruise && (I.touch ? input.boost : input.fire)) { input.cancel = true; route = null; } }
     world.slow = Math.max(0, (world.slow || 0) - dt); const dying = mode === 'down' ? 0.45 : world.slow > 0 ? 0.4 : 1; world.update(dt * dying, input);
     if (mode === 'space') {
@@ -451,13 +460,26 @@ function step(dt) {
       story(); followRoute(); stepFinds(dt); C.step(dt); murmur(dt);
       if (s.base?.raid && !s.base.raid.here && s.place.system === 'yuran' && !mission && world.player?.age > 3) beginRaid();
       paintHud(dt); saveT += dt; if (saveT > 15) { saveT = 0; if (!mission) save(); paintObjective(); }
-      const fight = world.hostiles(1500).length > 0; document.body.classList.toggle('fight', fight); if (I.touch) { const b = document.querySelector('[data-hold="boost"]'), word = world.charge ? 'EVADE' : 'BOOST'; if (b.textContent !== word) { b.textContent = word; b.classList.toggle('evade', word === 'EVADE'); } } A.setMood(fight ? 'fight' : 'calm');
-      const p = world.player; if (p) A.drive(world.cruise?.going ? 1.7 : p.throttle * 0.6 + (p.boosting ? 0.9 : 0.15));
+      const fight = world.hostiles(1500).length > 0; document.body.classList.toggle('fight', fight); if (I.touch) { const b = document.querySelector('[data-hold="boost"]'), word = world.charge ? 'EVADE' : 'BOOST'; if (b.textContent !== word) { b.textContent = word; b.classList.toggle('evade', word === 'EVADE'); } } A.setMood(fight ? 'fight' : 'calm', fight ? strain() : 1);
+      listen(dt);
     } else H.clear();
     return;
   }
-  if (mode === 'dock' || mode === 'scene') { S.tick(s, dt, tell); D.refresh(dt); A.setMood('dock'); A.drive(0); }
+  if (mode === 'dock' || mode === 'scene') { S.tick(s, dt, tell); D.refresh(dt); tuneIn(); A.setMood('dock'); A.drive(0); }
   world.time += dt; for (const c of world.crafts) world.move(c, dt); world.draw(dt);
+}
+// ── 飛んでいるあいだの音：機関の声、すれちがい、狙いが合った合図、船体の危険
+let flyBy = null, wasOn = false, wasBoost = false, lowAt = 0;
+// 戦いの激しさ（1〜3）。曲の厚みになる
+function strain() { const foes = world.hostiles(1800).filter((c) => !c.meek); return foes.some((c) => c.boss || c.capital) ? 3 : foes.length > 2 || world.player?.hpRate < 0.4 ? 2 : 1; }
+function tuneIn() { const at = SYSTEMS[s.place.system]; A.setPlace({ song: at.cluster, people: at.people || 'human', perk: at.perk || '', dark: Boolean(s.flags.dark) }); const h = HULLS[S.activeShip(s).hull]; A.setShip(h.maker, h.size); }
+function listen(dt) {
+  const p = world.player; if (!p) return; tuneIn();
+  A.drive(world.cruise?.going ? 1.5 : p.throttle * 0.7 + (p.boosting ? 0.7 : 0.15), { boost: p.boosting, cruise: Boolean(world.cruise?.going), bend: Math.min(1, Math.hypot(p.spin.x, p.spin.y)) });
+  if (p.boosting && !wasBoost) A.cue('ignite'); wasBoost = p.boosting;
+  const near = Boolean(world.focus?.near); if (near && !wasOn) A.cue('aim'); wasOn = near;
+  for (const c of world.crafts) { if (c === p || c.dead || c.hidden || c.capital || c.wasp) continue; const far = c.pos.distanceTo(p.pos); if (far < 55 + c.radius && c.vel.distanceTo(p.vel) > 70 && world.time - (c.passAt ?? -9) > 2.5) { c.passAt = world.time; flyBy(c); } }
+  if (p.hpRate < 0.3 && !p.dead && (lowAt -= dt) < 0) { lowAt = 1.5; A.cue('low'); }
 }
 // 任務の現場に着いたら、物語をはじめる
 function story() {
@@ -476,7 +498,7 @@ function murmur(dt) {
 
 async function begin(fresh) {
   A.wake(); $('title').hidden = true;
-  if (fresh) { const { opts } = s; s = S.newGame(); s.opts = opts; mode = 'scene'; world.view = 'title'; A.setHush(true); await T.pages(OPENING); A.setHush(false); fade(async () => { world.sky.near = 1; enterSpace('station'); }); return; }
+  if (fresh) { const { opts } = s; s = S.newGame(); s.opts = opts; mode = 'scene'; world.view = 'title'; A.setScene('tale'); await T.pages(OPENING); A.setScene(null); fade(async () => { world.sky.near = 1; enterSpace('station'); }); return; }
   if (s.base?.raid) s.base.raid.here = false;
   const away = Math.min(3600, (Date.now() - (s.savedAt || Date.now())) / 1000), before = s.money;
   if (away > 180 && (s.base || s.ships.some((o) => o.role === 'trade'))) { const at = s.base?.raidAt; if (s.base) { s.base.raidAt = Number.MAX_SAFE_INTEGER; } for (let t = 0; t < away * 0.5; t += 4) S.tick(s, 4, () => {}); if (s.base) s.base.raidAt = Math.max(at || 0, s.clock + 300); setTimeout(() => T.toast(`留守のあいだの稼ぎ ${s.money - before >= 0 ? '+' : ''}${num(s.money - before)}`, 'good'), 1200); }
