@@ -1,4 +1,4 @@
-// 残光航路：操作。マウスとキーボード、または指（画面のどこでもなぞると向きが変わり、右下に加速と弾）。
+// AFTERGLOW：操作。マウスとキーボード、または指（画面のどこでもなぞると向きが変わり、右下に加速と弾）。
 const held = new Set();
 const state = { stick: null, x: 0, y: 0, mouse: { x: 0, y: 0, in: false }, click: false, missile: false, cancel: false, buttons: new Set() };
 export const touch = matchMedia('(pointer: coarse)').matches;

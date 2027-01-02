@@ -1,70 +1,70 @@
-// 残光航路：世界と数値。強さや値段の調整は、まずここを見る。
+// AFTERGLOW：世界と数値。強さや値段の調整は、まずここを見る。
 
 // ─────────────────────────────── 星系
 
 // map は星図での位置（0〜100）。law は巡察の多さ、pirates は海賊の多さ、level は敵の強さ
 export const SYSTEMS = {
   halba: {
-    name: 'ハルバ', line: '辺境の玄関口。錆びた港に、行き場のない船が集まる。', map: [22, 62], links: ['kantera', 'mizuho', 'ordona'],
+    en: 'HALBA', name: 'ハルバ', line: '辺境の玄関口。錆びた港に、行き場のない船が集まる。', map: [22, 62], links: ['kantera', 'mizuho', 'ordona'],
     law: 0.6, pirates: 0.35, level: 1,
     sky: { a: '#2a1420', b: '#8c4a2a', c: '#1b2436', density: 0.8, seed: 3 },
     sun: { dir: [0.75, 0.32, 0.35], color: '#ffd9a8', power: 3.1, size: 2600 },
     planet: { kind: 'gas', dir: [-0.72, -0.12, -0.55], size: 4300, colors: ['#c98a52', '#7c4a30', '#e9c896'], rim: '#ffb877', ring: '#c9a27a' },
-    station: { name: 'ハルバ港', model: 'harbor', pos: [0, 0, -4200] },
+    station: { en: 'HALBA PORT', name: 'ハルバ港', model: 'harbor', pos: [0, 0, -4200] },
     gate: [600, 120, 900], belt: [2900, -200, -2300],
   },
   kantera: {
-    name: 'カンテラ', line: '鉱石を掘る人びとの灯りだけが、岩のあいだに光る。', map: [45, 84], links: ['halba', 'kurose'],
+    en: 'CANTERA', name: 'カンテラ', line: '鉱石を掘る人びとの灯りだけが、岩のあいだに光る。', map: [45, 84], links: ['halba', 'kurose'],
     law: 0.3, pirates: 0.6, level: 2,
     sky: { a: '#10161c', b: '#3f5148', c: '#4c3a1f', density: 0.65, seed: 11 },
     sun: { dir: [-0.5, 0.28, -0.72], color: '#ffe9c9', power: 2.7, size: 1500 },
     planet: { kind: 'rock', dir: [0.85, -0.2, -0.4], size: 2600, colors: ['#6b5c4c', '#3a3029', '#9c8468'], rim: '#d8b58a' },
-    station: { name: '第三採掘所', model: 'mine', pos: [300, 150, -3900] },
+    station: { en: 'MINE 03', name: '第三採掘所', model: 'mine', pos: [300, 150, -3900] },
     gate: [-500, 0, 900], belt: [1200, 100, -2700], rocks: 2,
   },
   mizuho: {
-    name: 'ミズホ', line: '辺境の食卓をささえる、青い農業の星。', map: [34, 36], links: ['halba', 'ordona', 'yuran'],
+    en: 'VERDA', name: 'ヴェルダ', line: '辺境の食卓をささえる、青い農業の星。', map: [34, 36], links: ['halba', 'ordona', 'yuran'],
     law: 0.5, pirates: 0.3, level: 1,
     sky: { a: '#071a26', b: '#1e6a70', c: '#3c4f2c', density: 0.6, seed: 23 },
     sun: { dir: [0.4, 0.45, 0.75], color: '#fff3dc', power: 3.3, size: 2000 },
     planet: { kind: 'ocean', dir: [-0.35, -0.5, -0.82], size: 7200, colors: ['#1d5f86', '#4f8a4a', '#d9d3a6'], rim: '#8fe0ff' },
-    station: { name: 'ミズホ農務局', model: 'garden', pos: [-200, 200, -4000] },
+    station: { en: 'VERDA GARDENS', name: 'ヴェルダ農務局', model: 'garden', pos: [-200, 200, -4000] },
     gate: [500, 100, 900], belt: [-2800, 300, -1900],
   },
   ordona: {
-    name: 'オルドナ', line: '総督府の星。白い塔が、帝星の方角を向いて立つ。', map: [62, 42], links: ['halba', 'mizuho', 'mimi'],
+    en: 'ORDONA', name: 'オルドナ', line: '総督府の星。白い塔が、帝星の方角を向いて立つ。', map: [62, 42], links: ['halba', 'mizuho', 'mimi'],
     law: 1, pirates: 0.1, level: 3,
     sky: { a: '#0d1026', b: '#41508c', c: '#8c7a4a', density: 0.55, seed: 37 },
     sun: { dir: [-0.65, 0.5, 0.4], color: '#eef2ff', power: 3.4, size: 1900 },
     planet: { kind: 'city', dir: [0.45, -0.55, -0.72], size: 6200, colors: ['#5a6178', '#2e3446', '#ffcf7a'], rim: '#a9c2ff' },
-    station: { name: '総督府オルドナ', model: 'spire', pos: [0, 0, -4300] },
+    station: { en: 'ORDONA SPIRE', name: '総督府オルドナ', model: 'spire', pos: [0, 0, -4300] },
     gate: [-400, 200, 900], belt: [3100, -400, -2600],
   },
   kurose: {
-    name: 'クロセ', line: '法のとどかない星雲。船の墓場が、そのまま街になった。', map: [74, 76], links: ['kantera', 'yuran', 'mimi'],
+    en: 'NOX', name: 'ノクス', line: '法のとどかない星雲。船の墓場が、そのまま街になった。', map: [74, 76], links: ['kantera', 'yuran', 'mimi'],
     law: 0, pirates: 1, level: 4,
     sky: { a: '#1a0712', b: '#7a2c40', c: '#2a1a4c', density: 0.82, seed: 51 },
     sun: { dir: [0.2, 0.18, -0.95], color: '#ff9d86', power: 2.5, size: 3400 },
     planet: { kind: 'rock', dir: [-0.8, 0.25, -0.5], size: 1900, colors: ['#4c2a35', '#1f1219', '#7c4656'], rim: '#ff6f86' },
-    station: { name: '廃船街クロセ', model: 'wrecks', pos: [200, -100, -4000] },
+    station: { en: 'NOX SCRAPYARD', name: '廃船街ノクス', model: 'wrecks', pos: [200, -100, -4000] },
     gate: [400, 0, 900], belt: [-2400, 200, -2700], rocks: 1.4,
   },
   yuran: {
-    name: 'ヨウラン', line: '星図から消された宙域。造りかけの人工惑星が眠っている。', map: [52, 14], links: ['mizuho', 'kurose'],
+    en: 'CRADLE', name: 'クレイドル', line: '星図から消された宙域。造りかけの人工惑星が眠っている。', map: [52, 14], links: ['mizuho', 'kurose'],
     law: 0, pirates: 0.35, level: 4, hidden: true,
     sky: { a: '#060b14', b: '#26425c', c: '#5c4a6c', density: 0.7, seed: 67 },
     sun: { dir: [0.82, 0.25, -0.3], color: '#dfe9ff', power: 2.9, size: 1100 },
     planet: { kind: 'ice', dir: [-0.9, 0.1, 0.35], size: 2400, colors: ['#9fb9cc', '#5d7488', '#e8f2f8'], rim: '#cfe8ff', ring: '#9fb2c4' },
-    station: { name: '揺籃', model: 'cradle', pos: [0, 0, -3600] },
+    station: { en: 'THE CRADLE', name: 'クレイドル', model: 'cradle', pos: [0, 0, -3600] },
     gate: [500, 150, 900], belt: [2600, 0, -1500],
   },
   mimi: {
-    name: 'ミミ', line: '辺境のいちばん端。帝星の方角に、大きな耳が向いている。', map: [88, 24], links: ['ordona', 'kurose'],
+    en: 'ECHO', name: 'エコー', line: '辺境のいちばん端。帝星の方角に、大きな耳が向いている。', map: [88, 24], links: ['ordona', 'kurose'],
     law: 0, pirates: 0.8, level: 6, hidden: true,
     sky: { a: '#04060c', b: '#18283c', c: '#1c1630', density: 0.35, seed: 83 },
     sun: { dir: [-0.3, 0.6, 0.72], color: '#cfdcff', power: 2.3, size: 700 },
     planet: { kind: 'ice', dir: [0.7, -0.35, 0.6], size: 1400, colors: ['#66788c', '#36424f', '#a9bccb'], rim: '#9fc4e8' },
-    station: { name: '聴音所', model: 'listening', pos: [0, 0, -3800] },
+    station: { en: 'LISTENING POST', name: '聴音所', model: 'listening', pos: [0, 0, -3800] },
     gate: [-300, 100, 900], belt: [-2600, -300, -2400],
   },
 };
@@ -154,11 +154,11 @@ export const TARGETS = [
 export const bountyPay = (level) => Math.round(1000 * level ** 1.28 / 50) * 50;
 // 組合での格。点がたまると、上の依頼を受けられる
 export const RANKS = [
-  { name: '見習い', points: 0, level: 2 },
-  { name: '銅札', points: 3, level: 4 },
-  { name: '銀札', points: 9, level: 6 },
-  { name: '金札', points: 20, level: 8 },
-  { name: '黒札', points: 40, level: 10 },
+  { name: 'ROOKIE', points: 0, level: 2 },
+  { name: 'BRONZE', points: 3, level: 4 },
+  { name: 'SILVER', points: 9, level: 6 },
+  { name: 'GOLD', points: 20, level: 8 },
+  { name: 'BLACK', points: 40, level: 10 },
 ];
 export const rankOf = (points) => RANKS.reduce((best, rank, i) => (points >= rank.points ? i : best), 0);
 
@@ -180,23 +180,23 @@ export const ROLES = {
   idle: { name: '待機', note: '港で休む' },
   wing: { name: '僚機', note: 'あなたと一緒に飛び、戦う' },
   trade: { name: '交易', note: '自分で荷を選び、港を回って稼ぐ' },
-  supply: { name: '補給', note: '揺籃に足りない資材を買って運ぶ' },
+  supply: { name: '補給', note: 'クレイドルに足りない資材を買って運ぶ' },
   mine: { name: '採掘', note: '小惑星で掘り、鉱石を売る（採掘の船が向く）' },
-  guard: { name: '守備', note: '揺籃に残り、襲撃から守る' },
+  guard: { name: '守備', note: 'クレイドルに残り、襲撃から守る' },
 };
 
-// ─────────────────────────────── 人工惑星「揺籃」
+// ─────────────────────────────── 人工惑星「クレイドル」
 
 // cost は1段目の費用。段が上がるごとに、RULE の割合で増える
 export const MODULES = {
-  reactor: { name: '動力炉', effect: '区画を増やせる上限が上がる', cost: { money: 2200, metal: 14 }, time: 40 },
-  housing: { name: '居住区', effect: '住める人の数', cost: { money: 2000, metal: 12, wares: 6 }, time: 40 },
-  farm: { name: '農園', effect: '養える人の数と、食料', cost: { money: 2000, water: 20, metal: 6 }, time: 40 },
-  port: { name: '交易港', effect: '市場の大きさと、港の収入', cost: { money: 3000, metal: 16, wares: 8 }, time: 50 },
-  works: { name: '工廠', effect: '鉄材から機械部品を作る。改造が安くなる', cost: { money: 4200, metal: 24, parts: 4 }, time: 60 },
-  yard: { name: '造船台', effect: '連れていける僚機が増える。艦を造れる', cost: { money: 5200, metal: 30, parts: 8 }, time: 70 },
-  guns: { name: '防衛砲台', effect: '襲撃を退ける力', cost: { money: 3400, metal: 16, parts: 6 }, time: 50 },
-  lab: { name: '研究所', effect: '上位の装備が買える', cost: { money: 6000, parts: 12, medicine: 4 }, time: 80 },
+  reactor: { en: 'REACTOR', name: '動力炉', effect: '区画を増やせる上限が上がる', cost: { money: 2200, metal: 14 }, time: 40 },
+  housing: { en: 'HABITAT', name: '居住区', effect: '住める人の数', cost: { money: 2000, metal: 12, wares: 6 }, time: 40 },
+  farm: { en: 'FARM', name: '農園', effect: '養える人の数と、食料', cost: { money: 2000, water: 20, metal: 6 }, time: 40 },
+  port: { en: 'TRADE PORT', name: '交易港', effect: '市場の大きさと、港の収入', cost: { money: 3000, metal: 16, wares: 8 }, time: 50 },
+  works: { en: 'WORKS', name: '工廠', effect: '鉄材から機械部品を作る。改造が安くなる', cost: { money: 4200, metal: 24, parts: 4 }, time: 60 },
+  yard: { en: 'SHIPYARD', name: '造船台', effect: '連れていける僚機が増える。艦を造れる', cost: { money: 5200, metal: 30, parts: 8 }, time: 70 },
+  guns: { en: 'DEFENSE', name: '防衛砲台', effect: '襲撃を退ける力', cost: { money: 3400, metal: 16, parts: 6 }, time: 50 },
+  lab: { en: 'LAB', name: '研究所', effect: '上位の装備が買える', cost: { money: 6000, parts: 12, medicine: 4 }, time: 80 },
 };
 export const BASE = {
   maxLevel: 5, costUp: 1.75, timeUp: 1.35,
@@ -206,6 +206,6 @@ export const BASE = {
   income: 0.003, settlers: 0.3,                 // 住人ひとりが1秒に生む収入 / 箱舟が着くまでに埋まる割合
   storePer: 220, raidEvery: [520, 860],
 };
-// 最後の航海の前に、揺籃が迎えられなければならない人数
+// 最後の航海の前に、クレイドルが迎えられなければならない人数
 export const ARK_PEOPLE = 9000;
 export const NEED_BEFORE_ARK = { housing: 3, farm: 3 };

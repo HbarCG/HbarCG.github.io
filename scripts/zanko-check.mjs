@@ -1,7 +1,8 @@
-// 残光航路の、お金まわりの釣り合いを確かめる。画面は使わず、計算だけを早送りする。
+// AFTERGLOW（残光航路）の、お金まわりの釣り合いを確かめる。画面は使わず、計算だけを早送りする。
 // 使い方：node scripts/zanko-check.mjs
-import { GOODS, MARKETS, SYSTEMS, HULLS, MAKERS, LINES, GEAR, SLOTS, MODULES, hops } from '../apps/zanko/data.js';
+import { GOODS, MARKETS, SYSTEMS, HULLS, MAKERS, LINES, GEAR, SLOTS, MODULES, SHARES, QUIRKS, gearOf, hops } from '../apps/zanko/data.js';
 import * as S from '../apps/zanko/state.js';
+import * as F from '../apps/zanko/finds.js';
 
 const PORTS = ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'];
 let bad = 0;
@@ -45,8 +46,8 @@ for (const [hull, pilot] of [['kasasagi', 'kei'], ['oozuno', 'kujuku'], ['oozuno
   check(sum > 0, `${pilot} にまかせると損をする`);
 }
 
-// 3. 揺籃：補給の船だけで、最後の航海に必要な段まで育つか
-console.log('■ 揺籃（補給の船1隻と、じゅうぶんなお金で）');
+// 3. クレイドル：補給の船だけで、最後の航海に必要な段まで育つか
+console.log('■ クレイドル（補給の船1隻と、じゅうぶんなお金で）');
 {
   const s = S.newGame(); s.money = 400000; s.visited = [...PORTS, 'yuran']; S.openBase(s); s.pilots.miro = { xp: 0 };
   const ship = S.makeShip(2, 'oozuno'); ship.pilot = 'miro'; ship.role = 'supply'; s.ships.push(ship);
@@ -54,7 +55,7 @@ console.log('■ 揺籃（補給の船1隻と、じゅうぶんなお金で）')
   while (at < plan.length && t < 20000) { s.base.goal = plan[at]; if (S.startBuild(s, plan[at])) at += 1; S.tick(s, 1); t += 1; }
   while (s.base.build) { S.tick(s, 1); t += 1; }
   console.log(`  ${Math.round(t / 60)}分で ${Object.entries(s.base.mods).filter(([, n]) => n).map(([id, n]) => `${MODULES[id].name}${n}`).join('・')}（使ったお金 ${spent - s.money}、住人 ${Math.round(s.base.pop)}）`);
-  check(s.base.mods.housing >= 3 && s.base.mods.farm >= 3, '揺籃が必要な段まで育たない'); check(t < 6000, '揺籃が育つのに時間がかかりすぎる');
+  check(s.base.mods.housing >= 3 && s.base.mods.farm >= 3, 'クレイドルが必要な段まで育たない'); check(t < 6000, 'クレイドルが育つのに時間がかかりすぎる');
 }
 
 // 4. 依頼：はじめのうちから、受けられるものがあるか
@@ -70,11 +71,41 @@ console.log('■ 船の目録（同じ二型の装備を付けたとき）');
     check(MAKERS[h.maker] && LINES[h.line] && h.name && h.note, `${id} の目録に抜けがある`);
     for (const [key, v] of Object.entries(st)) if (typeof v === 'number') check(Number.isFinite(v), `${id} の ${key} が数字でない`);
   }
-  for (const [id, g] of Object.entries(GEAR)) check(MAKERS[g.by] && SLOTS[g.slot] && g.tier >= 1 && g.tier <= 5 && g.price >= 0, `装備 ${id} の目録に抜けがある`);
+  for (const [id, g] of Object.entries(GEAR)) check(MAKERS[g.by] && SLOTS[g.slot] && g.name && g.tier >= 1 && g.tier <= 5 && g.price >= 0, `装備 ${id} の目録に抜けがある`);
   for (const line of Object.keys(LINES)) { const list = all.filter((o) => o.h.line === line); check(list.length, `${line} の系統に船がない`); console.log(`  ${LINES[line].name}　${list.map((o) => `${o.h.name}（${o.h.price}）船体${o.st.hull} 速${Math.round(o.st.speed)} 火力${o.st.dps} 船倉${o.st.cargo}`).join('／')}`); }
   const top = (line, key) => Math.max(...all.filter((o) => o.h.line === line).map((o) => o.st[key])), rest = (line, key) => Math.max(...all.filter((o) => o.h.line !== line).map((o) => o.st[key]));
   check(top('cargo', 'cargo') > rest('cargo', 'cargo'), '貨物船の船倉が、いちばん大きくない'); check(top('fast', 'speed') > rest('fast', 'speed'), '快速船が、いちばん速くない'); check(top('fight', 'turn') >= Math.max(...['cargo', 'gun', 'carrier', 'escort', 'mine'].map((l) => top(l, 'turn'))), '迎撃機の旋回がにぶい');
   const first = all.find((o) => o.id === 'kasasagi'); check(all.every((o) => o === first || o.h.price >= first.h.price), 'はじめの船より安い船がある');
+}
+
+// 6. 探す：店の入荷と宇宙の信号を、長い時間ぶん引いてみる
+console.log('■ 店の入荷（200回ぶん）');
+{
+  const sound = (id) => { const g = gearOf(id); return g && g.price > 0 && Object.values(g).every((v) => typeof v !== 'number' || Number.isFinite(v)); };
+  const s = S.newGame(); s.seed = 12345; s.visited = [...PORTS, 'yuran']; s.story.ch = 5; S.openBase(s); s.base.mods.lab = 4; const unique = (id) => GEAR[id]?.unique;
+  for (const place of [...PORTS, 'yuran']) {
+    const by = {}; let gears = 0, ships = 0, fancy = 0;
+    for (let k = 0; k < 200; k += 1) {
+      s.clock = k * F.RESTOCK + 5; const stock = F.stockOf(s, place);
+      check(JSON.stringify(stock) === JSON.stringify(F.stockOf(s, place)), `${place} の品ぞろえが、開くたびに変わる`);
+      check(stock.hulls.length >= 2 && (place === 'yuran' || stock.hulls.some((h) => h.price <= 50000)), `${place} に買える船がほとんどない`);
+      for (const o of stock.gear) { gears += 1; const g = gearOf(o.id); by[g.by] = (by[g.by] || 0) + 1; if (g.grade) fancy += 1; check(sound(o.id) && o.price > 0 && !unique(o.id), `${place} の入荷 ${o.id} がおかしい`); }
+      for (const o of stock.hulls) { ships += 1; check(HULLS[o.hull] && o.price > 0 && (!o.quirk || QUIRKS[o.quirk]), `${place} の船 ${o.hull} がおかしい`); }
+    }
+    const order = Object.entries(by).sort((a, b) => b[1] - a[1]), top = Object.entries(SHARES[place]).sort((a, b) => b[1] - a[1])[0][0];
+    console.log(`  ${SYSTEMS[place].en.padEnd(8)} 船${(ships / 200).toFixed(1)}隻・装備${(gears / 200).toFixed(1)}点（調整ちがい${Math.round((fancy / gears) * 100)}%）　${order.map(([id, n]) => `${MAKERS[id].name}${Math.round((n / gears) * 100)}%`).join('・')}`);
+    check(order[0][0] === top, `${place} で、いちばん出回るはずの造船所が多くない`); check(Object.values(SHARES[place]).reduce((a, b) => a + b, 0) === 100, `${place} の割合の合計が100でない`);
+    for (const slot of ['gun', 'shield', 'engine']) check(F.standard(s, place).some((id) => GEAR[id].slot === slot), `${place} に標準の ${slot} がない`);
+  }
+  const kinds = { wreck: 0, cache: 0, trader: 0, ship: 0, unique: 0 }; let all = 0;
+  for (const place of Object.keys(SYSTEMS)) for (let k = 0; k < 300; k += 1) {
+    s.clock = k * F.DRIFT + 5; for (const o of F.signalsOf(s, place)) { all += 1; kinds[o.kind] += 1; if (o.load?.hull) kinds.ship += 1; if (unique(o.load?.gear)) kinds.unique += 1; check(o.pos.every(Number.isFinite) && (o.kind === 'trader' ? F.traderStock(s, o).length : o.load), `${place} の信号がおかしい`); if (o.load?.gear) check(sound(o.load.gear), `信号の中身 ${o.load.gear} がおかしい`); }
+  }
+  console.log(`  宇宙の信号　漂流船${Math.round((kinds.wreck / all) * 100)}%・隠し荷${Math.round((kinds.cache / all) * 100)}%・商人${Math.round((kinds.trader / all) * 100)}%（船そのもの${((kinds.ship / all) * 100).toFixed(1)}%・一点もの${((kinds.unique / all) * 100).toFixed(1)}%）`);
+  // 取ったものは二度出ない。一点ものも、ひとつずつ
+  s.clock = 5; for (let k = 0; k < 400; k += 1) { s.clock += F.DRIFT; for (const o of F.signalsOf(s, 'halba')) if (o.kind !== 'trader') { F.collect(s, 'halba', o); check(!F.signalsOf(s, 'halba').some((n) => n.id === o.id), '取った信号が、また出る'); } if (s.leads?.length) { const { place } = s.leads[0], o = F.signalsOf(s, place).find((n) => n.lead); check(o, '情報どおりの信号が出ない'); if (o) F.collect(s, place, o); } }
+  const relics = s.stash.filter(unique); check(new Set(relics).size === relics.length, '一点ものが、二つ手に入った'); console.log(`  取りつづけると、一点もの ${relics.length}/8、見つけた船 ${s.ships.length - 1}隻`);
+  for (const ship of s.ships) for (const v of Object.values(S.shipStats(ship))) check(typeof v !== 'number' || Number.isFinite(v), '見つけた船の性能が壊れている');
 }
 
 console.log(bad ? `問題が ${bad} 件` : '問題はありません');

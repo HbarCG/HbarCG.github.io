@@ -1,4 +1,4 @@
-// 残光航路：船の絵。3Dの形から、1度だけ小さな絵を作って使いまわす。
+// AFTERGLOW：船の絵。3Dの形から、1度だけ小さな絵を作って使いまわす。
 import * as THREE from './three.module.min.js';
 import { craftModel } from './models.js';
 

@@ -1,4 +1,4 @@
-// 残光航路：3Dの形を組み立てる道具と、外板の材質。画像は使わず、形も模様も計算で作る。
+// AFTERGLOW：3Dの形を組み立てる道具と、外板の材質。画像は使わず、形も模様も計算で作る。
 // 向きは、船首が -Z、上が +Y。
 import * as THREE from './three.module.min.js';
 
@@ -13,19 +13,31 @@ export function seeded(seed) {
 // ─────────────────────────────── 材質
 
 // 外板。継ぎ目・へこみ・はげた塗装・汚れ・窓の灯りを、形の座標から計算して描く。
+// style は造船所の模様の番号（0 は無地）。STYLES の順。
 // 部品ごとの「ざらつき・金属らしさ・古び」は、頂点の surf に入っている
-export function hullMaterial(panel, windows = 0, options = {}) {
+export const STYLES = ['', 'holloway', 'eisenbruch', 'hayate', 'jinglan', 'nordhav', 'arsenale'];
+export function hullMaterial(panel, windows = 0, options = {}, style = 0) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.4, ...options });
   material.userData.lit = { value: windows };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.lit = material.userData.lit;
+    shader.uniforms.lit = material.userData.lit; shader.uniforms.style = { value: style };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 surf; varying vec3 vSurf; varying vec3 vAt; varying vec3 vFace;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vFace = normal; vSurf = surf;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-      uniform float lit; uniform mat3 normalMatrix; varying vec3 vSurf; varying vec3 vAt; varying vec3 vFace;
+      uniform float lit; uniform int style; uniform mat3 normalMatrix; varying vec3 vSurf; varying vec3 vAt; varying vec3 vFace;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float n21(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      // 青海波：重なりあう輪。手前（下）の輪が、奥の輪をかくす
+      float waves(vec2 p) { float base = floor(p.y * 4.0); for (int j = 2; j >= 0; j--) { float row = base - float(j); float side = mod(row, 2.0) * 0.5; vec2 c = vec2(floor(p.x - side + 0.5) + side, row * 0.25); float d = length(p - c); if (d < 0.5) return smoothstep(0.3, 0.36, abs(fract(d * 6.0) - 0.5)); } return 0.0; }
+      // 染付の雲：ゆがめた地形の等高線
+      float clouds(vec2 p) { float v = n21(p * 1.3 + 2.2 * vec2(n21(p * 1.1), n21(p * 1.1 + 9.0))); float d = abs(fract(v * 4.0) - 0.5); return 1.0 - smoothstep(0.05, 0.1, d) + 0.3 * step(0.5, fract(v * 2.0)) * smoothstep(0.15, 0.2, d); }
+      // 編み物の雪の花：点の目で描く
+      float knit(vec2 p) { vec2 m = abs(mod(floor(p), 12.0) - 6.0); float far = m.x + m.y; float low = min(m.x, m.y), high = max(m.x, m.y); return step(high - low, 0.5) * step(high, 4.5) * step(0.5, high) + step(abs(high - low * 2.0), 0.5) * step(high, 4.5) * step(1.5, high) + step(5.5, m.y) * mod(m.x, 2.0) + step(5.5, m.x) * step(m.y, 1.5); }
+      // 雷文：角ばったうずまき
+      float meander(vec2 p) { ivec2 c = ivec2(int(mod(p.x, 6.0)), int(p.y)); int rows[5] = int[5](63, 1, 29, 17, 31); return c.y >= 0 && c.y < 5 && ((rows[c.y] >> c.x) & 1) == 1 ? 1.0 : 0.0; }
+      // 五つの角の星
+      float star(vec2 p) { float a = mod(atan(p.x, p.y) + 0.6283, 1.2566) - 0.6283; return smoothstep(0.02, -0.02, length(p) * cos(a) + abs(sin(a)) * length(p) * 1.9 - 0.3); }
       float panelLine = 1.0, panelFar = 0.0, panelTone = 0.5, chip = 0.0, grime = 0.5; vec3 lamp = vec3(0.0); vec3 panelTilt = vec3(0.0);`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       float aged = vSurf.x > 0.0 ? vSurf.z : 0.5;
@@ -48,6 +60,18 @@ export function hullMaterial(panel, windows = 0, options = {}) {
       float vent = step(0.9, h21(id + 31.0)) * panelFar * step(0.12, g.x) * step(g.x, 0.88); vent *= smoothstep(0.35, 0.6, abs(fract(g.y * 5.0) - 0.5) * 2.0);
       grime = n21(flow * vec2(6.0, 0.8)) * 0.55 + n21(uvp * 2.1 + 7.0) * 0.45;
       chip = smoothstep(0.7, 0.8, n21(uvp * 11.0) * 0.5 + n21(uvp * 29.0) * 0.2 + (1.0 - smoothstep(0.0, 0.1, near)) * 0.3 + grime * 0.12) * aged * max(0.25, panelFar);
+      if (style > 0 && vSurf.y < 0.72 && vSurf.x > 0.1) {
+        float bright = step(0.3, dot(diffuseColor.rgb, vec3(0.33))), show = clamp(1.35 - fat * 14.0, 0.0, 1.0), ink = 0.0; vec3 dye = vec3(0.0);
+        if (style == 1) {
+          if (bright > 0.5) { float x = abs(abs(vAt.x * ${panel.toFixed(4)}) - 0.13); ink = way.y > 0.58 ? 1.0 - smoothstep(0.035, 0.035 + fat, x) : 0.0; dye = vec3(0.55, 0.025, 0.04); show = 1.0; }
+          else if (diffuseColor.b > diffuseColor.r * 2.5) { vec2 p = uvp * 2.6; p.x += step(1.0, mod(p.y, 2.0)) * 0.5; ink = star(fract(p) - 0.5) * step(0.5, n21(floor(uvp * 0.8) * 3.7)); dye = vec3(0.8); }
+        } else if (style == 2) { float warn = step(0.9, h21(id + 51.0)); ink = warn * smoothstep(0.24, 0.26, abs(fract((uvp.x + uvp.y) * 3.0) - 0.5)) * step(0.1, diffuseColor.r); dye = vec3(0.012); }
+        else if (style == 3) { ink = waves(uvp * 2.4) * smoothstep(0.5, 0.56, n21(uvp * 0.45 + 4.0)) * bright; dye = vec3(0.6, 0.045, 0.015); }
+        else if (style == 4) { ink = clouds(uvp * 1.7) * smoothstep(0.5, 0.53, n21(uvp * 0.6 + 3.0)) * bright; dye = vec3(0.006, 0.05, 0.36); show = clamp(1.6 - fat * 8.0, 0.0, 1.0); }
+        else if (style == 5) { float band = fract(vAt.z * ${panel.toFixed(4)} * 0.42 + 0.15); vec2 p = vec2(atan(vAt.x, vAt.y) * 15.2789, band * 52.0); ink = min(1.0, knit(p)) * step(band, 0.23) * (1.0 - bright); dye = vec3(0.62, 0.7, 0.78); show = clamp(1.3 - max(fwidth(vAt.z) * ${panel.toFixed(4)} * 22.0, 0.0), 0.0, 0.85); }
+        else { float across = mod(uvp.y, 1.4) * 14.0; ink = meander(vec2(uvp.x * 14.0, across)) + step(abs(across - 6.5), 0.5) + step(abs(across + 1.5), 0.5); dye = vec3(0.5, 0.26, 0.06); }
+        diffuseColor.rgb = mix(diffuseColor.rgb, dye, clamp(ink, 0.0, 1.0) * show);
+      }
       diffuseColor.rgb *= mix(1.0, 0.88 + panelTone * 0.2, panelFar) * mix(1.0, 0.6 + grime * 0.62, 0.25 + aged * 0.6) * (1.0 - vent * 0.7);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.28), chip * 0.7) * mix(0.42, 1.0, panelLine);
       if (lit > 0.0) {
@@ -72,6 +96,13 @@ export const MATERIAL = {
   large: hullMaterial(0.045, 0.1),
   giant: hullMaterial(0.02, 0.12),
 };
+// 造船所ごとの外板。模様の番号がちがうだけなので、重くならない
+const SIZES = { small: [0.3], medium: [0.17, 0.05], large: [0.045, 0.1] }, skins = new Map();
+export function skinOf(size, maker) {
+  const key = `${size}/${maker}`; if (!maker) return MATERIAL[size];
+  if (!skins.has(key)) skins.set(key, hullMaterial(SIZES[size][0], SIZES[size][1] || 0, {}, STYLES.indexOf(maker)));
+  return skins.get(key);
+}
 export const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
 
 // 表面の種類：[ざらつき, 金属らしさ, 古び]

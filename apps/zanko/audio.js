@@ -1,4 +1,4 @@
-// 残光航路：音。音のファイルは使わず、ブラウザの Web Audio API でその場で作る。
+// AFTERGLOW：音。音のファイルは使わず、ブラウザの Web Audio API でその場で作る。
 // 題の画面の「音」で入れる・切るを選べる（設定はこの端末に覚えさせる）。
 const KEY = 'zanko-sound';
 let context = null, master, hall, engine = null, on = true, mood = 'calm', bar = 0, nextBar = 0, hush = false;

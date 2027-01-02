@@ -1,6 +1,6 @@
-// 残光航路：船と港の置き物、人工惑星、岩。船の形そのものは ships.js、組み立てる道具は kit.js。
+// AFTERGLOW：船と港の置き物、人工惑星、岩。船の形そのものは ships.js、組み立てる道具は kit.js。
 import * as THREE from './three.module.min.js';
-import { Kit, MATERIAL, GLOW, SURF, V, TAU, hullMaterial, merge, seeded } from './kit.js';
+import { Kit, MATERIAL, GLOW, SURF, V, TAU, hullMaterial, skinOf, merge, seeded } from './kit.js';
 import { SHIPS } from './ships.js';
 import { HULLS } from './catalog.js';
 export { seeded };
@@ -14,7 +14,7 @@ function partsOf(name) {
   if (!cache.has(name)) {
     const k = new Kit();
     (SHIPS[name] || PLACES[name])(k);
-    cache.set(name, k.finish(MATERIAL[PLACES[name] ? 'giant' : SKIN[name] || (HULLS[name]?.size > 1.6 ? 'medium' : 'small')]));
+    cache.set(name, k.finish(skinOf(PLACES[name] ? 'giant' : SKIN[name] || (HULLS[name]?.size > 1.6 ? 'medium' : 'small'), HULLS[name]?.maker)));
   }
   return cache.get(name);
 }
@@ -85,7 +85,7 @@ const PLACES = {
 };
 export const placeModel = (name) => craftModel(name);
 
-// ─────────────────────────────── 人工惑星「揺籃」。区画の段に合わせて、外板や灯りが増えていく
+// ─────────────────────────────── 人工惑星「クレイドル」。区画の段に合わせて、外板や灯りが増えていく
 
 export const CRADLE_R = 420;
 export class Cradle {

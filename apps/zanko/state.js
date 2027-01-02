@@ -1,5 +1,5 @@
-// 残光航路：記録と計算（商い・船の性能・船団・揺籃）。画面のことは知らない。
-import { SYSTEMS, GOODS, MARKETS, TRADE, HULLS, MAKERS, TRAIT, TUNING, GEAR, STARTER_FIT, SHOP_TIER, PILOTS, MODULES, BASE, ROLES, TARGETS, RANKS, bountyPay, rankOf, tuneCost, hops } from './data.js';
+// AFTERGLOW：記録と計算（商い・船の性能・船団・クレイドル）。画面のことは知らない。
+import { SYSTEMS, GOODS, MARKETS, TRADE, HULLS, MAKERS, TRAIT, TUNING, QUIRKS, gearOf, STARTER_FIT, SHOP_TIER, PILOTS, MODULES, BASE, ROLES, TARGETS, RANKS, bountyPay, rankOf, tuneCost, hops } from './data.js';
 
 const KEY = 'zanko-save';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -9,7 +9,7 @@ const pick = (list, r = Math.random) => list[Math.floor(r() * list.length)];
 
 export function newGame() {
   return {
-    v: 1, money: 1200, clock: 0, place: { system: 'halba', docked: false },
+    v: 2, seed: Math.floor(Math.random() * 1e9), money: 1200, clock: 0, place: { system: 'halba', docked: false },
     ships: [makeShip(1, 'kasasagi')], active: 1, nextUid: 2, stash: [], cargo: {},
     market: {}, seen: {}, visited: ['halba'], open: ['halba', 'kantera', 'mizuho', 'ordona', 'kurose'],
     pilots: {}, guild: 0, boards: {}, jobs: [], nextJob: 1,
@@ -29,6 +29,8 @@ export function readSave() {
     const fresh = newGame();
     const data = JSON.parse(text);
     if (!Array.isArray(data.ships) || !data.ships.length) throw new Error('壊れた記録');
+    // 前の版の記録：船の名前を、いまの名前に直す
+    if ((data.v || 1) < 2) { for (const ship of data.ships) if (HULLS[ship.hull]) ship.name = { lise: 'リーゼの白い機体', iriya: 'イリヤのツムジ' }[ship.name.startsWith('イリヤの') ? 'iriya' : ship.name.startsWith('リーゼの') ? 'lise' : ''] || HULLS[ship.hull].name; data.v = 2; }
     return { ...fresh, ...data, stats: { ...fresh.stats, ...data.stats }, opts: { ...fresh.opts, ...data.opts } };
   } catch {
     // 読めない記録は、消さずに別の名前で残してから、新しく始める
@@ -50,22 +52,22 @@ export const shipBy = (s, uid) => s.ships.find((ship) => ship.uid === uid);
 
 export function shipStats(ship) {
   const hull = HULLS[ship.hull];
-  const g = (slot) => GEAR[ship.fit[slot]] || {};
+  const g = (slot) => gearOf(ship.fit[slot]) || {}, q = QUIRKS[ship.quirk] || {};
   const gun = g('gun'), launcher = g('launcher'), shield = g('shield'), engine = g('engine'), plate = g('plate'), device = g('device');
   const body = 1 + ship.tune.body * TUNING.body.step;
   const drive = 1 + ship.tune.drive * TUNING.drive.step;
   const hold = 1 + ship.tune.hold * TUNING.hold.step;
   const line = hull.line;
-  const rate = (gun.rate || 0) * (1 + (device.rate || 0));
+  const rate = (gun.rate || 0) * (1 + (device.rate || 0)) * (q.rate || 1);
   return {
     line, maker: hull.maker,
-    hull: Math.round(hull.hull * body + (plate.hull || 0) * (0.7 + hull.size * 0.3)),
-    shield: Math.round((shield.power || 0) * hull.shield),
+    hull: Math.round(hull.hull * body * (q.hull || 1) + (plate.hull || 0) * (0.7 + hull.size * 0.3)),
+    shield: Math.round((shield.power || 0) * hull.shield * (q.shield || 1)),
     regen: (shield.regen || 0) * hull.shield,
-    speed: hull.speed * (engine.mult || 1) * drive * (1 - (plate.heavy || 0)),
-    accel: hull.accel, turn: hull.turn * (0.6 + 0.4 * (engine.mult || 1)) * (engine.twist || 1) * drive * (1 - (plate.heavy || 0)),
+    speed: hull.speed * (engine.mult || 1) * drive * (1 - (plate.heavy || 0)) * (q.speed || 1),
+    accel: hull.accel, turn: hull.turn * (0.6 + 0.4 * (engine.mult || 1)) * (engine.twist || 1) * drive * (1 - (plate.heavy || 0)) * (q.turn || 1),
     boost: engine.boost || 3,
-    cargo: Math.round(hull.cargo * hold * (1 + (device.cargo || 0))),
+    cargo: Math.round(hull.cargo * hold * (q.cargo || 1) * (1 + (device.cargo || 0))),
     guns: hull.guns, gun: { ...gun, rate }, launcher, missiles: Math.max(launcher.salvo || 0, Math.round((launcher.count || 0) * hull.rack * (1 + (device.ammo || 0)))), turrets: hull.turrets,
     size: hull.size, mend: (device.mend || 0) + (plate.mend || 0), loot: device.loot || 1, aim: device.aim || 1,
     veil: !!device.veil || line === 'stealth', sell: device.sell || 0, bays: (hull.bays || 0) + (device.bays || 0),
@@ -99,7 +101,7 @@ export function quote(s, place, good) {
 export function bill(s, place, good, n, sell = false, ship = activeShip(s)) {
   let p = pressure(s, place, good);
   const step = (sell ? -1 : 1) / depthOf(s, place, good, ship);
-  const share = TRADE.sellShare + (ship ? GEAR[ship.fit.device]?.sell || 0 : 0);
+  const share = TRADE.sellShare + (ship ? gearOf(ship.fit.device)?.sell || 0 : 0);
   let total = 0;
   for (let i = 0; i < n; i += 1) {
     total += levelAt(place, good, p) * (sell ? share : 1);
@@ -163,30 +165,28 @@ export function bestSale(s, good, except) {
 // ─────────────────────────────── 造船所
 
 export const shopTier = (s, place) => (place === 'yuran' ? 1 + (s.base?.mods.lab || 0) : SHOP_TIER[place] || 1);
-export const shopGear = (s, place) => Object.entries(GEAR).filter(([, gear]) => gear.tier <= shopTier(s, place)).map(([id]) => id);
-// 造船所は、港ごとに1社。揺籃の艦には、造船台の段がいる
+// 港を本拠にする造船所。クレイドルの艦には、造船台の段がいる
 export const shopMaker = (place) => Object.keys(MAKERS).find((id) => MAKERS[id].at === place);
-export const shopHulls = (place) => Object.keys(HULLS).filter((id) => MAKERS[HULLS[id].maker].at === place).sort((a, b) => HULLS[a].price - HULLS[b].price);
-export const hullBlock = (s, hull) => (HULLS[hull].yard && (s.base?.mods.yard || 0) < HULLS[hull].yard ? `造船台${HULLS[hull].yard}段から` : '');
+export const hullBlock = (s, hull) => (HULLS[hull].yard && (s.base?.mods.yard || 0) < HULLS[hull].yard ? `SHIPYARD ${HULLS[hull].yard}段から` : '');
 // 付けかえ。外した装備は倉庫へ。倉庫にあるものは、ただで付けられる
-export function fitGear(s, ship, id, slot = GEAR[id]?.slot) {
+export function fitGear(s, ship, id, slot = gearOf(id)?.slot) {
   const old = ship.fit[slot];
   if (old === id) return false;
   const owned = id ? s.stash.indexOf(id) : 0;
   if (id && owned < 0) {
-    if (s.money < GEAR[id].price) return false;
-    s.money -= GEAR[id].price;
+    if (s.money < gearOf(id).price) return false;
+    s.money -= gearOf(id).price;
   } else if (id) s.stash.splice(owned, 1);
   ship.fit[slot] = id || null;
   if (ship.uid === s.active && cargoRoom(s) < 0) {       // 棚を外すと荷があふれる
     ship.fit[slot] = old;
-    if (id && owned < 0) s.money += GEAR[id].price; else if (id) s.stash.push(id);
+    if (id && owned < 0) s.money += gearOf(id).price; else if (id) s.stash.push(id);
     return false;
   }
   if (old) s.stash.push(old);
   return true;
 }
-export const resale = (id) => Math.round(GEAR[id].price * 0.5);
+export const resale = (id) => Math.round(gearOf(id).price * 0.5);
 export function sellGear(s, id) {
   const at = s.stash.indexOf(id);
   if (at < 0) return false;
@@ -203,14 +203,6 @@ export function tuneShip(s, ship, track) {
   return true;
 }
 export const repairCost = (ship) => Math.round((1 - ship.hp) * (150 + HULLS[ship.hull].price * 0.02));
-export function buyShip(s, hull) {
-  if (s.money < HULLS[hull].price || hullBlock(s, hull)) return null;
-  s.money -= HULLS[hull].price;
-  const ship = makeShip(s.nextUid, hull);
-  s.nextUid += 1;
-  s.ships.push(ship);
-  return ship;
-}
 export const shipResale = (ship) => Math.round(HULLS[ship.hull].price * 0.5 + Object.values(ship.fit).reduce((sum, id) => sum + (id ? resale(id) : 0), 0));
 export function sellShip(s, ship) {
   if (ship.uid === s.active || ship.pilot || s.ships.length < 2) return false;
@@ -265,7 +257,7 @@ export function assign(s, ship, pilot) {
 export function setRole(s, ship, role) {
   if (!ship.pilot || ship.uid === s.active) return '乗り手がいない';
   if (role === 'wing' && ship.role !== 'wing' && wings(s).length >= wingMax(s)) return `僚機は${wingMax(s)}隻まで`;
-  if ((role === 'guard' || role === 'supply') && !s.base) return '揺籃を手に入れてから';
+  if ((role === 'guard' || role === 'supply') && !s.base) return 'クレイドルを手に入れてから';
   settleJob(s, ship);
   ship.role = role;
   return '';
@@ -361,7 +353,7 @@ function fleetTick(s, dt, news) {
     }
     if (job.supply) {
       storeIn(s, job.good, job.n);
-      if (job.n) news(`${pilot.name}が、揺籃に${GOODS[job.good].name}を${job.n}個とどけた。`, 'good');
+      if (job.n) news(`${pilot.name}が、クレイドルに${GOODS[job.good].name}を${job.n}個とどけた。`, 'good');
       continue;
     }
     const gain = job.n ? bill(s, job.to, job.good, job.n, true, ship) : 0;
@@ -374,7 +366,7 @@ function fleetTick(s, dt, news) {
   }
 }
 
-// ─────────────────────────────── 揺籃
+// ─────────────────────────────── クレイドル
 
 export function openBase(s) {
   if (s.base) return;
@@ -447,7 +439,7 @@ function baseTick(s, dt, news) {
       base.mods[id] += 1;
       base.build = null;
       if (base.goal === id) base.goal = null;
-      news(`揺籃：${MODULES[id].name}が${base.mods[id]}段になった。`, 'good', 'build');
+      news(`クレイドル：${MODULES[id].name}が${base.mods[id]}段になった。`, 'good', 'build');
     }
   }
   const room = homesFor(s) * (s.flags.arrived ? 1 : BASE.settlers);
@@ -469,7 +461,7 @@ function baseTick(s, dt, news) {
     if (base.raid.left <= 0) settleRaid(s, news);
   } else if (baseLevel(s) >= 4 && s.clock >= base.raidAt) {
     base.raid = { left: 150, power: 1.5 + Math.min(9, baseLevel(s) * 0.28) + Math.random() * 1.5 };
-    news('揺籃から急報：海賊の船団が近づいている。', 'bad', 'raid');
+    news('クレイドルから急報：海賊の船団が近づいている。', 'bad', 'raid');
   }
 }
 export function settleRaid(s, news, won = null) {
@@ -478,12 +470,12 @@ export function settleRaid(s, news, won = null) {
   if (held) {
     const prize = Math.round(base.raid.power * 260);
     s.money += prize;
-    news(`揺籃は襲撃を退けた。残骸を売って +${prize}`, 'good');
+    news(`クレイドルは襲撃を退けた。残骸を売って +${prize}`, 'good');
   } else {
     const lost = Math.min(s.money, Math.round(s.money * 0.08));
     s.money -= lost;
     for (const key of Object.keys(base.store)) base.store[key] = Math.floor(base.store[key] * 0.7);
-    news(`揺籃が荒らされた。資材の3割と、${lost}を失った。砲台か、守備の船がほしい。`, 'bad');
+    news(`クレイドルが荒らされた。資材の3割と、${lost}を失った。砲台か、守備の船がほしい。`, 'bad');
   }
   base.raid = null;
   base.raidAt = s.clock + BASE.raidEvery[0] + Math.random() * (BASE.raidEvery[1] - BASE.raidEvery[0]);

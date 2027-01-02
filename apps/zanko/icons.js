@@ -1,14 +1,20 @@
-// 残光航路：画面で使う印（アイコン）。造船所の紋章、船の系統、港の見出し。
+// AFTERGLOW：画面で使う印（アイコン）。造船所の紋章、船の系統、港の見出し。
 const svg = (body, cls) => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 
 // 造船所の紋章。色は、置いた場所の文字の色になる
 const EMBLEMS = {
-  watase: '<path d="M2 9c5-1 8 1 10 6 2-5 5-7 10-6-3 1-5 3-6 6-1 2-2 4-4 5-2-1-3-3-4-5-1-3-3-5-6-6z"/><circle cx="12" cy="6" r="2"/>',
-  oozuno: '<path d="M3 3c0 5 2 7 5 7h8c3 0 5-2 5-7 2 6 0 10-4 11l-1 5-4 3-4-3-1-5C3 13 1 9 3 3zm6 11l1 2h4l1-2z" fill-rule="evenodd"/>',
-  hayate: '<path d="M12 2a10 10 0 0 1 10 10h-3a7 7 0 0 0-7-7zM12 22A10 10 0 0 1 2 12h3a7 7 0 0 0 7 7zM12 7a5 5 0 0 1 5 5h-3a2 2 0 0 0-2-2zM12 17a5 5 0 0 1-5-5h3a2 2 0 0 0 2 2z"/>',
-  teito: '<path d="M12 1l2 8 8 3-8 3-2 8-2-8-8-3 8-3z"/><path d="M4 4a11 11 0 0 1 5-3M15 1a11 11 0 0 1 5 3" fill="none" stroke="currentColor" stroke-width="1.5"/>',
-  kurose: '<path d="M2 12c4-6 11-7 16-2l4-4v12l-4-4C13 19 6 18 2 12zm5-2a1.6 1.6 0 1 0 .1 0z" fill-rule="evenodd"/>',
-  yuran: '<path d="M12 1l9.5 5.5v11L12 23l-9.500-5.500v-11zM12 4L5 8v8l7 4 7-4V8z" fill-rule="evenodd"/><path d="M12 8l3.500 2v4L12 16l-3.500-2v-4z"/>',
+  // 翼のある星
+  holloway: '<path d="M12 4l2.300 5.200 5.700.500-4.300 3.700 1.300 5.600-5-3-5 3 1.300-5.600L4 9.700l5.700-.500z"/><path d="M0 12h3M0 15h4M21 12h3M20 15h4" stroke="currentColor" stroke-width="1.600"/>',
+  // 角のある歯車
+  eisenbruch: '<path d="M2 3c1 4 3 5 6 5h8c3 0 5-1 6-5 2 6 0 9-3 10v5l-4 4H9l-4-4v-5C2 12 0 9 2 3zm7 9v5h6v-5z" fill-rule="evenodd"/>',
+  // 日の輪と波
+  hayate: '<circle cx="12" cy="9" r="6.500"/><path d="M1 18c3-4 5-4 7.300 0 2.400-4 5-4 7.400 0 2.300-4 4.600-4 7.300 0M1 22c3-4 5-4 7.300 0 2.400-4 5-4 7.400 0 2.300-4 4.600-4 7.300 0" fill="none" stroke="currentColor" stroke-width="1.800"/>',
+  // 窯の瓶と雲
+  jinglan: '<path d="M9 1h6v3l-1 2c5 2 6 5 6 8 0 4-3 7-4 9H8c-1-2-4-5-4-9 0-3 1-6 6-8L9 4zm-2 13c1-3 4-3 5-1s-1 4-2 3M17 14c-1 3-4 3-5 2" fill-rule="evenodd"/><path d="M7 14c1-3 4-3 5-1 1 2 4 2 5 0" fill="none" stroke="#04101c" stroke-width="1.600"/>',
+  // 雪の花
+  nordhav: '<path d="M12 1v22M2.500 6.500l19 11M21.500 6.500l-19 11M9 3l3 3 3-3M9 21l3-3 3 3M3 10.500l4-1-1-4M21 13.500l-4 1 1 4M21 10.500l-4-1 1-4M3 13.500l4 1-1 4" fill="none" stroke="currentColor" stroke-width="1.700"/>',
+  // 門の柱と冠
+  arsenale: '<path d="M12 1l11 6v2H1V7zM3 11h4v8H3zM10 11h4v8h-4zM17 11h4v8h-4zM1 21h22v2H1z"/>',
 };
 // 系統の印
 const KINDS = {

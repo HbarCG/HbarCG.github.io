@@ -1,4 +1,4 @@
-// 残光航路：飛んでいるあいだの計器。照準のまわりの目盛り・標的の枠・立体の探知盤・行き先の印を、3Dの上に重ねた1枚の絵に描く。
+// AFTERGLOW：飛んでいるあいだの計器。照準のまわりの目盛り・標的の枠・立体の探知盤・行き先の印を、3Dの上に重ねた1枚の絵に描く。
 import * as THREE from './three.module.min.js';
 
 export const INK = '#e4f4ff', CYAN = '#6fd3ff', AMBER = '#ffb45e', RED = '#ff6a5e', GREEN = '#74f7c0', PALE = 'rgba(190,222,245,.8)';
@@ -67,8 +67,8 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
     c.save(); c.translate(x, y); c.rotate(a); c.strokeStyle = color; c.lineWidth = 2; path([[-size * 0.6, -size * 0.9], [size * 0.5, 0], [-size * 0.6, size * 0.9]], false); c.stroke(); c.restore();
     if (!label) return;
     // 同じ向きの目印が重なるときは、字を上か下へずらす
-    const tx = Math.min(W - 54, Math.max(54, x)), step = y > cy ? -14 : 14; let ty = y + (y > cy ? -13 : 21);
-    while (written.some((o) => Math.abs(o.x - tx) < 100 && Math.abs(o.y - ty) < 13)) ty += step;
+    const half = label.length * 3.2 + 6, tx = Math.min(W - half, Math.max(half, x)), step = y > cy ? -14 : 14; let ty = y + (y > cy ? -13 : 21);
+    while (written.some((o) => Math.abs(o.x - tx) < 120 && Math.abs(o.y - ty) < 13)) ty += step;
     written.push({ x: tx, y: ty }); text(label, tx, ty, { color, size: 10.5 });
   };
   const inside = (s, m = 24) => !s.behind && s.x > m && s.x < W - m && s.y > m && s.y < H - m;
@@ -107,7 +107,7 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
   }
 
   // 照準：船首のむく先。まわりの目盛りは、左が防壁、右が船体、下が加速の残り
-  const nose = place(v.copy(p.fwd).multiplyScalar(700).add(p.pos).clone()), deg = Math.PI / 180;
+  const nose = place(world.aimPoint(p).clone()), deg = Math.PI / 180;
   if (!world.cruise) {
     c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); for (const a of [90, 210, 330]) { const k = Math.cos(a * deg), s = Math.sin(a * deg); c.moveTo(nose.x + k * 6, nose.y + s * 6); c.lineTo(nose.x + k * 15, nose.y + s * 15); } c.stroke(); c.fillStyle = INK; c.beginPath(); c.arc(nose.x, nose.y, 1.4, 0, 7); c.fill();
     if (pointer) { const r = Math.min(W, H) * 0.42, x = cx + pointer.x * r, y = cy - pointer.y * r; c.strokeStyle = CYAN; c.globalAlpha = 0.7; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 5, 0, 7); c.stroke(); c.globalAlpha = 0.25; line(nose.x, nose.y, x, y); c.globalAlpha = 1; }
@@ -116,8 +116,8 @@ export function draw(world, marks, { pointer, hits, dt, sides, touch }) {
   gauge(cx, cy, R, 142 * deg, 218 * deg, shield, shield > 0.25 ? CYAN : RED); gauge(cx, cy, R, 38 * deg, -38 * deg, p.hpRate, hull); gauge(cx, cy, R, 106 * deg, 74 * deg, p.fuel, p.spent ? RED : AMBER, { cells: 16, long: 5 });
   c.strokeStyle = CYAN; c.globalAlpha = 0.35; c.lineWidth = 1; for (const [a, b] of [[140, 220], [-40, 40]]) { c.beginPath(); c.arc(cx, cy, R + 12, a * deg, b * deg); c.stroke(); } c.globalAlpha = 1;
   const gx = R * 0.8 + 12, gy = cy + R * 0.66 + 14;
-  text(`${Math.round(p.sh)}`, cx - gx, gy, { color: CYAN, size: 15 }); text('防壁', cx - gx, gy + 12, { color: CYAN, size: 9, alpha: 0.75 }); text(`${Math.ceil(p.hp)}`, cx + gx, gy, { color: hull, size: 15 }); text('船体', cx + gx, gy + 12, { size: 9, alpha: 0.75 });
-  text(`${Math.round(p.vel.length())}`, cx, cy + R + 27, { size: 16 }); if (p.stats.launcher?.dmg && !touch) text(`弾 ${p.missiles}`, cx, cy + R + 42, { size: 11, color: p.missiles ? AMBER : PALE });
+  text(`${Math.round(p.sh)}`, cx - gx, gy, { color: CYAN, size: 15 }); text('SHLD', cx - gx, gy + 12, { color: CYAN, size: 9, alpha: 0.75 }); text(`${Math.ceil(p.hp)}`, cx + gx, gy, { color: hull, size: 15 }); text('HULL', cx + gx, gy + 12, { size: 9, alpha: 0.75 });
+  text(`${Math.round(p.vel.length())}`, cx, cy + R + 27, { size: 16 }); if (p.stats.launcher?.dmg && !touch) text(`MSL ${p.missiles}`, cx, cy + R + 42, { size: 11, color: p.missiles ? AMBER : PALE });
 
   // 攻撃を受けた向き
   for (const h of hits) { h.age += dt; const s = place(h.from); let dx = s.x - cx, dy = s.y - cy; if (s.behind) { dx = -dx; dy = -dy; } const a = Math.atan2(dy, dx); c.globalAlpha = Math.max(0, 1 - h.age / 0.9); c.strokeStyle = h.shield ? CYAN : RED; c.lineWidth = 6; c.beginPath(); c.arc(cx, cy, R + 21, a - 0.2, a + 0.2); c.stroke(); c.globalAlpha = 1; }

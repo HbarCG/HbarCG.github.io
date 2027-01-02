@@ -1,8 +1,9 @@
-// 残光航路：宇宙の中で起きることすべて（飛行・戦い・味方と敵の動き・岩・荷・自動航行・カメラ）。
+// AFTERGLOW：宇宙の中で起きることすべて（飛行・戦い・味方と敵の動き・岩・荷・自動航行・カメラ）。
 // お金や物語のことは知らず、起きたことを hooks で知らせるだけ。
 import * as THREE from './three.module.min.js';
-import { SYSTEMS, CRAFT, PILOTS, TRAIT } from './data.js';
+import { SYSTEMS, CRAFT, PILOTS, TRAIT, HULLS } from './data.js';
 import { shipStats, pilotSkill } from './state.js';
+import { pickMaker } from './finds.js';
 import { craftModel, placeModel, Cradle, CRADLE_R, rockGeometry, ROCK_MATERIAL } from './models.js';
 import { Sky, Tunnel, AMANE, SOFT, sprite } from './sky.js';
 import { Bolts, Sparks, Flashes, Trail, Dust, Fireballs, Debris, Shells, flameMaterial, flameTime } from './effects.js';
@@ -70,7 +71,7 @@ export class World {
     this.tunnel = new Tunnel(this.scene);
     this.bolts = new Bolts(this.scene); this.sparks = new Sparks(this.scene, light ? 1000 : 1800); this.flashes = new Flashes(this.scene); this.dust = new Dust(this.scene, light ? 150 : 260);
     this.fires = new Fireballs(this.scene); this.debris = new Debris(this.scene); this.shells = new Shells(this.scene);
-    this.crafts = []; this.missiles = []; this.crates = []; this.rocks = []; this.places = new THREE.Group(); this.scene.add(this.places);
+    this.crafts = []; this.missiles = []; this.crates = []; this.finds = []; this.rocks = []; this.places = new THREE.Group(); this.scene.add(this.places);
     this.time = 0; this.shake = 0; this.cam = { pos: new V3(), look: new V3(), up: new V3(0, 1, 0), turn: 0 };
     this.hooks = {}; this.wars = new Set(); this.order = 'free'; this.view = 'chase'; this.warp = 0; this.warpGoal = 0; this.calm = false; this.peace = 0;
     this.ratio = 1; this.pace = 16; this.scaleDown = 1;
@@ -90,6 +91,7 @@ export class World {
     for (const c of this.crafts) c.remove();
     for (const m of this.missiles) this.dropMissile(m);
     for (const c of this.crates) this.scene.remove(c.mesh);
+    this.setFinds([]);
     this.crafts = []; this.missiles = []; this.crates = []; this.bolts.clear();
     this.player = null; this.target = null; this.cruise = null; this.sites = [];
   }
@@ -106,8 +108,8 @@ export class World {
       this.stationGroup = this.cradle.group;
     } else this.stationGroup = placeModel(station.model);
     this.stationGroup.position.set(...station.pos);
-    this.station = { pos: this.stationGroup.position, r: PLACE_R[station.model], name: station.name, model: station.model };
-    this.gateGroup = placeModel('gate'); this.gateGroup.position.set(...gate); this.gate = { pos: this.gateGroup.position, r: 190, name: '門' };
+    this.station = { pos: this.stationGroup.position, r: PLACE_R[station.model], name: station.en, jp: station.name, model: station.model };
+    this.gateGroup = placeModel('gate'); this.gateGroup.position.set(...gate); this.gate = { pos: this.gateGroup.position, r: 190, name: 'GATE' };
     this.glowSheet = gateSheet(); this.gateGroup.add(this.glowSheet);
     this.stationGroup.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow = o.receiveShadow = true; });
     this.places.add(this.stationGroup, this.gateGroup);
@@ -119,7 +121,7 @@ export class World {
 
   makeBelt() {
     const { belt, rocks = 1 } = this.system;
-    this.belt = { pos: new V3(...belt), r: 1050, name: '小惑星帯' };
+    this.belt = { pos: new V3(...belt), r: 1050, name: 'ASTEROIDS' };
     const many = Math.round((this.light ? 90 : 150) * rocks);
     const kinds = 4, tone = new THREE.Color();
     const sets = Array.from({ length: kinds }, (_, i) => { const mesh = new THREE.InstancedMesh(ROCKS[i] || (ROCKS[i] = rockGeometry(i * 7 + 2, this.light ? 5 : 7)), ROCK_MATERIAL, Math.ceil(many / kinds)); mesh.frustumCulled = false; this.places.add(mesh); return mesh; });
@@ -216,7 +218,7 @@ export class World {
     for (const c of this.crafts) { if (c.dead || c.isPlayer) continue; c.age += dt; this.think(c, dt); }
     for (const c of this.crafts) if (!c.dead) this.move(c, dt);
     this.crafts = this.crafts.filter((c) => !c.dead);
-    this.stepBolts(dt); this.stepMissiles(dt); this.stepCrates(dt); if (this.player && !this.player.dead) { this.stepDrones(dt); this.stepTraits(this.player, dt); }
+    this.stepBolts(dt); this.stepMissiles(dt); this.stepCrates(dt); this.stepFinds(dt); if (this.player && !this.player.dead) { this.stepDrones(dt); this.stepTraits(this.player, dt); }
     if (this.cradle && this.id === 'yuran') this.baseGuns(dt);
     if (this.player && !this.player.dead && this.view === 'chase') this.director(dt);
     this.draw(dt);
@@ -319,6 +321,8 @@ export class World {
     if (into > 0) { p.vel.addScaledVector(d, into * 1.4); if (into > 30 && this.time - (p.bumpAt || -9) > 0.7) { p.bumpAt = this.time; this.hurt(p, Math.min(into * 0.12, p.maxHp * 0.08), { at: p.pos.clone() }); this.shake = 0.8; this.hooks.sound?.('bump'); } }
   }
 
+  // 船首のむく先。照準の印も、カメラも、この点に合わせる
+  aimPoint(p) { return t3.copy(p.fwd).multiplyScalar(420).add(p.pos); }
   steer(c, x, y, dt, snap = 5) {
     const ease = 1 - Math.exp(-snap * dt);
     c.spin.x += (x - c.spin.x) * ease; c.spin.y += (y - c.spin.y) * ease;
@@ -521,6 +525,21 @@ export class World {
     this.missiles = this.missiles.filter((m) => !m.gone);
   }
 
+  // ── 宇宙の信号（漂流船・隠し荷・商人）。中身のことは知らず、形を置いて明滅させるだけ
+
+  setFinds(list) {
+    for (const o of this.finds) { this.scene.remove(o.group); }
+    this.finds = list.map((signal) => {
+      const group = new THREE.Group(), o = { signal, group, pos: group.position, known: false, scan: 0, spin: scatter(signal.kind === 'wreck' ? 0.09 : 0.03) }; group.position.set(...signal.pos);
+      if (signal.kind === 'cache') for (let i = 0; i < 6; i += 1) { const c = craftModel('crate'); c.scale.setScalar(2.6); c.position.set((i % 3 - 1) * 8, (i % 2) * 7 - 3, i > 2 ? 7 : -5); c.rotation.set(i * 0.7, i * 1.3, 0); group.add(c); }
+      else { const maker = signal.maker || signal.load.maker, ship = craftModel(signal.load?.hull || (signal.kind === 'trader' || maker === 'arsenale' ? 'hauler' : hullFrom(maker, 200000))); if (signal.kind === 'wreck') { if (ship.children[1]) ship.remove(ship.children[1]); ship.rotation.set(0.5, 1.1, 0.9); } group.add(ship); }
+      o.lamp = sprite(SOFT, signal.kind === 'cache' ? '#ff8a5a' : signal.kind === 'trader' ? '#ffd27a' : '#6fd3ff', 60, 0.6); o.lamp.position.y = 14; group.add(o.lamp); this.scene.add(group); return o;
+    });
+  }
+  dropFind(o) { this.scene.remove(o.group); this.finds = this.finds.filter((f) => f !== o); this.flashes.add(o.pos, '#8affc8', 8, 90, 0.5, { ring: true, power: 0.35 }); }
+  stepFinds(dt) { for (const o of this.finds) { const near = o.pos.distanceTo(this.camera.position) < 2400; for (const part of o.group.children) part.visible = near || part === o.lamp;   // 遠いうちは、灯りだけを描く
+    o.group.rotation.x += o.spin.x * dt; o.group.rotation.y += o.spin.z * dt; o.lamp.material.opacity = 0.08 + 0.75 * Math.max(0, Math.sin(this.time * 2.4 + o.pos.x)) ** 6; } }
+
   // ── 漂う荷
 
   crate(pos, load) {
@@ -669,7 +688,7 @@ export class World {
         const out = Math.random() < 0.5, a = out ? this.station : this.gate, b = out ? this.gate : this.station;
         const kind = Math.random() < 0.6 ? 'hauler' : Math.random() < law ? 'guard' : 'league';
         const start = a.pos.clone().lerp(b.pos, rand(0.1, 0.5)).add(scatter(260)).add(t1.set(0, 130, 0));
-        const skin = kind === 'guard' ? null : pick(TRAFFIC[this.id] || TRAFFIC.halba);
+        const skin = kind === 'guard' ? null : traffic(this.id);
         const c = this.spawn(kind, { at: start, skin, side: kind === 'guard' ? 'gov' : kind === 'hauler' ? 'civil' : 'league', ai: 'travel', level, look: t1.subVectors(b.pos, start).clone() });
         c.course = b.pos.clone().add(scatter(200));
       }
@@ -687,7 +706,7 @@ export class World {
     return Array.from({ length: n }, () => { const c = this.spawn(pick(level > 3 ? [...kinds, 'saw', 'brute'] : kinds), { at: center.clone().add(scatter(rand(40, 150))), level }); c.pack = id; return c; });
   }
 
-  // 揺籃の砲台
+  // クレイドルの砲台
   baseGuns(dt) {
     const n = (this.s?.base?.mods.guns || 0) * 3; if (!n) return;
     this.baseCool -= dt; if (this.baseCool > 0) return;
@@ -707,11 +726,11 @@ export class World {
     if (this.view === 'chase' && p) {
       const k = p.size ** 0.85, tall = this.w < this.h ? 1.25 : 1;
       const back = (23 + (p.boosting ? 5 : 0)) * k * tall, fast = this.cruise?.going ? clamp(this.cruise.speed / 1250, 0, 1) : 0;
-      t1.set(0, 6.6 * k, back).applyQuaternion(p.q).add(p.pos);
+      t1.set(0, 5.8 * k, back).applyQuaternion(p.q).add(p.pos);
       t2.set(0, 1, 0).applyQuaternion(p.q);
       const ease = 1 - Math.exp(-(fast > 0.1 ? 40 : 9) * dt);
       c.pos.addScaledVector(p.vel, dt).lerp(t1, ease); c.up.lerp(t2, 1 - Math.exp(-6 * dt)).normalize();
-      c.look.copy(p.pos).addScaledVector(p.fwd, 90 * k).addScaledVector(t2, 2.5 * k);
+      c.look.copy(this.aimPoint(p));   // 照準の点をまっすぐ見る。だから照準は、いつも画面の真ん中にある
       cam.position.copy(c.pos); cam.up.copy(c.up); cam.lookAt(c.look);
       fov = (this.w < this.h ? 74 : 62) + (p.boosting ? 9 : 0) + fast * 22;
     } else if (this.view === 'dock') {
@@ -740,7 +759,9 @@ export class World {
   project(at, out = new V3()) { out.copy(at).project(this.camera); out.behind = t1.subVectors(at, this.camera.position).dot(t2.set(0, 0, -1).applyQuaternion(this.camera.quaternion)) < 0; return out; }
 }
 // 星系ごとに、行き交う民間の船
-const TRAFFIC = { halba: ['umiu', 'umiu', 'tsubame', 'oozuno', 'hauler'], kantera: ['anaguma', 'oozuno', 'oomogura', 'hauler'], mizuho: ['umiu', 'kogarashi', 'hayate', 'hauler'], ordona: ['shirotae', 'kyozou', 'kogarashi', 'hauler'], kurose: ['fugu', 'utsubo', 'ankou', 'hauler'], yuran: ['umiu', 'oozuno', 'hauler'] };
+// その星系に出回りやすい造船所の船が、行き来している
+const hullFrom = (maker, most) => pick(Object.keys(HULLS).filter((id) => HULLS[id].maker === maker && !HULLS[id].yard && HULLS[id].price <= most));
+const traffic = (place) => { const maker = pickMaker(place); return Math.random() < 0.25 || maker === 'arsenale' ? 'hauler' : hullFrom(maker, 200000); };
 // 門に張る、光の膜
 function gateSheet() {
   return new THREE.Mesh(new THREE.CircleGeometry(128, 6), new THREE.ShaderMaterial({

@@ -1,4 +1,4 @@
-// 残光航路：弾・粒・閃光・飛行機雲のような光の尾・塵。
+// AFTERGLOW：弾・粒・閃光・飛行機雲のような光の尾・塵。
 import * as THREE from './three.module.min.js';
 import { SOFT, RING } from './sky.js';
 

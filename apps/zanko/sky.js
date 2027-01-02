@@ -1,4 +1,4 @@
-// 残光航路：星雲・太陽・惑星・帝星。カメラについてくるので、どこまで飛んでも近づかない。
+// AFTERGLOW：星雲・太陽・惑星・帝星。カメラについてくるので、どこまで飛んでも近づかない。
 import * as THREE from './three.module.min.js';
 
 const NOISE = `
@@ -8,7 +8,7 @@ const NOISE = `
       mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
   float fbm(vec3 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + 11.7; a *= 0.5; } return v; }`;
 
-// 帝星アマネは、どの星系からもほぼ同じ方角に見える
+// 帝星アウレアは、どの星系からもほぼ同じ方角に見える
 export const AMANE = new THREE.Vector3(-0.42, 0.36, -0.83).normalize();
 const FAR = 16000;
 

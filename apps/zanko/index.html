@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>残光航路（試作版） | HbarCG</title>
-  <meta name="description" content="辺境の星々を飛ぶ、宇宙船の3DアクションRPG。貿易と賞金首で稼いで船を鍛え、仲間の船に商いや戦いをまかせ、造りかけの人工惑星を育てる。全十章の物語つき。スマホとPCのブラウザで遊べる試作版。">
+  <title>AFTERGLOW 残光航路（試作版） | HbarCG</title>
+  <meta name="description" content="辺境の星々を飛ぶ、宇宙船の3DアクションRPG。貿易と賞金首で稼ぎ、星系ごとにちがう造船所の船と装備を探しあて、仲間の船に商いや戦いをまかせ、造りかけの人工惑星を育てる。全十章の物語つき。スマホとPCのブラウザで遊べる試作版。">
   <link rel="canonical" href="https://hbarcg.github.io/apps/zanko/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HbarCG">
-  <meta property="og:title" content="残光航路（試作版）">
+  <meta property="og:title" content="AFTERGLOW 残光航路（試作版）">
   <meta property="og:description" content="辺境の星々を飛ぶ、宇宙船の3DアクションRPG。貿易・賞金首・船団・人工惑星の発展と、全十章の物語。">
   <meta property="og:url" content="https://hbarcg.github.io/apps/zanko/">
   <meta property="og:image" content="https://hbarcg.github.io/brand/og-image.png">
@@ -29,16 +29,16 @@
     <p id="objective" hidden></p>
     <div id="top-right">
       <p class="wallet"><b id="money">0</b><small>積荷 <span id="load"></span></small></p>
-      <button type="button" id="btn-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 17c8-1 2-9 10-10"/></svg><span>航路</span><kbd>M</kbd></button>
+      <button type="button" id="btn-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 17c8-1 2-9 10-10"/></svg><span>NAV</span><kbd>M</kbd></button>
       <button type="button" id="btn-menu" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
     </div>
     <div id="center-low">
       <button type="button" id="btn-context" class="main" hidden><span></span><kbd>E</kbd></button>
-      <button type="button" id="btn-cancel" hidden><span>巡航中　<b id="cruise-name"></b></span><small>押すと止まる</small></button>
+      <button type="button" id="btn-cancel" hidden><span>CRUISE　<b id="cruise-name"></b></span><small>押すと止まる</small></button>
     </div>
     <div id="pad">
-      <button type="button" id="btn-missile" hidden><b id="racks"></b><small>弾</small></button>
-      <button type="button" data-hold="boost">加速</button>
+      <button type="button" id="btn-missile" hidden><b id="racks"></b><small>MISSILE</small></button>
+      <button type="button" data-hold="boost">BOOST</button>
     </div>
     <div id="stick" aria-hidden="true"><i></i></div>
   </div>
@@ -56,7 +56,7 @@
   <!-- はじめの画面 -->
   <main id="title">
     <p class="back"><a href="/apps/">← Apps</a></p>
-    <h1>残光航路</h1>
+    <h1>AFTERGLOW<small>残光航路</small></h1>
     <div id="title-body"><p>星図をひろげています…</p></div>
     <noscript><style>#fade { display: none; }</style><p>このゲームを遊ぶには JavaScript が必要です。</p></noscript>
   </main>

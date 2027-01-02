@@ -1,4 +1,4 @@
-// 残光航路：会話。港では画面いっぱいの会話、飛んでいるときは隅の通信、幕あいは縦書きの文章。
+// AFTERGLOW：会話。港では画面いっぱいの会話、飛んでいるときは隅の通信、幕あいは縦書きの文章。
 import { PEOPLE } from './story.js';
 import { face } from './faces.js';
 import { cue } from './audio.js';
@@ -72,7 +72,7 @@ export function pages(list, { last = '' } = {}) {
     box.onclick = next; addEventListener('keydown', key); next();
   });
 }
-export function chapterCard(no, title) { const box = $('chapter'); box.innerHTML = `<small>第${no}章</small><b>${title}</b>`; box.hidden = false; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); cue('chapter'); setTimeout(() => { box.hidden = true; }, 4600); }
+export function chapterCard(no, title, jp) { const box = $('chapter'); box.innerHTML = `<small>CHAPTER ${no}</small><b>${title}</b><i>${jp}</i>`; box.hidden = false; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); cue('chapter'); setTimeout(() => { box.hidden = true; }, 4600); }
 
 let toastTimer = null; const waiting = [];
 export function toast(text, kind = '') {

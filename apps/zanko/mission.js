@@ -1,4 +1,4 @@
-// 残光航路：物語の任務を動かす道具。story.js の run(m) に渡す m が、この Mission。
+// AFTERGLOW：物語の任務を動かす道具。story.js の run(m) に渡す m が、この Mission。
 // await m.clear(敵) のように書くと、その条件がみたされるまで待つ。
 import * as THREE from './three.module.min.js';
 import { craftModel } from './models.js';
@@ -80,7 +80,7 @@ export class Mission {
     await this.wait(seconds);
     w.view = 'chase'; this.go2();
   }
-  // 味方の船を、揺籃までの道にならべる
+  // 味方の船を、クレイドルまでの道にならべる
   fleetLights() {
     const { station, player } = this.world;
     for (let i = 0; i < 12; i += 1) { const t = (i + 1) / 13, side = i % 2 ? 1 : -1; const at = player.pos.clone().lerp(station.pos, t).add(new V3(side * 150, 20, side * 60)); const c = this.world.spawn(i % 3 ? 'league' : 'guard', { at, side: 'league', ai: 'still', level: 4, look: new V3(-side, 0, 0) }); c.group.add(sprite(SOFT, '#ffe6b0', 120, 0.8)); this.world.flashes.add(at, '#ffe6b0', 10, 160, 1.2); }
